@@ -9,7 +9,41 @@ struct MetricsState {
     // PIDs in Bento's process group, rebuilt every TREE_REFRESH_EVERY calls so
     // new terminals/agents are picked up without scanning all processes each time.
     cached_pids: HashSet<Pid>,
+    // The subset of cached_pids that runs inside Bento's terminals.
+    terminal_pids: HashSet<Pid>,
     calls_since_tree_refresh: u8,
+}
+
+/// Bento's own footprint and, apart, what its terminals are running: a shell
+/// with an agent inside is the user's program, not Bento.
+#[derive(serde::Serialize)]
+pub struct MemoryUsage {
+    app: u64,
+    terminals: u64,
+}
+
+const DAEMON_NAME: &str = "bento-daemon";
+
+/// The members that run in a terminal: every process below the daemon, which
+/// is where the terminals' shells are born. The daemon itself is Bento.
+fn terminal_processes(
+    members: &HashSet<Pid>,
+    parent_of: impl Fn(Pid) -> Option<Pid>,
+    daemons: &HashSet<Pid>,
+) -> HashSet<Pid> {
+    let is_below_a_daemon = |pid: Pid| {
+        let mut current = parent_of(pid);
+        // Bounded: a pid cycle in a stale snapshot must not hang the poll.
+        for _ in 0..members.len() {
+            let Some(parent) = current else { return false };
+            if daemons.contains(&parent) {
+                return true;
+            }
+            current = parent_of(parent);
+        }
+        false
+    };
+    members.iter().copied().filter(|pid| is_below_a_daemon(*pid)).collect()
 }
 
 const TREE_REFRESH_EVERY: u8 = 5; // full scan every ~15 s (at 3 s poll interval)
@@ -21,6 +55,7 @@ impl Default for SystemMetricsState {
         Self(Mutex::new(MetricsState {
             system: System::new(),
             cached_pids: HashSet::new(),
+            terminal_pids: HashSet::new(),
             calls_since_tree_refresh: TREE_REFRESH_EVERY, // force scan on first call
         }))
     }
@@ -238,18 +273,29 @@ fn physical_memory(_pid: Pid, fallback: &Process) -> u64 {
     fallback.memory()
 }
 
-// Current physical footprint of Bento plus its WebViews, terminals and agents.
-// Each supported OS uses a non-duplicating native metric instead of adding RSS.
-// The process tree is rebuilt every TREE_REFRESH_EVERY calls; between rebuilds
-// only the known PIDs are refreshed, avoiding a full system-wide scan.
+// Current physical footprint of Bento (app, WebViews, daemon) and, apart, of
+// what runs in its terminals. Each supported OS uses a non-duplicating native
+// metric instead of adding RSS. The process tree is rebuilt every
+// TREE_REFRESH_EVERY calls; between rebuilds only the known PIDs are
+// refreshed, avoiding a full system-wide scan.
 #[tauri::command]
-pub fn app_memory_usage(state: State<'_, SystemMetricsState>) -> Result<u64, String> {
+pub fn app_memory_usage(state: State<'_, SystemMetricsState>) -> Result<MemoryUsage, String> {
     let mut ms = state.0.lock().map_err(|e| e.to_string())?;
     let root = Pid::from_u32(std::process::id());
 
     if ms.calls_since_tree_refresh >= TREE_REFRESH_EVERY || ms.cached_pids.is_empty() {
         ms.system.refresh_processes();
         ms.cached_pids = app_processes(&ms.system, root);
+        let daemons: HashSet<Pid> = ms.cached_pids
+            .iter()
+            .copied()
+            .filter(|pid| ms.system.process(*pid).is_some_and(|process| process.name() == DAEMON_NAME))
+            .collect();
+        ms.terminal_pids = terminal_processes(
+            &ms.cached_pids,
+            |pid| ms.system.process(pid).and_then(Process::parent),
+            &daemons,
+        );
         ms.calls_since_tree_refresh = 0;
     } else {
         // Copy the small cached set first so refreshing `system` does not
@@ -261,15 +307,16 @@ pub fn app_memory_usage(state: State<'_, SystemMetricsState>) -> Result<u64, Str
         ms.calls_since_tree_refresh += 1;
     }
 
-    let total = ms.cached_pids
-        .iter()
-        .filter_map(|&pid| {
-            ms.system
-                .process(pid)
-                .map(|process| physical_memory(pid, process))
-        })
-        .sum();
-    Ok(total)
+    let mut usage = MemoryUsage { app: 0, terminals: 0 };
+    for &pid in &ms.cached_pids {
+        let Some(process) = ms.system.process(pid) else { continue };
+        let bytes = physical_memory(pid, process);
+        match ms.terminal_pids.contains(&pid) {
+            true => usage.terminals += bytes,
+            false => usage.app += bytes,
+        }
+    }
+    Ok(usage)
 }
 
 #[cfg(test)]
@@ -283,6 +330,30 @@ mod tests {
         system.refresh_process(pid);
         let process = system.process(pid).expect("current process");
         assert!(physical_memory(pid, process) > 0);
+    }
+
+    #[test]
+    fn everything_below_the_daemon_runs_in_a_terminal() {
+        let pid = Pid::from_u32;
+        // app(1) ─ daemon(2) ─ shell(3) ─ agent(4); webview(5) re-parented to launchd(0).
+        let parents = std::collections::HashMap::from([
+            (pid(2), pid(1)),
+            (pid(3), pid(2)),
+            (pid(4), pid(3)),
+            (pid(5), pid(0)),
+        ]);
+        let members = HashSet::from([pid(1), pid(2), pid(3), pid(4), pid(5)]);
+
+        let terminals = terminal_processes(&members, |child| parents.get(&child).copied(), &HashSet::from([pid(2)]));
+
+        assert_eq!(terminals, HashSet::from([pid(3), pid(4)]));
+    }
+
+    #[test]
+    fn without_a_daemon_nothing_counts_as_a_terminal() {
+        let pid = Pid::from_u32;
+        let members = HashSet::from([pid(1), pid(5)]);
+        assert!(terminal_processes(&members, |_| None, &HashSet::new()).is_empty());
     }
 
     #[test]

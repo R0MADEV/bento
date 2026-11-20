@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { invokeMock } = vi.hoisted(() => ({
-  invokeMock: vi.fn(async () => 256 * 1024 * 1024),
+  invokeMock: vi.fn(async () => ({ app: 510 * 1024 * 1024, terminals: 560 * 1024 * 1024 })),
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
@@ -18,6 +18,15 @@ describe('agent status bar memory polling lifecycle', () => {
     vi.useRealTimers()
     invokeMock.mockClear()
     Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+  })
+
+  it("shows Bento's own memory apart from what runs in its terminals", async () => {
+    const bar = createAgentStatusBar({ onOpenAgents: () => {} })
+    await settle()
+
+    const values = [...bar.element.querySelectorAll('.app-memory-value')].map(value => value.textContent)
+    expect(values).toEqual(['510 MB', '560 MB'])
+    bar.dispose()
   })
 
   it('keeps one scheduled refresh across visibility changes and cancels it on dispose', async () => {

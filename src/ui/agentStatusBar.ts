@@ -49,7 +49,8 @@ export function createAgentStatusBar({ onOpenAgents }: AgentStatusBarOptions): {
   memory.setAttribute('aria-label', appT('ramUsage'))
   memory.title = appT('ramUsage')
   memory.innerHTML = '<span class="app-memory-label">RAM</span><span class="app-memory-value">—</span>'
-  const memoryValue = memory.querySelector<HTMLElement>('.app-memory-value')!
+    + `<span class="app-memory-label">${appT('ramTerminals')}</span><span class="app-memory-value">—</span>`
+  const [appValue, terminalsValue] = memory.querySelectorAll<HTMLElement>('.app-memory-value')
 
   const render = (): void => {
     agents.replaceChildren()
@@ -85,11 +86,13 @@ export function createAgentStatusBar({ onOpenAgents }: AgentStatusBarOptions): {
     if (memoryRequestActive || document.hidden) return
     memoryRequestActive = true
     try {
-      const bytes = await invoke<number>('app_memory_usage')
-      memoryValue.textContent = formatMemoryUsage(bytes)
-      memory.title = `${appT('ramUsage')}: ${formatMemoryUsage(bytes)}`
+      const usage = await invoke<{ app: number; terminals: number }>('app_memory_usage')
+      appValue.textContent = formatMemoryUsage(usage.app)
+      terminalsValue.textContent = formatMemoryUsage(usage.terminals)
+      memory.title = `${appT('ramUsage')}: ${appValue.textContent}\n${appT('ramTerminalsUsage')}: ${terminalsValue.textContent}`
     } catch {
-      memoryValue.textContent = '—'
+      appValue.textContent = '—'
+      terminalsValue.textContent = '—'
       memory.title = appT('ramUnavailable')
     } finally {
       memoryRequestActive = false
