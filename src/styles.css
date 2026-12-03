@@ -1764,6 +1764,10 @@ html, body, #app {
 .cs-sidebar--right .cs-sidebar-toggle { order: -1; }
 .cs-sidebar--right .cs-sidebar-toggle svg { transform: rotate(180deg); }
 .cs-sidebar--right.collapsed .cs-sidebar-toggle svg { transform: none; }
+/* Folded against the panel's right edge, its toggle would sit right under the
+   panel's own close button (.panel-close, top-right, above everything): drop
+   the header below it so the dock can still be opened. */
+.cs-sidebar--right.collapsed .cs-sidebar-header { padding-top: 32px; }
 
 .cs-sidebar-list { flex: 1; overflow-y: auto; min-height: 0; }
 .cs-sidebar-footer { flex-shrink: 0; }
