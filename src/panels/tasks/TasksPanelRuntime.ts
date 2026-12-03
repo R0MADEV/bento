@@ -10,6 +10,7 @@ import { iconBtn, note, showDetail } from './tasksPanelHelpers'
 import { applyFilter } from './tasksListView'
 import { showTaskSettings } from './tasksDetailViews'
 import { load } from './tasksLifecycle'
+import { createTerminalDock } from './tasksTerminalDock'
 
 // The panel used to be one closure over ~30 shared mutable variables with
 // ~30 nested functions. It is now a plain mutable `TasksPanelCtx` (see
@@ -165,7 +166,8 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
 
   const detailPane = document.createElement('div')
   detailPane.className = 'tasks-detail'
-  body.append(cs.element, cs.resizer, detailPane)
+  const terminalDock = createTerminalDock(ctx, panelId, body)
+  body.append(cs.element, cs.resizer, detailPane, terminalDock.resizer, terminalDock.element)
   root.append(body)
 
   ctx.root = root

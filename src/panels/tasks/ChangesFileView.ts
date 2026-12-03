@@ -6,8 +6,13 @@ interface ChangesFileOptions {
   state?: string
   checkedFiles: Set<string>
   selectedHunks: Map<string, Set<number>>
-  renderPatch: (raw: string) => string
+  // May have to ask the backend (the split rows), hence the promise.
+  renderPatch: (raw: string, fileName: string) => string | Promise<string>
 }
+
+// Dispatched on an open file to paint it again, e.g. after the diff layout
+// (unified / split) changes. Hunk selection lives in the maps, so it survives.
+export const RERENDER_DIFF_EVENT = 'tasks:rerender-diff'
 
 export function buildChangesFileView(options: ChangesFileOptions): HTMLElement {
   const { chunk, checkedFiles, selectedHunks } = options
@@ -47,16 +52,23 @@ export function buildChangesFileView(options: ChangesFileOptions): HTMLElement {
   body.className = 'tasks-diff-body'
   body.appendChild(Object.assign(document.createElement('div'), { className: 'db-detail-hint', textContent: taskT('loadingCode') }))
   let rendered = false
-  details.addEventListener('toggle', async () => {
-    if (!details.open || rendered) return
+  // Each paint gets a turn: one that resolves after a newer one started (the
+  // layout switched meanwhile) is dropped instead of painting over it.
+  let turn = 0
+  const render = async (): Promise<void> => {
     rendered = true
-    body.replaceChildren()
+    const mine = ++turn
     const patch = await parseFilePatch(chunk)
+    const [headerHtml, ...hunkHtml] = await Promise.all(
+      [patch.hunks.length ? patch.header : chunk, ...patch.hunks].map(raw => options.renderPatch(raw, fileName)),
+    )
+    if (mine !== turn) return
+    body.replaceChildren()
     if (!patch.hunks.length) {
-      body.appendChild(Object.assign(document.createElement('pre'), { className: 'tasks-diff-code', innerHTML: options.renderPatch(chunk) }))
+      body.appendChild(Object.assign(document.createElement('pre'), { className: 'tasks-diff-code', innerHTML: headerHtml }))
       return
     }
-    body.appendChild(Object.assign(document.createElement('pre'), { className: 'tasks-diff-code tasks-diff-code--header', innerHTML: options.renderPatch(patch.header) }))
+    body.appendChild(Object.assign(document.createElement('pre'), { className: 'tasks-diff-code tasks-diff-code--header', innerHTML: headerHtml }))
     patch.hunks.forEach((hunk, hunkIndex) => {
       const block = document.createElement('section')
       block.className = 'tasks-diff-hunk-block'
@@ -74,9 +86,18 @@ export function buildChangesFileView(options: ChangesFileOptions): HTMLElement {
         checkbox.indeterminate = selected.size > 0 && !checkbox.checked
         if (checkbox.checked) { checkedFiles.add(fileName); selectedHunks.delete(fileName) }
       })
-      block.append(label, Object.assign(document.createElement('pre'), { className: 'tasks-diff-code', innerHTML: options.renderPatch(hunk) }))
+      block.append(label, Object.assign(document.createElement('pre'), { className: 'tasks-diff-code', innerHTML: hunkHtml[hunkIndex] }))
       body.appendChild(block)
     })
+  }
+  details.addEventListener('toggle', () => {
+    if (!details.open || rendered) return
+    void render()
+  })
+  // A closed file just repaints the next time it opens.
+  details.addEventListener(RERENDER_DIFF_EVENT, () => {
+    rendered = false
+    if (details.open) void render()
   })
   details.append(summary, body)
   return details

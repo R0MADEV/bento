@@ -436,3 +436,53 @@ describe('abrir con un perfil desde el móvil', () => {
     expect(client.newTerminalUrl('/repo', null)).toBe('/api/terminals?token=t&cwd=%2Frepo')
   })
 })
+
+describe('el diff en dos columnas del móvil', () => {
+  type Line = { kind: string, file: string, oldNo: number | null, newNo: number | null, text: string }
+  const line = (kind: string, oldNo: number | null, newNo: number | null, text: string, file = 'src/a.ts'): Line =>
+    ({ kind, file, oldNo, newNo, text })
+  const same = (l: Line) => ({ left: l, right: l })
+  // What the daemon answers (`bento_review::diff_lines::split_rows`).
+  const ROWS = [
+    same(line('header', null, null, 'diff --git a/src/a.ts b/src/a.ts')),
+    same(line('hunk', null, null, '@@ -10,2 +10,3 @@')),
+    same(line('context', 10, 10, 'contexto')),
+    { left: line('removed', 11, null, 'lo viejo'), right: line('added', null, 11, 'lo nuevo') },
+    { left: null, right: line('added', null, 12, 'otra <b>') },
+  ]
+
+  function loadSplit() {
+    return load() as unknown as {
+      renderSplitRows: (rows: unknown[], path?: string) => string
+      fetchSplitRows: (text: string) => Promise<unknown[]>
+    }
+  }
+
+  it('numera cada lado con lo que manda el daemon y ancla los comentarios al fichero nuevo', () => {
+    document.body.innerHTML = loadSplit().renderSplitRows(ROWS)
+
+    const rows = document.querySelectorAll('.split-row')
+    expect(rows).toHaveLength(3)
+    expect(rows[1].querySelector('.split-del .dl-no')?.textContent).toBe('11')
+    expect(rows[1].querySelector('.split-add')?.getAttribute('data-line')).toBe('11')
+    expect(rows[1].querySelector('.split-add')?.getAttribute('data-file')).toBe('src/a.ts')
+    expect(rows[2].querySelector('.split-left.split-empty')).not.toBeNull()
+    expect(rows[2].textContent).toContain('otra <b>')
+    expect(document.querySelector('.dl-hdr')?.textContent).toContain('diff --git')
+  })
+
+  it('sin cabecera de git ancla al fichero que se está viendo', () => {
+    const rows = [{ left: null, right: line('added', null, 3, 'x', '') }]
+    document.body.innerHTML = loadSplit().renderSplitRows(rows, 'otro.ts')
+
+    expect(document.querySelector('.split-add')?.getAttribute('data-file')).toBe('otro.ts')
+  })
+
+  it('pide las filas al daemon con el diff que ya tiene', async () => {
+    const spy = fetchSpy({ json: () => Promise.resolve(ROWS) })
+    const rows = await loadSplit().fetchSplitRows('el diff')
+
+    expect(spy).toHaveBeenCalledWith('/api/review/diff/split?token=t', { method: 'POST', body: 'el diff' })
+    expect(rows).toEqual(ROWS)
+  })
+})

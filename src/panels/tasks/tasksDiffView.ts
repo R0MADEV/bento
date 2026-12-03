@@ -5,8 +5,9 @@ import { buildSelectedPatch } from './taskPatch'
 import { parseAheadBehind } from '../../core/git/taskJira'
 import type { RebaseStatus, RewritePreflight } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
-import { buildChangesFileView } from './ChangesFileView'
-import { buildCommitFileList, fileStateMap, renderPatchHtml } from './TaskCodeView'
+import { buildChangesFileView, RERENDER_DIFF_EVENT } from './ChangesFileView'
+import { buildCommitFileList, fileStateMap, renderPatchHtml, renderSplitRowsHtml } from './TaskCodeView'
+import { loadSplitRows } from '../../core/git/splitDiff'
 import { taskGit } from './taskGitClient'
 import { buildIncomingChangesView } from './IncomingChangesView'
 import type { TasksPanelCtx } from './tasksPanelContext'
@@ -69,6 +70,34 @@ export async function showChanges(ctx: TasksPanelCtx, wt: Worktree): Promise<voi
       dispose: () => stopDiffRefresh(ctx),
     })
   } catch (e) { showDetail(ctx, note(String(e), 'db-detail-error')) }
+}
+
+// Unified or split (old | new) diff, remembered across views and restarts.
+const DIFF_LAYOUT_KEY = 'bento.tasks.diffLayout'
+const isSplitLayout = (): boolean => localStorage.getItem(DIFF_LAYOUT_KEY) === 'split'
+// Split rows come from the backend; without them the patch still shows, unified.
+const renderLayoutPatch = async (raw: string, fileName: string): Promise<string> => {
+  if (!isSplitLayout()) return renderPatchHtml(raw)
+  return loadSplitRows(raw).then(rows => renderSplitRowsHtml(rows, fileName), () => renderPatchHtml(raw))
+}
+
+function buildLayoutToggle(wrap: HTMLElement): HTMLElement {
+  const btn = iconBtn('diff', '', () => {
+    localStorage.setItem(DIFF_LAYOUT_KEY, isSplitLayout() ? 'unified' : 'split')
+    sync()
+    wrap.querySelectorAll('.tasks-diff-file').forEach(file => file.dispatchEvent(new Event(RERENDER_DIFF_EVENT)))
+  })
+  const sync = (): void => {
+    const split = isSplitLayout()
+    btn.title = taskT(split ? 'unifiedView' : 'splitView')
+    btn.setAttribute('aria-pressed', String(split))
+    btn.classList.toggle('docker-action--active', split)
+  }
+  sync()
+  const bar = document.createElement('div')
+  bar.className = 'tasks-diff-toolbar'
+  bar.append(btn)
+  return bar
 }
 
 export function buildDiffView(ctx: TasksPanelCtx, raw: string, wt: Worktree, opts: { initMessage?: string; initAmend?: boolean; statusRaw?: string; rebaseActive?: boolean } = {}): HTMLElement {
@@ -182,12 +211,13 @@ export function buildDiffView(ctx: TasksPanelCtx, raw: string, wt: Worktree, opt
   }
 
   const chunks = raw.split(/(?=^diff --git )/m).filter(Boolean)
+  wrap.appendChild(buildLayoutToggle(wrap))
 
   for (const chunk of chunks) {
     const firstLine = chunk.split('\n')[0] ?? ''
     const fileName = firstLine.match(/^diff --git a\/(.+) b\//)?.[1] ?? firstLine
     wrap.appendChild(buildChangesFileView({
-      chunk, state: fileStates.get(fileName), checkedFiles, selectedHunks, renderPatch: renderPatchHtml,
+      chunk, state: fileStates.get(fileName), checkedFiles, selectedHunks, renderPatch: renderLayoutPatch,
     }))
   }
 

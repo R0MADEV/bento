@@ -261,14 +261,48 @@ describe('renderFiles', () => {
     expect(detail.querySelector('.tasks-diff-line-del')).toBeTruthy()
   })
 
-  it('renders split view as left/right rows when splitView is enabled', () => {
+  // What `git_diff_split_rows` answers for UNIFIED_CHUNK (`bento_review::diff_lines`).
+  const splitRowsOfUnifiedChunk = (): unknown[] => {
+    const line = (kind: string, oldNo: number | null, newNo: number | null, text: string) => ({ kind, file: 'src/a.ts', oldNo, newNo, text })
+    const same = (l: ReturnType<typeof line>) => ({ left: l, right: l })
+    return [
+      same(line('header', null, null, 'diff --git a/src/a.ts b/src/a.ts')),
+      same(line('header', null, null, '--- a/src/a.ts')),
+      same(line('header', null, null, '+++ b/src/a.ts')),
+      same(line('hunk', null, null, '@@ -1,2 +1,2 @@')),
+      { left: line('removed', 1, null, 'old line'), right: line('added', null, 1, 'new line') },
+      same(line('context', 2, 2, 'context line')),
+    ]
+  }
+  const flush = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
+
+  it('renders split view as left/right rows when splitView is enabled', async () => {
     setup()
+    mocks.invoke.mockResolvedValue(splitRowsOfUnifiedChunk())
     const h = makeHarness({ splitView: true })
     const view = buildReviewDiffView(h.dom, h.state)
     view.renderFiles()
+    await flush()
     const detail = h.dom.diffView.querySelector('.review-file-detail')!
     expect(detail.querySelector('.review-split-diff')).toBeTruthy()
-    expect(detail.querySelectorAll('.review-split-row').length).toBeGreaterThan(0)
+    expect(detail.querySelectorAll('.review-split-row')).toHaveLength(2)
+  })
+
+  it('puts a PR comment under its line in split view once the rows are in', async () => {
+    // The rows arrive after the body is built; a comment placed before that
+    // finds no line and would end up as an orphan at the bottom of the file.
+    setup()
+    mocks.invoke.mockResolvedValue(splitRowsOfUnifiedChunk())
+    const h = makeHarness({ splitView: true })
+    h.data.existingComments = [{ id: 7, path: 'src/a.ts', line: 1, body: 'aquí', user: { login: 'x' } } as unknown as GhComment]
+    const view = buildReviewDiffView(h.dom, h.state)
+    view.renderFiles()
+    view.injectExistingComments()
+    await flush()
+
+    const bubble = h.dom.diffView.querySelector('.review-existing-comment')!
+    expect(bubble.previousElementSibling?.classList.contains('review-split-row')).toBe(true)
+    expect(h.dom.diffView.querySelector('.review-comment-orphans')).toBeNull()
   })
 
   it('resets focused file index on every render', () => {

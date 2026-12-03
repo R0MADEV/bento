@@ -51,7 +51,11 @@ export interface TerminalPanelHandle {
   element: HTMLElement
   fit: () => void
   focus: () => void
+  // Closes the view and kills the terminal's process.
   dispose: () => void
+  // Closes the view only: the process keeps running in the daemon, and a
+  // panel opened later with the same pty id reattaches to it.
+  detach: () => void
   onTitleChange: (cb: (title: string) => void) => () => void
   onReady?: (api: PanelApi) => void
   getCwd: () => string | undefined
@@ -497,11 +501,9 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   const observer = new ResizeObserver(fit)
   observer.observe(root)
 
-  const dispose = () => {
+  const teardown = (ending: 'pty_kill' | 'pty_detach') => {
     disposed = true
-    if (panelId && lastCwd) {
-      try { localStorage.setItem(CWD_KEY(panelId), lastCwd) } catch { /* storage full */ }
-    }
+    if (panelId && lastCwd) try { localStorage.setItem(CWD_KEY(panelId), lastCwd) } catch { /* storage full */ }
     observer.disconnect()
     listeners.close()
     stopZoomPointerFix()
@@ -509,7 +511,7 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     root.removeEventListener('focusin', onRootFocus)
     agentStatus.dispose()
     store?.unregister(id)
-    invoke('pty_kill', { id }).catch(() => {})
+    invoke(ending, { id }).catch(() => {})
     try { term.dispose() } catch { /* ignore */ }
   }
 
@@ -543,7 +545,7 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   }
 
   return {
-    element: root, fit, focus: () => term.focus(), dispose, onTitleChange,
+    element: root, fit, focus: () => term.focus(), dispose: () => teardown('pty_kill'), detach: () => teardown('pty_detach'), onTitleChange,
     getCwd: () => lastCwd || undefined, sendInput, onInput, onBell,
     getSnapshot: () => { try { return serializeAddon.serialize({ scrollback: 500 }) } catch { return '' } },
     // A malformed/huge restored snapshot must not throw — that would drop the

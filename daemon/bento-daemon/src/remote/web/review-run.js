@@ -430,10 +430,13 @@ function toggleSplit(){
   if(prDiffText)paintPRDiff(prDiffText);
 }
 
-function paintDiff(text,path){
+let diffPaint=0;
+async function paintDiff(text,path){
   openDiff={text,path};
-  document.getElementById('rv-diff-content').innerHTML=
-    splitView?renderDiffSplit(text,path):renderDiff(text,path);
+  const turn=++diffPaint;
+  const {html}=await diffHtml(text,path);
+  if(turn!==diffPaint)return;
+  document.getElementById('rv-diff-content').innerHTML=html;
 }
 
 async function openFileDiff(path, base){

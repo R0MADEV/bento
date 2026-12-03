@@ -235,6 +235,8 @@
     "keepMessage": "Nuevo mensaje (vacío = mantener el actual)…",
     "fixupInto": "Fixup en…",
     "includeCommit": "Incluir en el próximo commit",
+    "unifiedView": "Vista unificada",
+    "splitView": "Vista dividida",
     "loading": "Cargando…",
     "loadingCode": "Cargando código…",
     "fullFile": "Archivo completo",

@@ -109,7 +109,7 @@ fn kind_style(kind: DiffKind) -> Style {
     match kind {
         DiffKind::Added => Style::new().bg(ADDED),
         DiffKind::Removed => Style::new().bg(REMOVED),
-        DiffKind::Hunk => Style::new().fg(Color::Indexed(4)),
+        DiffKind::Hunk | DiffKind::Header => Style::new().fg(Color::Indexed(4)),
         DiffKind::Context => Style::default(),
     }
 }
@@ -127,13 +127,25 @@ fn sign_style(kind: DiffKind, base: Style) -> Style {
 /// El diff a lo ancho, sangrado bajo su fichero y con el número de la línea
 /// nueva.
 fn unified_line(row: &DiffRow, path: &str) -> Line<'static> {
-    let gutter = match row.line {
+    let gutter = match row.new_no {
         Some(line) => format!("  {line:>5} "),
         None => "        ".to_string(),
     };
     let mut spans = vec![Span::styled(gutter, DIM)];
-    spans.extend(code_spans(&row.text, path, kind_style(row.kind), row.kind));
+    spans.extend(code_spans(&marked(row), path, kind_style(row.kind), row.kind));
     Line::from(spans)
+}
+
+/// The row's code with its diff marker back in front: the shared rows drop it,
+/// and here it is what's painted (green `+`, red `-`) to say what happened.
+fn marked(row: &DiffRow) -> String {
+    let marker = match row.kind {
+        DiffKind::Added => "+",
+        DiffKind::Removed => "-",
+        DiffKind::Context => " ",
+        DiffKind::Hunk | DiffKind::Header => "",
+    };
+    format!("{marker}{}", row.text)
 }
 
 /// El código con sus colores encima del fondo de la línea: el verde y el rojo
@@ -190,12 +202,12 @@ fn half_spans(row: Option<&DiffRow>, width: usize, old_side: bool, path: &str) -
     let Some(row) = row else {
         return vec![Span::raw(" ".repeat(width))];
     };
-    let number = if old_side { row.old } else { row.line };
+    let number = if old_side { row.old_no } else { row.new_no };
     let gutter = match number {
         Some(line) => format!("{line:>5} "),
         None => "      ".to_string(),
     };
-    let text = fit(&row.text, width.saturating_sub(gutter.chars().count()));
+    let text = fit(&marked(row), width.saturating_sub(gutter.chars().count()));
     let mut spans = vec![Span::styled(gutter, DIM)];
     spans.extend(code_spans(&text, path, kind_style(row.kind), row.kind));
     spans

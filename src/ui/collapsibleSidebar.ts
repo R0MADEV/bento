@@ -1,5 +1,5 @@
 import { icon } from './helpers/icons'
-import { createHorizontalResizablePane } from './resizablePane'
+import { createHorizontalResizablePane, type PaneSide } from './resizablePane'
 import { appT } from '../core/i18n'
 
 export interface MiniItem {
@@ -16,6 +16,7 @@ export interface CollapsibleSidebarOptions {
   minWidth?: number       // px
   minRemaining?: number   // px of detail area to keep
   container?: HTMLElement // parent for width-constraint during resize; defaults to element.parentElement
+  side?: PaneSide         // default 'left'; a 'right' sidebar goes after its resizer
   onToggle?: (collapsed: boolean) => void
 }
 
@@ -47,6 +48,7 @@ export function createCollapsibleSidebar(opts: CollapsibleSidebarOptions): Colla
   const element = document.createElement('div')
   element.className = 'cs-sidebar'
   if (collapsed) element.classList.add('collapsed')
+  if (opts.side === 'right') element.classList.add('cs-sidebar--right')
   element.style.width = `${initialWidth}px`
   // A width saved on a wider window would otherwise swallow the detail pane
   // (the sidebar doesn't shrink); CSS keeps the cap live across resizes.
@@ -90,6 +92,7 @@ export function createCollapsibleSidebar(opts: CollapsibleSidebarOptions): Colla
   // ── Resizer ──────────────────────────────────────────────────────
   const resizerHandle = createHorizontalResizablePane({
     target: element,
+    side: opts.side,
     container: opts.container ?? element.parentElement ?? document.body,
     initialWidth,
     minWidth,

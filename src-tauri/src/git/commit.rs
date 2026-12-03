@@ -70,3 +70,12 @@ pub async fn git_build_patch(
 pub fn git_parse_file_patch(chunk: String) -> bento_review::diff::FilePatch {
     bento_review::diff::parse_file_patch(&chunk)
 }
+
+/// A patch in two columns (old | new) with each side's real line numbers. The
+/// CLI and the phone page draw from the same rows, so a line number — what a
+/// review comment is anchored to — is the same in every client.
+#[tauri::command]
+pub fn git_diff_split_rows(patch: String) -> Vec<bento_review::diff_lines::SplitRow> {
+    use bento_review::diff_lines::{diff_lines, split_rows};
+    split_rows(diff_lines(&patch))
+}

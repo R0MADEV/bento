@@ -3,7 +3,7 @@ import { icon } from '../../ui/helpers/icons'
 import { reviewT } from './i18n'
 import type { ReviewChangeFile, GhComment, FileTypeFilter } from './reviewFormat'
 import { buildCommentInputRow } from './ReviewCommentBubble'
-import { buildFileDiffRenderers } from './reviewFileDiff'
+import { buildFileDiffRenderers, SPLIT_READY_EVENT } from './reviewFileDiff'
 
 export interface ReviewDiffDom {
   diffView: HTMLElement
@@ -366,6 +366,10 @@ export function buildReviewDiffView(dom: ReviewDiffDom, state: ReviewDiffState):
     updateCommentBadges()
     state.updateCommentNav()
   }
+
+  // A side-by-side body gets its rows after it was built; until then its lines
+  // aren't there and its comments would land as orphans. Place them again.
+  diffView.addEventListener(SPLIT_READY_EVENT, () => injectExistingComments())
 
   return { renderFiles, applyVisibility, injectExistingComments, updateCommentBadges }
 }

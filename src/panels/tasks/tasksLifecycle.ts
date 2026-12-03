@@ -58,8 +58,7 @@ export async function deleteWorktree(ctx: TasksPanelCtx, wt: Worktree): Promise<
     await invoke('git_worktree_remove', { repo: repositoryFor(ctx, wt), path: wt.path, force: total > 0, branch: wt.branch ?? null })
     // Tear down the worktree's live agents hub (its worktree is gone) and drop
     // its persisted agents + scrollback so nothing is left orphaned.
-    ctx.worktreeTerminals.get(wt.path)?.dispose()
-    ctx.worktreeTerminals.delete(wt.path)
+    ctx.forgetTerminal(wt.path)
     try { localStorage.removeItem(`bento.agents.wt:${wt.path}.sessions`) } catch { /* ignore */ }
     void invoke('agent_history_clear', { scope: `bento.agents.wt:${wt.path}` }).catch(() => {})
     showDetail(ctx, note(taskT('selectTask'), 'db-detail-hint'))

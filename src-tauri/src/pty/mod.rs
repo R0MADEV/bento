@@ -83,6 +83,13 @@ pub fn pty_resize(id: String, rows: u16, cols: u16, state: tauri::State<Arc<PtyM
     state.send(json!({ "cmd": "terminal.resize", "pty_id": id, "rows": rows, "cols": cols }).to_string())
 }
 
+/// Stop drawing a terminal without killing it: it keeps running in the
+/// daemon and a later `pty_spawn` with its id reattaches.
+#[tauri::command]
+pub fn pty_detach(id: String, state: tauri::State<Arc<PtyManager>>) -> Result<(), String> {
+    state.send(json!({ "cmd": "terminal.unsubscribe", "pty_id": id }).to_string())
+}
+
 #[tauri::command]
 pub fn pty_kill(id: String, state: tauri::State<Arc<PtyManager>>) -> Result<(), String> {
     state.send(json!({ "cmd": "terminal.close", "pty_id": id }).to_string())

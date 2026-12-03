@@ -16,7 +16,7 @@ import {
   baseFor, isCurrentSelection, prepareTaskDevcontainer, recordOperation,
   selectRow, selectWorktree, } from './tasksPanelContext'
 import { iconBtn, note, showDetail } from './tasksPanelHelpers'
-import { showBackupHistory, showCommitLog, showCommitGraph, showOperationHistory, showPrDetails, showResetView, showSyncError, showWorktreeTerminal } from './tasksDetailViews'
+import { showBackupHistory, showCommitLog, showCommitGraph, showOperationHistory, showPrDetails, showResetView, showSyncError } from './tasksDetailViews'
 import { showChanges } from './tasksDiffView'
 import { showInteractiveRebase, showRebasePaused } from './tasksRebaseView'
 import { deleteWorktree, load } from './tasksLifecycle'
@@ -356,7 +356,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     worktree: wt, row, isMain, baseBranch: worktreeBase, ahead, hasPr, issue: !!issue, jiraConfigured: !!ctx.jiraCfg, pr, backup, rebase,
     selectRow: r => selectRow(ctx, r), showRebasePaused: (worktree, status) => showRebasePaused(ctx, worktree, status),
     showChanges: worktree => void showChanges(ctx, worktree), showHistory: worktree => void showCommitLog(ctx, worktree), showGraph: worktree => void showCommitGraph(ctx, worktree),
-    showInteractiveRebase: worktree => void showInteractiveRebase(ctx, worktree), showTerminal: worktree => void showWorktreeTerminal(ctx, worktree), showPrDetails: (worktree, status) => showPrDetails(ctx, worktree, status), showReset: worktree => showResetView(ctx, worktree),
+    showInteractiveRebase: worktree => void showInteractiveRebase(ctx, worktree), showTerminal: worktree => ctx.revealTerminal(worktree), showPrDetails: (worktree, status) => showPrDetails(ctx, worktree, status), showReset: worktree => showResetView(ctx, worktree),
     showBackups: worktree => void showBackupHistory(ctx, worktree), showOperations: worktree => showOperationHistory(ctx, worktree),
     isolateDocker: wt => { void ctx.dockerView.isolate(wt) },
     prepareDevcontainer: wt => { if (ctx.repoPath) void prepareTaskDevcontainer(ctx, wt).then(ok => { if (!ok) showDetail(ctx, note(taskT('noDevcontainer'), 'db-detail-hint')) }) },

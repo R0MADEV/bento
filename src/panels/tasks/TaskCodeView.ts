@@ -3,6 +3,8 @@ import { fileStateMap } from '../../core/git/fileState'
 export { fileStateMap }
 
 import type { CommitFile } from '../../core/git/gitTypes'
+import type { DiffLine, SplitRow } from '../../core/git/splitDiff'
+import { highlightCode, wordDiff } from '../review/reviewFormat'
 import { taskT } from './i18n'
 
 export function escapeCodeHtml(value: string): string {
@@ -18,6 +20,30 @@ export function renderPatchHtml(raw: string): string {
   }).join('')
 }
 
+// Two-column (old | new) layout of a patch, drawn with Review's split-diff
+// classes so both panels read the same: real line numbers, syntax colours and
+// the changed words marked inside each paired line. The rows come from
+// `loadSplitRows`, counted in Rust for every client.
+export function renderSplitRowsHtml(rows: SplitRow[], filePath: string): string {
+  const ext = filePath.split('.').pop() ?? ''
+  const cell = (side: 'left' | 'right', kind: string, line: DiffLine | null, html?: string): string => {
+    if (!line) return `<div class="review-split-cell review-split-cell--${side} review-split-cell--empty"></div>`
+    const lineNo = `<span class="tasks-diff-line-no">${(side === 'left' ? line.oldNo : line.newNo) ?? ''}</span>`
+    return `<div class="review-split-cell review-split-cell--${side}${kind}">${lineNo}${html ?? highlightCode(line.text, ext)}</div>`
+  }
+  const html = rows.map(({ left, right }) => {
+    const kind = (left ?? right)?.kind
+    // Git's own header isn't code: the file's summary already names it.
+    if (!kind || kind === 'header') return ''
+    if (kind === 'hunk') return `<div class="review-split-hunk">${escapeCodeHtml(left?.text ?? '')}</div>`
+    if (kind === 'context') return `<div class="review-split-row">${cell('left', '', left)}${cell('right', '', right)}</div>`
+    const words = left && right ? wordDiff(left.text, right.text) : null
+    const before = cell('left', ' review-split-cell--del', left, words?.oldHtml)
+    const after = cell('right', ' review-split-cell--add', right, words?.newHtml)
+    return `<div class="review-split-row">${before}${after}</div>`
+  }).join('')
+  return html && `<div class="review-split-diff">${html}</div>`
+}
 
 function renderSourceHtml(raw: string): string {
   return raw.split('\n').map((line, index) => {

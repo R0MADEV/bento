@@ -10,6 +10,7 @@ pub mod branches;
 pub mod checkpoints;
 pub mod commit;
 pub mod diff;
+pub mod diff_lines;
 pub mod edit;
 pub mod log;
 pub mod engine;

@@ -16,7 +16,7 @@ import { buildGraphView } from './GraphView'
 import { buildCommitLogView } from './CommitLogView'
 import { buildSyncErrorView } from './TaskAuxiliaryViews'
 import type { TasksPanelCtx } from './tasksPanelContext'
-import { baseFor, disposeDetail, projectKey, defaultProjectKey, recordOperation, repositoryFor, setDetailLifecycle, stopDiffRefresh } from './tasksPanelContext'
+import { baseFor, disposeDetail, projectKey, defaultProjectKey, recordOperation, repositoryFor, stopDiffRefresh } from './tasksPanelContext'
 import { buildSubHead, iconBtn, note, showDetail } from './tasksPanelHelpers'
 import { load } from './tasksLifecycle'
 
@@ -239,38 +239,6 @@ export async function showCommitLog(ctx: TasksPanelCtx, wt: Worktree): Promise<v
       loadFiles: (path, hash) => taskGit.files(path, hash).catch(() => []),
     })
   } catch (err) { showDetail(ctx, note(String(err), 'db-detail-error')) }
-}
-
-// ---- detail: worktree terminal ----
-
-export async function showWorktreeTerminal(ctx: TasksPanelCtx, wt: Worktree): Promise<void> {
-  stopDiffRefresh(ctx)
-  disposeDetail(ctx)
-  const { createAgentsPanel } = await import('../agents/AgentsPanel')
-  // Reuse the live hub for this worktree if we already opened it; otherwise
-  // create one scoped to the worktree (own storage, off the global dock).
-  let panel = ctx.worktreeTerminals.get(wt.path)
-  if (!panel) {
-    panel = createAgentsPanel(wt.path, { storageScope: `bento.agents.wt:${wt.path}`, publishToDock: false })
-    ctx.worktreeTerminals.set(wt.path, panel)
-  }
-  const wrap = document.createElement('div')
-  wrap.className = 'tasks-term-wrap'
-  const termBody = document.createElement('div')
-  termBody.className = 'tasks-term-body'
-  termBody.appendChild(panel.element)
-  wrap.append(buildSubHead(`Terminal · ${wt.branch ?? ''}`, () => void showChanges(ctx, wt)), termBody)
-  showDetail(ctx, wrap)
-  requestAnimationFrame(() => panel!.fit())
-  // Navigating away only detaches the element (showDetail replaces it); the
-  // hub stays alive in the cache, so the agents keep running. Persist on leave
-  // so they're restorable even if the tab closes without a clean dispose.
-  const livePanel = panel
-  setDetailLifecycle(ctx, {
-    pause: () => {},
-    resume: () => livePanel.fit(),
-    dispose: () => livePanel.persist(),
-  })
 }
 
 // ---- detail: git sync error (with conflict detection + AI explain) ----

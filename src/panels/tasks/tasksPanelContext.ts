@@ -14,6 +14,9 @@ import type { DetailLifecycle } from '../docker/containerDetail'
 // preserves the exact same sharing semantics (in particular the
 // selectionVersion/detailVersion race-guard comparisons, which only work
 // because every reader sees the same live object, not a copy).
+// A worktree's own agents hub (an AgentsPanel scoped to it).
+export interface WorktreeHub { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void; kill: () => void }
+
 export interface TasksPanelCtx {
   panelId: string
   panelStore: TaskPanelStore
@@ -44,7 +47,7 @@ export interface TasksPanelCtx {
   rebaseStatusMap: Map<string, RebaseStatus>
   upstreamStatusMap: Map<string, UpstreamStatus>
   diffRefreshInterval: ReturnType<typeof setInterval> | null
-  worktreeTerminals: Map<string, { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void }>
+  worktreeTerminals: Map<string, WorktreeHub>
 
   detailCleanup: () => void
   detailPause: () => void
@@ -68,6 +71,10 @@ export interface TasksPanelCtx {
   // mutable field (not a plain function export) because it closes over `cs`,
   // which is built in TasksPanelRuntime.ts's DOM scaffold.
   refreshMiniItems: () => void
+  // Terminal dock (right-hand side), wired by createTerminalDock.
+  showTerminal: (wt: Worktree) => void
+  revealTerminal: (wt: Worktree) => void
+  forgetTerminal: (path: string) => void
   // Repaints repoBtn's icon+label from ctx.repoPath. Same deferred-assignment
   // reason as refreshMiniItems: it closes over the repoBtn element built in
   // TasksPanelRuntime.ts's DOM scaffold.
@@ -131,6 +138,9 @@ export function createTasksPanelCtx(panelId: string): TasksPanelCtx {
     dockerView: null as unknown as ReturnType<typeof createTaskDockerView>,
 
     refreshMiniItems: () => {},
+    showTerminal: () => {},
+    revealTerminal: () => {},
+    forgetTerminal: () => {},
     updateRepoBtn: () => {},
   }
   ctx.selectedRepositoryPath = ctx.repoPath
@@ -188,6 +198,7 @@ export function selectWorktree(ctx: TasksPanelCtx, row: HTMLElement, wt: Worktre
   ctx.selectionVersion += 1
   ctx.detailVersion += 1
   ctx.refreshMiniItems()
+  ctx.showTerminal(wt)
   return ctx.selectionVersion
 }
 

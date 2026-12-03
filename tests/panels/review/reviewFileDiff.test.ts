@@ -1,6 +1,22 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
-import { buildFileDiffRenderers } from '../../../src/panels/review/reviewFileDiff'
+
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(async (_cmd: string, _args?: unknown) => [] as unknown) }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
+
+import { buildFileDiffRenderers, SPLIT_READY_EVENT } from '../../../src/panels/review/reviewFileDiff'
+
+const flush = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
+
+// What `git_diff_split_rows` answers for DIFF (`bento_review::diff_lines`).
+const line = (kind: string, oldNo: number | null, newNo: number | null, text: string) => ({ kind, file: 'src/a.ts', oldNo, newNo, text })
+const same = (l: ReturnType<typeof line>) => ({ left: l, right: l })
+const SPLIT_ROWS = [
+  same(line('hunk', null, null, '@@ -1,3 +1,4 @@')),
+  same(line('context', 1, 1, 'const sin = 1')),
+  { left: line('removed', 2, null, 'const viejo = 2'), right: line('added', null, 2, 'const nuevo = 2') },
+  { left: null, right: line('added', null, 3, 'const extra = 3') },
+]
 
 const DIFF = [
   '@@ -1,3 +1,4 @@',
@@ -38,10 +54,35 @@ describe('file diff renderers', () => {
     expect(lines.map(l => l.dataset.line)).toEqual(['1', '2', '3'])
   })
 
-  it('splits both sides in the side-by-side view', () => {
+  it('draws the side-by-side view from the shared rows and says when they are in', async () => {
+    mocks.invoke.mockResolvedValue(SPLIT_ROWS)
     const { renderers } = setup()
     const el = renderers.buildFileDiffSideBySide(DIFF, 'src/a.ts')
-    expect(el.querySelectorAll('.review-split-row').length).toBeGreaterThan(0)
+    const ready = vi.fn()
+    el.addEventListener(SPLIT_READY_EVENT, ready)
+    await flush()
+
+    expect(mocks.invoke).toHaveBeenCalledWith('git_diff_split_rows', { patch: DIFF })
+    const rows = el.querySelectorAll('.review-split-row')
+    expect(rows).toHaveLength(3)
+    expect(rows[1].querySelector('.review-split-cell--del')?.textContent).toContain('const viejo = 2')
+    expect(rows[2].querySelector('.review-split-cell--left.review-split-cell--empty')).not.toBeNull()
+    expect(el.querySelector<HTMLElement>('.review-split-cell--right[data-line="3"]')).not.toBeNull()
+    expect(ready).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to the unified view when the rows cannot be had', async () => {
+    mocks.invoke.mockRejectedValue(new Error('no backend'))
+    const { renderers } = setup()
+    const parent = document.createElement('div')
+    const ready = vi.fn()
+    parent.addEventListener(SPLIT_READY_EVENT, ready)
+    parent.append(renderers.buildFileDiffSideBySide(DIFF, 'src/a.ts'))
+    await flush()
+
+    expect(parent.querySelector('.review-split-row')).toBeNull()
+    expect(parent.querySelectorAll('.tasks-diff-line-add')).toHaveLength(2)
+    expect(ready).toHaveBeenCalledTimes(1)
   })
 
   it('wires drag-to-select in both views', () => {

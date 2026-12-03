@@ -12,6 +12,7 @@ import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { buildResumeCmd } from './agentResume'
 import { agentLocation, applyRunningAgent, type RunningAgent } from './runningAgent'
 import { isDefaultAgentName, nextAgentName } from './agentName'
+import { shouldAdoptTerminal } from './terminalAdoption'
 
 const MAX_AGENTS = 20
 
@@ -56,7 +57,9 @@ export interface AgentSlot {
   exited?: boolean
 }
 
-export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {}): { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void } {
+// `dispose` closes the panel and leaves its agents running in the daemon
+// (reopening reattaches); `kill` also ends them, for when their folder is gone.
+export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {}): { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void; kill: () => void } {
   const { storageScope = 'bento.agents', publishToDock = true } = opts
   const sessionsKey = `${storageScope}.sessions`   // resume metadata → localStorage
   const store = createAgentStore()
@@ -503,15 +506,13 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   if (publishToDock) window.addEventListener(AGENT_ACTIVATE_EVENT, onActivateRequest)
 
   // ── Dispose ───────────────────────────────────────────────────
-  const dispose = () => {
+  const teardown = (ending: 'detach' | 'dispose') => {
+    clearInterval(adoptInterval)
     window.removeEventListener('beforeunload', onBeforeUnload)
     if (publishToDock) window.removeEventListener(AGENT_ACTIVATE_EVENT, onActivateRequest)
     persistNow()
     disposed = true   // block any late persist from clobbering the saved list
-    for (const s of slots) {
-      s.titleCleanup()
-      s.handle.dispose?.()
-    }
+    for (const s of slots) { s.titleCleanup(); s.handle[ending]() }
     slots.length = 0
     // No agents are live once disposed — clear the dock (don't re-seed from
     // persisted sessions, which would show closed agents).
@@ -576,11 +577,12 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
       }
 
       // Adopt new terminals not yet tracked
+      // Only the main hub (the one on the dock) adopts; a worktree hub keeps
+      // to its own agents.
       const knownIds = new Set(slots.map(s => s.ptyId))
       for (const t of list) {
-        if (!knownIds.has(t.id)) {
-          addAgent(t.title || 'Mobile shell', t.cwd || projectPath, undefined, undefined, undefined, t.id)
-        }
+        if (!shouldAdoptTerminal(t.id, knownIds, publishToDock)) continue
+        addAgent(t.title || 'Mobile shell', t.cwd || projectPath, undefined, undefined, undefined, t.id)
       }
     } catch { /* daemon not ready */ }
   }
@@ -626,5 +628,5 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   // survive even if dispose never fires (abrupt close).
   const persist = () => persistNow()
 
-  return { element: root, fit, persist, dispose: () => { clearInterval(adoptInterval); dispose() } }
+  return { element: root, fit, persist, dispose: () => teardown('detach'), kill: () => teardown('dispose') }
 }

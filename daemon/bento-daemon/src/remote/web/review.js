@@ -227,55 +227,44 @@ function renderDiff(text, path){
 // derecha, con los borrados y los añadidos emparejados en la misma fila. Es lo
 // que hacen el escritorio y el cli; en el móvil la tabla se desplaza a lo
 // ancho, que es lo único que cambia cuando la pantalla no da.
-function renderDiffSplit(text, path){
-  let file=path||'',oldNo=0,newNo=0,inHunk=false;
-  const entries=[];
-  for(const raw of text.split('\n')){
-    const match=raw.match(/^diff --git .* b\/(.+)$/);
-    if(match){file=match[1];inHunk=false;entries.push({kind:'hdr',text:raw});continue}
-    if(raw.startsWith('+++')||raw.startsWith('---')){entries.push({kind:'hdr',text:raw});continue}
-    if(raw.startsWith('@@')){
-      const at=raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)/);
-      if(at){oldNo=parseInt(at[1],10)-1;newNo=parseInt(at[2],10)-1}
-      inHunk=true;entries.push({kind:'hunk',text:raw});continue;
-    }
-    if(!inHunk){entries.push({kind:'hdr',text:raw});continue}
-    if(raw.startsWith('-')){entries.push({kind:'del',no:++oldNo,code:raw.slice(1),file});continue}
-    if(raw.startsWith('+')){entries.push({kind:'add',no:++newNo,code:raw.slice(1),file});continue}
-    entries.push({kind:'ctx',oldNo:++oldNo,no:++newNo,code:raw.slice(1),file});
-  }
+// Las filas las cuenta el daemon (`bento_review::diff_lines`), igual que para
+// el escritorio y el cli: el número de línea es aquello a lo que se ancla un
+// comentario, y tiene que ser el mismo en los tres.
+async function fetchSplitRows(text){
+  const res=await fetch('/api/review/diff/split'+q,{method:'POST',body:text});
+  if(!res.ok)throw new Error('split '+res.status);
+  return res.json();
+}
 
+function renderSplitRows(rows, path){
   // El lado nuevo lleva a qué fichero y a qué línea corresponde: es lo que
   // necesita quien comente sin tener que contar filas desde arriba.
-  const cell=(side,extra,no,code,file,anchor)=>{
+  const cell=(side,extra,line,anchor)=>{
+    const file=line.file||path||'';
+    const no=side==='left'?line.oldNo:line.newNo;
     const at=anchor?` data-file="${esc(file)}" data-line="${no}"`:'';
-    return `<div class="split-cell split-${side}${extra}"${at}><span class="dl-no">${no}</span>${highlight(code,file)}</div>`;
+    return `<div class="split-cell split-${side}${extra}"${at}><span class="dl-no">${no}</span>${highlight(line.text,file)}</div>`;
   };
   const empty=side=>`<div class="split-cell split-${side} split-empty"></div>`;
+  return rows.map(({left,right})=>{
+    const kind=(left||right).kind;
+    if(kind==='header')return `<div class="dl dl-hdr">${esc(left.text)}</div>`;
+    if(kind==='hunk')return `<div class="dl dl-hunk">${esc(left.text)}</div>`;
+    if(kind==='context')return `<div class="split-row">${cell('left','',left)}${cell('right',' split-ctx-right',right,true)}</div>`;
+    const l=left?cell('left',' split-del',left):empty('left');
+    const r=right?cell('right',' split-add',right,true):empty('right');
+    return `<div class="split-row">${l}${r}</div>`;
+  }).join('');
+}
 
-  const out=[];
-  for(let i=0;i<entries.length;){
-    const entry=entries[i];
-    if(entry.kind==='hdr'){out.push(`<div class="dl dl-hdr">${esc(entry.text)}</div>`);i++;continue}
-    if(entry.kind==='hunk'){out.push(`<div class="dl dl-hunk">${esc(entry.text)}</div>`);i++;continue}
-    if(entry.kind==='ctx'){
-      out.push(`<div class="split-row">${cell('left','',entry.oldNo,entry.code,entry.file)}`+
-        `${cell('right',' split-ctx-right',entry.no,entry.code,entry.file,true)}</div>`);
-      i++;continue;
-    }
-    // Un bloque de borrados seguido de sus añadidos: emparejados por orden,
-    // que es lo que deja la línea vieja al lado de la que la sustituye.
-    const dels=[],adds=[];
-    while(i<entries.length&&entries[i].kind==='del')dels.push(entries[i++]);
-    while(i<entries.length&&entries[i].kind==='add')adds.push(entries[i++]);
-    for(let j=0;j<Math.max(dels.length,adds.length);j++){
-      const del=dels[j],add=adds[j];
-      const left=del?cell('left',' split-del',del.no,del.code,del.file):empty('left');
-      const right=add?cell('right',' split-add',add.no,add.code,add.file,true):empty('right');
-      out.push(`<div class="split-row">${left}${right}</div>`);
-    }
-  }
-  return out.join('');
+// El diff en la vista que esté puesta. En dos columnas las filas vienen del
+// daemon; si no contesta, se enseña en una en vez de dejar el hueco en blanco,
+// y `split` dice cuál salió, que es lo que decide cómo se marcan los
+// comentarios.
+async function diffHtml(text,path){
+  if(!splitView)return {html:renderDiff(text,path),split:false};
+  try{return {html:renderSplitRows(await fetchSplitRows(text),path),split:true}}
+  catch(_){return {html:renderDiff(text,path),split:false}}
 }
 
 function mdToHtml(text){

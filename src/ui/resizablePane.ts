@@ -1,7 +1,17 @@
 import { appT } from '../core/i18n'
 
+// Which side of the container the pane sits on. A right-hand pane is dragged
+// from its left edge, so moving the pointer left makes it wider.
+export type PaneSide = 'left' | 'right'
+
+export function nextPaneWidth(startWidth: number, dx: number, side: PaneSide, limits: { minWidth: number; maxWidth: number }): number {
+  const width = side === 'left' ? startWidth + dx : startWidth - dx
+  return Math.min(limits.maxWidth, Math.max(limits.minWidth, width))
+}
+
 export interface ResizablePaneOptions {
   target: HTMLElement
+  side?: PaneSide
   container: HTMLElement
   initialWidth?: number | null
   minWidth?: number
@@ -14,7 +24,7 @@ export interface ResizablePaneHandle {
 }
 
 export function createHorizontalResizablePane(options: ResizablePaneOptions): ResizablePaneHandle {
-  const { target, container, initialWidth, onWidthChange } = options
+  const { target, container, initialWidth, onWidthChange, side = 'left' } = options
   const minWidth = options.minWidth ?? 180
   const minRemaining = options.minRemaining ?? 280
   if (initialWidth) target.style.width = `${initialWidth}px`
@@ -35,8 +45,7 @@ export function createHorizontalResizablePane(options: ResizablePaneOptions): Re
       if (!element.hasPointerCapture(event.pointerId)) return
       const containerWidth = container.getBoundingClientRect().width
       const maxWidth = Math.max(minWidth, containerWidth - minRemaining)
-      const nextWidth = Math.min(maxWidth, Math.max(minWidth, startWidth + event.clientX - startX))
-      target.style.width = `${nextWidth}px`
+      target.style.width = `${nextPaneWidth(startWidth, event.clientX - startX, side, { minWidth, maxWidth })}px`
     }
 
     const stop = (event: PointerEvent): void => {

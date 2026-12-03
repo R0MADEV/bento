@@ -1758,6 +1758,12 @@ html, body, #app {
 .cs-sidebar-toggle:hover { opacity: 1; background: color-mix(in srgb, var(--fg) 10%, transparent); }
 .cs-sidebar-toggle svg { width: 13px; height: 13px; transition: transform 0.18s; will-change: transform; }
 .cs-sidebar.collapsed .cs-sidebar-toggle svg { transform: rotate(180deg); }
+/* Right-hand sidebar: border on the inner (left) edge, toggle on the inner
+   side and the chevron mirrored so it still points the way it will move. */
+.cs-sidebar--right { border-right: none; border-left: 1px solid var(--border); }
+.cs-sidebar--right .cs-sidebar-toggle { order: -1; }
+.cs-sidebar--right .cs-sidebar-toggle svg { transform: rotate(180deg); }
+.cs-sidebar--right.collapsed .cs-sidebar-toggle svg { transform: none; }
 
 .cs-sidebar-list { flex: 1; overflow-y: auto; min-height: 0; }
 .cs-sidebar-footer { flex-shrink: 0; }
@@ -3063,6 +3069,7 @@ select.db-cell-input { appearance: auto; cursor: pointer; }
 .docker-action:hover { color: var(--fg); border-color: var(--accent); }
 .docker-action:disabled { opacity: 0.4; cursor: default; }
 .docker-action .icon { width: 13px; height: 13px; }
+.docker-action--active { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .md-cat-actions .docker-action { padding: 2px 4px; }
 .md-cat-actions .icon { width: 11px; height: 11px; }
 .docker-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
@@ -3697,6 +3704,12 @@ select.db-cell-input { appearance: auto; cursor: pointer; }
 .tasks-term-body { flex: 1; min-height: 0; }
 .tasks-term-body .docker-term { height: 100%; }
 .tasks-term-wrap .terminal-panel { flex: 1; min-height: 0; }
+.tasks-term-dock { display: flex; flex-direction: column; overflow: hidden; }
+.tasks-term-dock > * { flex: 1; min-height: 0; }
+/* Diff layout toggle (unified / split) above the changed files. */
+.tasks-diff-toolbar { display: flex; justify-content: flex-end; padding: 6px 10px 0; flex-shrink: 0; }
+/* In split layout the file header renders to nothing; drop its empty box. */
+.tasks-diff-code--header:empty { display: none; }
 /* git sync error */
 .tasks-sync-error { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
 .tasks-sync-error-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex-shrink: 0; }

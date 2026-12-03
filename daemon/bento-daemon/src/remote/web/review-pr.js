@@ -151,14 +151,20 @@ async function toggleResolved(id){
 // El diff que se está viendo, para repintarlo al cambiar de vista sin volver
 // a pedírselo al daemon.
 let prDiffText=null;
+// Cada pintado tiene su turno: si mientras llegaban las filas se pidió otro
+// (cambiar de vista, otro PR), el que llega tarde no pisa al nuevo.
+let prDiffPaint=0;
 
 // Lo comentable se marca aquí y no en `renderDiff`, que lo comparten la review
 // y el PR y solo aquí hay un PR al que comentar. En dos columnas la fila que
 // se comenta es la celda de la derecha, que es la del fichero nuevo.
-function paintPRDiff(text){
+async function paintPRDiff(text){
   prDiffText=text;
+  const turn=++prDiffPaint;
+  const {html,split}=await diffHtml(text);
+  if(turn!==prDiffPaint)return;
   const el=document.getElementById('rv-pr-diff-content');
-  el.innerHTML=splitView?renderDiffSplit(text):renderDiff(text);
+  el.innerHTML=html;
 
   const commentsOf=(file,line)=>prLineComments.filter(c=>c.path===file && (c.line??c.original_line)===line);
   const wire=(row,anchor,under)=>{
@@ -168,7 +174,7 @@ function paintPRDiff(text){
     if(mine.length)under.insertAdjacentHTML('afterend',mine.map(commentRow).join(''));
   };
 
-  if(splitView){
+  if(split){
     for(const cell of el.querySelectorAll('.split-cell[data-line]')){
       wire(cell,{file:cell.dataset.file,line:parseInt(cell.dataset.line,10)},cell.parentElement);
     }

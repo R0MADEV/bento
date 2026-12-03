@@ -11,7 +11,6 @@ const SOURCES = [
 
 interface Client {
   groupedFiles: (files: Array<{ path: string }>) => Array<{ dir?: string, file?: { path: string } }>
-  renderDiffSplit: (text: string, path: string) => string
   fileTree: boolean
   reviewFiles: Array<{ path: string, status?: string }>
   reviewViewed: string[]
@@ -57,35 +56,5 @@ describe('la lista de ficheros del móvil', () => {
     const list = document.getElementById('rv-files-list')!
     expect(list.querySelector('.file-dir')?.textContent).toBe('src/panels')
     expect(list.querySelector('.file-path')?.textContent).toBe('a.ts')
-  })
-})
-
-describe('el diff en dos columnas del móvil', () => {
-  const DIFF = ['@@ -1,3 +1,3 @@', ' const sin = 1', '-const viejo = 2', '+const nuevo = 2'].join('\n')
-
-  it('deja lo borrado a la izquierda y lo añadido a la derecha, emparejados', () => {
-    document.body.innerHTML = `<div id="x">${load().renderDiffSplit(DIFF, 'a.ts')}</div>`
-    const rows = document.querySelectorAll('.split-row')
-    expect(rows).toHaveLength(2)
-    expect(rows[1].querySelector('.split-del')?.textContent).toContain('const viejo = 2')
-    expect(rows[1].querySelector('.split-add')?.textContent).toContain('const nuevo = 2')
-  })
-
-  it('deja el hueco vacío cuando sólo se añadió', () => {
-    document.body.innerHTML = `<div id="x">${load().renderDiffSplit('@@ -1,0 +1,1 @@\n+uno', 'a.ts')}</div>`
-    expect(document.querySelectorAll('.split-empty')).toHaveLength(1)
-  })
-
-  it('deja en el lado nuevo el fichero y la línea, que es lo que hace falta para comentar', () => {
-    document.body.innerHTML = `<div id="x">${load().renderDiffSplit(DIFF, 'src/a.ts')}</div>`
-    const cell = document.querySelector<HTMLElement>('.split-add')!
-    expect(cell.dataset.file).toBe('src/a.ts')
-    expect(cell.dataset.line).toBe('2')
-  })
-
-  it('numera cada lado con la línea de su fichero', () => {
-    document.body.innerHTML = `<div id="x">${load().renderDiffSplit(DIFF, 'a.ts')}</div>`
-    const right = document.querySelectorAll('.split-row')[0].querySelector('.split-add, .split-ctx-right')
-    expect(right?.textContent).toContain('1')
   })
 })

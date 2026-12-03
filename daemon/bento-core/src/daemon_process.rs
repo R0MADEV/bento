@@ -10,7 +10,8 @@ use std::time::SystemTime;
 /// on another protocol (a CLI-started one from another build, say) instead of
 /// talking past it. Daemons from before this existed count as protocol 1.
 /// 2: flow control (`terminal.subscribe { flow }`, `terminal.ack`).
-pub const PROTOCOL: u32 = 2;
+/// 3: `terminal.unsubscribe`, so a closed panel detaches without killing.
+pub const PROTOCOL: u32 = 3;
 
 /// Where a detached daemon writes its output — the same file the launchd
 /// service uses, so there is one place to look whoever started it.

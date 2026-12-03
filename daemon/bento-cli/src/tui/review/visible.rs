@@ -161,7 +161,7 @@ impl ReviewState {
         if mine.is_empty() {
             return 0;
         }
-        let lines: std::collections::HashSet<u64> = diff.iter().filter_map(|row| row.line).collect();
+        let lines: std::collections::HashSet<u64> = diff.iter().filter_map(|row| row.new_no).collect();
         mine.iter()
             .filter(|c| {
                 let at = c.get("line").or_else(|| c.get("original_line")).and_then(Value::as_u64);
@@ -438,8 +438,8 @@ impl ReviewState {
 /// columna derecha: es a la que GitHub ancla los comentarios.
 pub(super) fn row_line(row: &PaneRow<'_>) -> Option<u64> {
     match row {
-        PaneRow::Diff { row, .. } => row.line,
-        PaneRow::Split { row, .. } => row.right.as_ref().and_then(|r| r.line),
+        PaneRow::Diff { row, .. } => row.new_no,
+        PaneRow::Split { row, .. } => row.right.as_ref().and_then(|r| r.new_no),
         PaneRow::File(_) | PaneRow::Comment(_) | PaneRow::Dir(_) => None,
     }
 }

@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 
-import { buildChangesFileView } from '../../../src/panels/tasks/ChangesFileView'
+import { buildChangesFileView, RERENDER_DIFF_EVENT } from '../../../src/panels/tasks/ChangesFileView'
 
 const flush = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
 
@@ -37,5 +37,23 @@ describe('changes file view', () => {
     hunkCheck.checked = true
     hunkCheck.dispatchEvent(new Event('change'))
     expect(checked.has('file.txt')).toBe(true)
+  })
+
+  it('repaints an open file in the new layout and passes the file name', async () => {
+    vi.stubGlobal('localStorage', makeLocalStorage())
+    const chunk = 'diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-old\n+new\n'
+    mocks.invoke.mockResolvedValue({ file: 'a.ts', header: 'diff --git a/a.ts b/a.ts\n', hunks: ['@@ -1 +1 @@\n-old\n+new\n'] })
+    let layout = 'unified'
+    const renderPatch = (raw: string, file: string): string => `${layout}:${file}:${raw.length}`
+    const view = buildChangesFileView({ chunk, checkedFiles: new Set(), selectedHunks: new Map(), renderPatch }) as HTMLDetailsElement
+    view.open = true
+    view.dispatchEvent(new Event('toggle'))
+    await flush()
+    expect(view.textContent).toContain('unified:a.ts:')
+    layout = 'split'
+    view.dispatchEvent(new Event(RERENDER_DIFF_EVENT))
+    await flush()
+    expect(view.textContent).toContain('split:a.ts:')
+    expect(view.textContent).not.toContain('unified:')
   })
 })

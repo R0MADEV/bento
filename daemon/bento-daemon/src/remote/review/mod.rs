@@ -1,8 +1,10 @@
 mod ask;
 mod checkpoints;
+mod diff;
 mod threads;
 
 pub use ask::ask_handler;
+pub use diff::diff_split_handler;
 pub use threads::{
     review_pr_line_comments_handler, review_pr_reply_handler, review_pr_resolve_handler,
     review_pr_threads_handler,

@@ -186,9 +186,23 @@ pub(crate) fn spawn_review_stream(out: mpsc::UnboundedSender<String>) -> tokio::
     tx
 }
 
-/// Terminals this connection already forwards, with its flow seat when it
-/// asked for flow control.
-pub(crate) type Subscriptions = std::collections::HashMap<String, Option<Arc<bento_core::FlowClient>>>;
+/// A terminal this connection forwards: its flow seat when it asked for flow
+/// control, and the task forwarding the output. Dropping it (unsubscribe, a
+/// new terminal on the same id, the connection closing) stops that task, which
+/// releases the seat so the terminal no longer waits on this connection.
+pub(crate) struct Subscription {
+    flow: Option<Arc<bento_core::FlowClient>>,
+    forwarder: tokio::task::AbortHandle,
+}
+
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        self.forwarder.abort();
+    }
+}
+
+/// Terminals this connection forwards, by id.
+pub(crate) type Subscriptions = std::collections::HashMap<String, Subscription>;
 
 fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mpsc::UnboundedSender<String>, review_tasks: &mut Vec<tokio::task::JoinHandle<()>>, subscribed: &mut Subscriptions) {
     let send = |line: String| { let _ = out.send(line); };
@@ -274,7 +288,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
         },
 
         "terminal.ack" => {
-            let flow = req.pty_id.as_ref().and_then(|id| subscribed.get(id)).and_then(Option::as_ref);
+            let flow = req.pty_id.as_ref().and_then(|id| subscribed.get(id)).and_then(|sub| sub.flow.as_ref());
             if let (Some(flow), Some(chars)) = (flow, req.chars) {
                 flow.ack(chars as usize);
             }
@@ -312,15 +326,28 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             None => send(fail(&req.id, "pty_id required".into())),
         },
 
+        // A panel closed without killing its terminal: stop forwarding it here.
+        "terminal.unsubscribe" => match &req.pty_id {
+            Some(id) => {
+                subscribed.remove(id);
+                send(ok(&req.id, Value::Null));
+            }
+            None => send(fail(&req.id, "pty_id required".into())),
+        },
+
         "terminal.subscribe" => match &req.pty_id {
             // Already forwarding this terminal to this client: a second
             // forwarder would send every chunk twice, and replaying the
             // scrollback would repaint it on the panels already showing it.
-            Some(id) if subscribed.contains_key(id) => send(ok(&req.id, json!({ "subscribed": id, "duplicate": true }))),
+            // A forwarder that already ended (the client lagged too far, say)
+            // forwards nothing, so subscribing again must replace it.
+            Some(id) if subscribed.get(id).is_some_and(|sub| !sub.forwarder.is_finished()) => {
+                send(ok(&req.id, json!({ "subscribed": id, "duplicate": true })))
+            }
             Some(id) => match manager.subscribe(id) {
                 Some(mut rx) => {
                     let flow = req.flow.unwrap_or(false).then(|| manager.flow_client(id)).flatten().map(Arc::new);
-                    subscribed.insert(id.clone(), flow.clone());
+                    let seat = flow.clone();
                     // The size the terminal has now, which may be another
                     // client's: this one draws at it until it claims its own.
                     // Before the replay, which only makes sense at that size.
@@ -336,7 +363,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
                     send(ok(&req.id, json!({ "subscribed": id })));
                     let out = out.clone();
                     let pty_id = id.clone();
-                    tokio::spawn(async move {
+                    let forwarder = tokio::spawn(async move {
                         loop {
                             match rx.recv().await {
                                 Ok(PtyEvent::Output(text)) => {
@@ -370,6 +397,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
                             }
                         }
                     });
+                    subscribed.insert(id.clone(), Subscription { flow: seat, forwarder: forwarder.abort_handle() });
                 }
                 None => send(fail(&req.id, "pty not found".into())),
             },
@@ -439,7 +467,9 @@ mod tests {
         let remote = RemoteControl::default();
         let (id, _) = manager
             .open(OpenOptions {
-                command: Some(vec!["/bin/echo".into(), "MARCA".into()]),
+                // Stays alive a moment: an exited terminal is reaped, and on a
+                // loaded machine a bare `echo` could be gone before the subscribe.
+                command: Some(vec!["/bin/sh".into(), "-c".into(), "echo MARCA; sleep 1".into()]),
                 ..OpenOptions::default()
             })
             .expect("pty");
@@ -512,6 +542,47 @@ mod tests {
         assert!(unacked > 0, "no output at all");
         assert!(unacked < 2_000_000, "{unacked} chars sent without any ack");
         assert!(after_ack > 0, "the ack did not resume the terminal");
+    }
+
+    /// Closing a panel detaches from its terminal without killing it. The
+    /// connection must then stop getting its output and stop holding it back:
+    /// unacked output would otherwise pause a program nobody is drawing. And a
+    /// panel opened on it later must get the scrollback again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unsubscribed_connection_no_longer_holds_the_terminal_back() {
+        let manager = PtyManager::default();
+        let remote = RemoteControl::default();
+        let (id, _) = manager
+            .open(OpenOptions {
+                command: Some(vec!["/bin/sh".into(), "-c".into(), "head -c 8000000 /dev/zero | tr '\\0' a; echo; echo FIN; sleep 5".into()]),
+                ..OpenOptions::default()
+            })
+            .expect("pty");
+        let (out, mut out_rx) = mpsc::unbounded_channel();
+        let mut review_tasks = Vec::new();
+        let mut subscribed = Subscriptions::new();
+        let mut run = |body: Value| dispatch(request(body), &manager, &remote, &out, &mut review_tasks, &mut subscribed);
+
+        run(json!({ "cmd": "terminal.subscribe", "pty_id": id, "flow": true }));
+        tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+        run(json!({ "cmd": "terminal.unsubscribe", "pty_id": id }));
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        drain_output(&mut out_rx);
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        let while_detached = drain_output(&mut out_rx);
+
+        run(json!({ "cmd": "terminal.subscribe", "pty_id": id }));
+        let mut replay = String::new();
+        while let Ok(line) = out_rx.try_recv() {
+            let event: Value = serde_json::from_str(&line).expect("json");
+            if event.get("event").and_then(Value::as_str) == Some("terminal.output") {
+                replay.push_str(event.get("data").and_then(Value::as_str).unwrap_or(""));
+            }
+        }
+        let _ = manager.close(&id);
+
+        assert_eq!(while_detached, 0, "{while_detached} chars still reached the detached connection");
+        assert!(replay.contains("FIN"), "the program did not run to the end while detached, or no replay on resubscribe");
     }
 
     /// Clients reuse a running daemon instead of replacing it, so they need to

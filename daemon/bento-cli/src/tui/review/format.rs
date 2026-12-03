@@ -169,114 +169,19 @@ pub(super) fn short_path(path: &str, max: usize) -> String {
     }
 }
 
-/// Qué es cada fila de un diff, para pintarla y para saber si admite
-/// comentario. Antes esto se recorría dos veces —una para el color, otra para
-/// la línea— y las dos tenían que contar igual.
-#[derive(Clone, Copy)]
-pub(super) enum DiffKind {
-    Added,
-    Removed,
-    Hunk,
-    Context,
-}
-
-#[derive(Clone)]
-pub(super) struct DiffRow {
-    pub(super) kind: DiffKind,
-    /// La línea del fichero viejo, cuando existía ahí. Es la numeración de la
-    /// columna izquierda de la vista partida.
-    pub(super) old: Option<u64>,
-    /// La línea del fichero nuevo, cuando existe ahí. Una línea borrada ya no
-    /// está en la versión nueva, y GitHub ancla los comentarios a esa.
-    pub(super) line: Option<u64>,
-    pub(super) text: String,
-}
+// Las filas del diff se cuentan en `bento_review::diff_lines`, que es lo que
+// usan también el escritorio y el web: un número de línea es aquello a lo que
+// se ancla un comentario, y tiene que ser el mismo se mire desde donde se mire.
+pub(super) use bento_review::diff_lines::{split_rows, DiffLine as DiffRow, DiffLineKind as DiffKind, SplitRow};
 
 /// El diff en filas pintables. La cabecera de git (`diff --git`, `index`, los
 /// `---`/`+++`) se queda fuera: no es código, y el título ya dice qué fichero
 /// es — el panel del escritorio tampoco la enseña.
 pub(super) fn diff_rows(diff: &str) -> Vec<DiffRow> {
-    let mut rows = Vec::new();
-    let mut new_line = 0u64;
-    let mut old_line = 0u64;
-    let mut inside_hunk = false;
-    for line in diff.lines() {
-        if let Some((from, to)) = hunk_start(line) {
-            old_line = from;
-            new_line = to;
-            inside_hunk = true;
-            rows.push(DiffRow { kind: DiffKind::Hunk, old: None, line: None, text: line.to_string() });
-            continue;
-        }
-        if !inside_hunk || line.starts_with("+++") || line.starts_with("---") {
-            continue;
-        }
-        // Una línea añadida no estaba en el fichero viejo y una borrada ya no
-        // está en el nuevo: cada lado avanza sólo con las suyas.
-        let (kind, in_old, in_new) = match line.chars().next() {
-            Some('+') => (DiffKind::Added, false, true),
-            Some('-') => (DiffKind::Removed, true, false),
-            _ => (DiffKind::Context, true, true),
-        };
-        let before = in_old.then_some(old_line);
-        let after = in_new.then_some(new_line);
-        old_line += u64::from(in_old);
-        new_line += u64::from(in_new);
-        rows.push(DiffRow { kind, old: before, line: after, text: line.to_string() });
-    }
-    rows
-}
-
-/// Una fila de la vista partida: el fichero viejo a la izquierda y el nuevo a
-/// la derecha. Un cambio es un par —lo que había y lo que hay—, y en la vista
-/// unificada eso son dos filas que hay que leer una detrás de otra.
-pub(super) struct SplitRow {
-    pub(super) left: Option<DiffRow>,
-    pub(super) right: Option<DiffRow>,
-}
-
-/// Empareja las filas de un diff en dos columnas. Un bloque de borradas
-/// seguido de añadidas es una sustitución: van una al lado de la otra, y el
-/// lado que se quede corto queda vacío.
-pub(super) fn split_rows(rows: Vec<DiffRow>) -> Vec<SplitRow> {
-    let mut out = Vec::new();
-    let mut removed: Vec<DiffRow> = Vec::new();
-    let mut added: Vec<DiffRow> = Vec::new();
-    for row in rows {
-        match row.kind {
-            DiffKind::Removed => removed.push(row),
-            DiffKind::Added => added.push(row),
-            // Cualquier otra cosa cierra el bloque que se estuviera juntando.
-            _ => {
-                flush_pairs(&mut removed, &mut added, &mut out);
-                out.push(SplitRow { left: Some(row.clone()), right: Some(row) });
-            }
-        }
-    }
-    flush_pairs(&mut removed, &mut added, &mut out);
-    out
-}
-
-fn flush_pairs(removed: &mut Vec<DiffRow>, added: &mut Vec<DiffRow>, out: &mut Vec<SplitRow>) {
-    let pairs = removed.len().max(added.len());
-    let mut lefts = removed.drain(..);
-    let mut rights = added.drain(..);
-    for _ in 0..pairs {
-        out.push(SplitRow { left: lefts.next(), right: rights.next() });
-    }
-}
-
-/// Las primeras líneas del fichero viejo y del nuevo que cubre un
-/// `@@ -a,b +c,d @@`. La vista partida numera las dos columnas.
-fn hunk_start(line: &str) -> Option<(u64, u64)> {
-    let rest = line.strip_prefix("@@ ")?;
-    Some((number_after(rest, '-')?, number_after(rest, '+')?))
-}
-
-fn number_after(rest: &str, sign: char) -> Option<u64> {
-    let tail = rest.split(sign).nth(1)?;
-    let digits: String = tail.chars().take_while(char::is_ascii_digit).collect();
-    digits.parse().ok()
+    bento_review::diff_lines::diff_lines(diff)
+        .into_iter()
+        .filter(|row| row.kind != DiffKind::Header)
+        .collect()
 }
 
 /// La tecla que una línea de la cabecera del raíl anuncia entre paréntesis al
@@ -376,9 +281,9 @@ mod tests {
         // numeración: contar sólo la nueva deja esa columna sin números.
         let rows = super::diff_rows("@@ -10,3 +20,3 @@\n contexto\n-vieja\n+nueva");
 
-        assert_eq!((rows[1].old, rows[1].line), (Some(10), Some(20)), "el contexto está en las dos");
-        assert_eq!((rows[2].old, rows[2].line), (Some(11), None), "la borrada sólo en la vieja");
-        assert_eq!((rows[3].old, rows[3].line), (None, Some(21)), "la añadida sólo en la nueva");
+        assert_eq!((rows[1].old_no, rows[1].new_no), (Some(10), Some(20)), "el contexto está en las dos");
+        assert_eq!((rows[2].old_no, rows[2].new_no), (Some(11), None), "la borrada sólo en la vieja");
+        assert_eq!((rows[3].old_no, rows[3].new_no), (None, Some(21)), "la añadida sólo en la nueva");
     }
 
     #[test]
@@ -388,8 +293,8 @@ mod tests {
         let rows = super::split_rows(super::diff_rows("@@ -1,2 +1,2 @@\n-antes\n+después"));
 
         let pair = &rows[1];
-        assert_eq!(pair.left.as_ref().map(|r| r.text.as_str()), Some("-antes"));
-        assert_eq!(pair.right.as_ref().map(|r| r.text.as_str()), Some("+después"));
+        assert_eq!(pair.left.as_ref().map(|r| r.text.as_str()), Some("antes"));
+        assert_eq!(pair.right.as_ref().map(|r| r.text.as_str()), Some("después"));
     }
 
     #[test]
@@ -398,7 +303,7 @@ mod tests {
 
         assert!(rows[1].left.is_some() && rows[1].right.is_some(), "el contexto va en las dos");
         assert!(rows[2].left.is_none(), "lo que se añadió no estaba en el fichero viejo");
-        assert_eq!(rows[2].right.as_ref().map(|r| r.text.as_str()), Some("+dos"));
+        assert_eq!(rows[2].right.as_ref().map(|r| r.text.as_str()), Some("dos"));
     }
 
     #[test]
@@ -408,7 +313,7 @@ mod tests {
         let rows = super::split_rows(super::diff_rows("@@ -1,3 +1,1 @@\n-a\n-b\n-c\n+d\n fin"));
 
         assert_eq!(rows.len(), 5, "cabecera, tres pares y el contexto");
-        assert_eq!(rows[1].right.as_ref().map(|r| r.text.as_str()), Some("+d"));
+        assert_eq!(rows[1].right.as_ref().map(|r| r.text.as_str()), Some("d"));
         assert!(rows[2].right.is_none() && rows[3].right.is_none());
         assert!(rows[4].left.is_some() && rows[4].right.is_some());
     }
@@ -582,10 +487,10 @@ diff --git a/a.rs b/a.rs
         let rows = diff_rows(DIFF);
 
         assert!(matches!(rows[0].kind, DiffKind::Hunk));
-        assert_eq!(rows[1].line, Some(10), "el contexto");
-        assert_eq!(rows[3].line, Some(11), "la añadida");
-        assert_eq!(rows[4].line, Some(12));
-        assert_eq!(rows[5].line, Some(13), "el contexto de después");
+        assert_eq!(rows[1].new_no, Some(10), "el contexto");
+        assert_eq!(rows[3].new_no, Some(11), "la añadida");
+        assert_eq!(rows[4].new_no, Some(12));
+        assert_eq!(rows[5].new_no, Some(13), "el contexto de después");
     }
 
     #[test]
@@ -594,7 +499,7 @@ diff --git a/a.rs b/a.rs
 
         // Una línea borrada ya no está en el fichero nuevo.
         assert!(matches!(rows[2].kind, DiffKind::Removed));
-        assert_eq!(rows[2].line, None);
+        assert_eq!(rows[2].new_no, None);
         // Y la cabecera de git ni aparece: `diff --git`, `index`, `---`, `+++`.
         assert!(!rows.iter().any(|r| r.text.starts_with("diff --git")));
         assert!(!rows.iter().any(|r| r.text.starts_with("+++")));
