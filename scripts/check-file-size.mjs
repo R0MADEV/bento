@@ -6,7 +6,7 @@ import { join, relative } from 'node:path'
 import { implementationLines, overBudget } from './lib/fileSize.mjs'
 
 const BUDGET = 400
-const ROOTS = ['src', 'src-tauri/src', 'daemon/bento-cli/src', 'daemon/bento-core/src', 'daemon/bento-daemon/src', 'daemon/bento-review/src', 'scripts/lib']
+const ROOTS = ['src', 'src-tauri/src', 'daemon/bento-cli/src', 'daemon/bento-core/src', 'daemon/bento-daemon/src', 'daemon/bento-review/src', 'daemon/bento-jira/src', 'daemon/bento-notes/src', 'daemon/bento-docker/src', 'scripts/lib']
 const EXTENSIONS = ['.ts', '.rs', '.mjs', '.js']
 const BASELINE = 'scripts/file-size-baseline.json'
 

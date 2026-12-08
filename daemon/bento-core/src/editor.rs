@@ -31,6 +31,16 @@ pub fn open(path: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Opens a web page in the system's browser. Only http(s) addresses: what
+/// the system opener does with anything else (a file, an app) is not this.
+pub fn open_url(url: &str) -> Result<(), String> {
+    let is_web = url.starts_with("https://") || url.starts_with("http://");
+    if !is_web {
+        return Err(format!("not a web address: {url}"));
+    }
+    spawn_reaped(Command::new(fallback()).arg(url)).map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Launches without blocking and waits on a thread: launchers like `code` or
 /// `open` exit right away, and a dropped Child would linger as a zombie.
 fn spawn_reaped(command: &mut Command) -> std::io::Result<u32> {
@@ -64,6 +74,13 @@ fn which(binary: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_web_addresses_go_to_the_browser() {
+        for refused in ["/etc/passwd", "file:///etc/passwd", "javascript:alert(1)", "-a Calculator"] {
+            assert!(super::open_url(refused).is_err(), "{refused}");
+        }
+    }
+
     #[test]
     fn the_terminal_editor_is_visual_then_editor_then_nano() {
         use super::in_terminal;

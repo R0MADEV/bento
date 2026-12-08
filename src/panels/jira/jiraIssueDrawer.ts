@@ -1,16 +1,14 @@
 import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { icon } from '../../ui/helpers/icons'
-import { browseUrl } from '../../core/jira/urls'
 import { jiraWikiToHtml } from '../../core/jira/wikiMarkup'
-import { statusCategoryClass, type AgileColumn } from '../../core/jira/board'
-import type { JiraIssue } from '../../core/jira/issues'
+import { statusCategoryClass } from '../../core/jira/board'
 import { mkBtn, detailHeader } from './jiraWidgets'
-import type { JiraAccount, JiraClient } from './jiraClient'
+import { renderRelations } from './jiraRelations'
+import type { AgileColumn, JiraClient, JiraComment, JiraIssue } from './jiraClient'
 import { t as i18nT } from '../../i18n'
 
 export interface JiraIssueDrawerDeps {
   jira: JiraClient
-  getActiveAccount: () => JiraAccount | null
   detailPane: HTMLElement
   getViewMode: () => 'list' | 'board'
   getSelectedBoardId: () => number | null
@@ -24,8 +22,7 @@ export interface JiraIssueDrawerDeps {
 
 /** The issue detail drawer: shown over the board/list, its state preserved underneath. */
   export async function showIssueDetail(deps: JiraIssueDrawerDeps, it: JiraIssue): Promise<void> {
-  const { jira, getActiveAccount, detailPane, getViewMode, getSelectedBoardId, getAgileColumns, setAgileColumns, setCachedIssues, resetAssigneeFilter } = deps
-  const api = jira.request
+  const { jira, detailPane, getViewMode, getSelectedBoardId, getAgileColumns, setAgileColumns, setCachedIssues, resetAssigneeFilter } = deps
     const close = (): void => { overlay.remove() }
 
     const overlay = document.createElement('div')
@@ -35,7 +32,7 @@ export interface JiraIssueDrawerDeps {
     const drawer = document.createElement('div')
     drawer.className = 'jira-drawer'
 
-    const openBtn = mkBtn('globe', i18nT('jira.openInJira'), () => openUrl(browseUrl(getActiveAccount()!.site, it.key)).catch(() => {}))
+    const openBtn = mkBtn('globe', i18nT('jira.openInJira'), () => jira.browseUrl(it.key).then(openUrl).catch(() => {}))
     const closeBtn = mkBtn('x', i18nT('common.close'), close)
 
     const meta = document.createElement('div')
@@ -181,10 +178,7 @@ export interface JiraIssueDrawerDeps {
 
       // Transitions — move card to another status from the detail panel
       try {
-        const res = await api('GET', `api/2/issue/${it.key}/transitions`) as {
-          transitions?: Array<{ id: string; name: string; to: { name: string } }>
-        }
-        const transitions = (res?.transitions ?? []).filter(t => t.to.name !== it.status)
+        const transitions = await jira.fetchTransitions(it.key, it.status)
         if (transitions.length) {
           const trTitle = document.createElement('div')
           trTitle.className = 'jira-meta-label'
@@ -194,13 +188,13 @@ export interface JiraIssueDrawerDeps {
           transitions.forEach(t => {
             const btn = document.createElement('button')
             btn.className = 'jira-transition-btn'
-            btn.textContent = t.to.name
+            btn.textContent = t.toName
             btn.addEventListener('click', async () => {
               btn.disabled = true
               btn.textContent = '…'
               try {
-                await api('POST', `api/2/issue/${it.key}/transitions`, { transition: { id: t.id } })
-                it.status = t.to.name
+                await jira.applyTransition(it.key, t.id)
+                it.status = t.toName
                 // Refresh board if in board mode
                 if (getViewMode() === 'board' && getSelectedBoardId()) {
                   const boardId = getSelectedBoardId()!
@@ -210,7 +204,7 @@ export interface JiraIssueDrawerDeps {
                   resetAssigneeFilter()
                 }
                 close()
-              } catch { btn.disabled = false; btn.textContent = t.to.name }
+              } catch { btn.disabled = false; btn.textContent = t.toName }
             })
             trList.append(btn)
           })
@@ -236,6 +230,10 @@ export interface JiraIssueDrawerDeps {
         left.append(prTitle, prList)
       }
 
+      // Its epic, sub-tasks and linked issues, before a long description:
+      // each opens in this drawer.
+      descEl.before(...renderRelations(d.relations, related => { close(); void showIssueDetail(deps, related) }))
+
       // ---- Editable estimation in sidebar ----
       const estRow = right.querySelector('.jira-meta-row[data-field="estimate"]') as HTMLElement | null
       const makeEstEdit = (): void => {
@@ -251,7 +249,7 @@ export interface JiraIssueDrawerDeps {
         save.addEventListener('click', async () => {
           save.disabled = true
           try {
-            await api('PUT', `api/2/issue/${it.key}`, { update: { timetracking: [{ set: { originalEstimate: estInput.value.trim() } }] } })
+            await jira.setEstimate(it.key, estInput.value.trim())
             d.estimate = estInput.value.trim()
             estRow?.replaceChildren(
               Object.assign(document.createElement('span'), { className: 'jira-meta-label', textContent: i18nT('jira.estimate') }),
@@ -277,7 +275,7 @@ export interface JiraIssueDrawerDeps {
         const ta = document.createElement('textarea')
         ta.className = 'jira-textarea'
         ta.style.cssText = 'min-height:120px;width:100%;box-sizing:border-box'
-        ta.value = d.description
+        ta.value = d.rawDescription
         const saveDesc = document.createElement('button')
         saveDesc.className = 'jira-primary'
         saveDesc.textContent = i18nT('common.save')
@@ -294,8 +292,9 @@ export interface JiraIssueDrawerDeps {
         saveDesc.addEventListener('click', async () => {
           saveDesc.disabled = true
           try {
-            await api('PUT', `api/2/issue/${it.key}`, { fields: { description: ta.value } })
+            await jira.setDescription(it.key, ta.value)
             d.description = ta.value
+            d.rawDescription = ta.value
             d.isRenderedHtml = false
             descEl.innerHTML = jiraWikiToHtml(ta.value, attachMap)
           } catch { saveDesc.disabled = false }
@@ -323,14 +322,13 @@ export interface JiraIssueDrawerDeps {
         if (!text) return
         commentSubmit.disabled = true
         try {
-          await api('POST', `api/2/issue/${it.key}/comment`, { body: text })
+          await jira.addComment(it.key, text)
           commentInput.value = ''
-          const res = await api('GET', `api/2/issue/${it.key}/comment?maxResults=30&orderBy=-created`) as { comments?: Array<{ body: string; author?: { displayName?: string }; created?: string }> }
-          renderComments(res?.comments ?? [])
+          renderComments(await jira.fetchComments(it.key))
         } finally { commentSubmit.disabled = false }
       })
 
-      const renderComments = (comments: Array<{ body: string; author?: { displayName?: string }; created?: string }>): void => {
+      const renderComments = (comments: JiraComment[]): void => {
         commentList.replaceChildren()
         if (!comments.length) { commentList.textContent = i18nT('jira.noComments'); return }
         comments.forEach(c => {
@@ -338,20 +336,17 @@ export interface JiraIssueDrawerDeps {
           item.className = 'jira-comment'
           const cMeta = document.createElement('div')
           cMeta.className = 'jira-comment-meta'
-          cMeta.textContent = `${c.author?.displayName ?? 'Anónimo'} · ${c.created ? new Date(c.created).toLocaleDateString() : ''}`
+          cMeta.textContent = `${c.author || 'Anónimo'} · ${c.created ? new Date(c.created).toLocaleDateString() : ''}`
           const cBody = document.createElement('div')
           cBody.className = 'jira-comment-body jira-wiki-body'
-          cBody.innerHTML = jiraWikiToHtml(c.body ?? '')
+          cBody.innerHTML = jiraWikiToHtml(c.body)
           item.append(cMeta, cBody)
           commentList.append(item)
         })
       }
 
-      api('GET', `api/2/issue/${it.key}/comment?maxResults=30&orderBy=-created`)
-        .then((res: unknown) => {
-          const r = res as { comments?: Array<{ body: string; author?: { displayName?: string }; created?: string }> }
-          renderComments(r?.comments ?? [])
-        })
+      jira.fetchComments(it.key)
+        .then(renderComments)
         .catch(() => { commentList.textContent = i18nT('jira.errorLoadingComments') })
 
       left.append(commentTitle, commentList, commentInput, commentSubmit)

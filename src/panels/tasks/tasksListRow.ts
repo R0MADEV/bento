@@ -5,7 +5,7 @@ import type { Worktree } from '../../core/git/worktree'
 import { applyFilter } from './tasksListView'
 import { showContextMenu } from '../../ui/contextMenu'
 import { statusCategoryClass } from '../../core/jira/board'
-import { fetchIssue, fetchTransitions, applyTransition, browseUrl } from './taskJiraClient'
+import { fetchTaskIssue, fetchTransitions, applyTransition } from './taskJiraClient'
 import type { RecipeApplyResult } from './TaskDockerView'
 import type { RewritePreflight } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
@@ -160,20 +160,20 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
   }
 
   const openInJira = (): void => {
-    if (!ctx.jiraCfg || !issue) return
-    openUrl(browseUrl(ctx.jiraCfg.site, issue.key)).catch(() => {})
+    if (!issue) return
+    openUrl(issue.url).catch(() => {})
   }
 
   const changeJiraStatus = async (): Promise<void> => {
-    if (!ctx.jiraCfg || !issue) return
-    const transitions = await fetchTransitions(issue.key, ctx.jiraCfg)
+    if (!issue) return
+    const transitions = await fetchTransitions(issue)
     if (transitions.length === 0) return
     const r = menuBtn.getBoundingClientRect()
     showContextMenu(r.right - 4, r.bottom, transitions.map(t => ({
       label: t.name,
       onClick: async () => {
-        await applyTransition(issue.key, t.id, ctx.jiraCfg!).catch(() => {})
-        const updated = await fetchIssue(issue.key, ctx.jiraCfg!)
+        await applyTransition(issue, t.id).catch(() => {})
+        const updated = await fetchTaskIssue(wt.branch)
         ctx.issueMap.set(wt.path, updated)
         void applyFilter(ctx)
       },
@@ -297,7 +297,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
   const hasPr = !!pr && (pr.state === 'OPEN' || pr.state === 'DRAFT')
 
   const menuItems = () => taskRowActions({
-    worktree: wt, row, isMain, baseBranch: worktreeBase, ahead, hasPr, issue: !!issue, jiraConfigured: !!ctx.jiraCfg, pr, backup, rebase,
+    worktree: wt, row, isMain, baseBranch: worktreeBase, ahead, hasPr, issue: !!issue, pr, backup, rebase,
     selectRow: r => selectRow(ctx, r), showRebasePaused: (worktree, status) => showRebasePaused(ctx, worktree, status),
     showChanges: worktree => void showChanges(ctx, worktree), showHistory: worktree => void showCommitLog(ctx, worktree), showGraph: worktree => void showCommitGraph(ctx, worktree),
     showInteractiveRebase: worktree => void showInteractiveRebase(ctx, worktree), showTerminal: worktree => ctx.revealTerminal(worktree), showPrDetails: (worktree, status) => showPrDetails(ctx, worktree, status), showReset: worktree => showResetView(ctx, worktree),

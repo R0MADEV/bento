@@ -1,115 +1,76 @@
 import { invoke } from '@tauri-apps/api/core'
-import { basicAuth } from '../../core/jira/auth'
-import { apiUrl } from '../../core/jira/urls'
-import { parseIssues, type JiraIssue } from '../../core/jira/issues'
-import { parseAgileBoards, parseAgileColumns, type AgileBoard, type AgileColumn } from '../../core/jira/board'
-import { parseIssueDetail, parsePullRequests, type IssueDetail } from '../../core/jira/issueDetail'
+import type { JiraAccount } from '../../generated/bindings/JiraAccount'
+import type { JiraIssue } from '../../generated/bindings/JiraIssue'
+import type { IssueDetail } from '../../generated/bindings/IssueDetail'
+import type { JiraComment } from '../../generated/bindings/JiraComment'
+import type { JiraTransition } from '../../generated/bindings/JiraTransition'
+import type { AgileBoard } from '../../generated/bindings/AgileBoard'
+import type { AgileColumn } from '../../generated/bindings/AgileColumn'
+import type { BoardLane } from '../../generated/bindings/BoardLane'
+import type { LaneTarget } from '../../generated/bindings/LaneTarget'
+import type { JiraAssignee } from '../../generated/bindings/JiraAssignee'
+import type { NewIssue } from '../../generated/bindings/NewIssue'
+import type { BulkReport } from '../../generated/bindings/BulkReport'
 
-export interface JiraAccount { id: string; site: string; email: string; token: string }
+export type { JiraAccount, JiraIssue, IssueDetail, JiraComment, JiraTransition, AgileBoard, AgileColumn, BoardLane, LaneTarget, JiraAssignee, NewIssue, BulkReport }
 
-interface HttpResponse { status: number; body: string }
+/** Issues assigned to me that aren't done yet, most recently updated first. */
+export const MY_OPEN_ISSUES = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC'
 
-const ISSUE_LIST_FIELDS = 'summary,status,issuetype,assignee'
-const DETAIL_FIELDS = 'description,attachment,assignee,reporter,priority,customfield_10020,fixVersions,timeoriginalestimate'
-
+/** The Jira calls the panel makes, bound to whichever account is active. The
+ * shared core (`bento_jira`) does the talking to Jira; this only forwards. */
 export interface JiraClient {
-  /** One authenticated REST call against the active account. */
-  request: (method: string, path: string, body?: unknown) => Promise<unknown>
   searchIssues: (jql: string) => Promise<JiraIssue[]>
   fetchIssueDetail: (key: string) => Promise<IssueDetail>
-  createIssue: (project: string, type: string, summary: string, description: string, accountId?: string) => Promise<unknown>
-  resolveAccountId: (email: string) => Promise<string | null>
-  fetchAgileBoards: (nameFilter?: string) => Promise<AgileBoard[]>
+  fetchComments: (key: string) => Promise<JiraComment[]>
+  addComment: (key: string, body: string) => Promise<void>
+  setDescription: (key: string, description: string) => Promise<void>
+  setEstimate: (key: string, estimate: string) => Promise<void>
+  /** Only the transitions leading away from `currentStatus`. */
+  fetchTransitions: (key: string, currentStatus: string) => Promise<JiraTransition[]>
+  applyTransition: (key: string, transitionId: string) => Promise<void>
+  moveToLane: (key: string, lane: LaneTarget, columns: AgileColumn[]) => Promise<void>
+  /** The new issue's key. */
+  createIssue: (issue: NewIssue) => Promise<string>
+  createBulk: (issue: NewIssue, lines: string) => Promise<BulkReport>
+  fetchAgileBoards: (filter?: string) => Promise<AgileBoard[]>
   fetchBoardColumns: (boardId: number) => Promise<AgileColumn[]>
   fetchBoardIssues: (boardId: number) => Promise<JiraIssue[]>
-  /** A binary asset (image) fetched with Jira auth, as a base64 data URL. */
+  /** An image of the account's site (attachment, avatar) as a data URL. */
   fetchAsDataUrl: (url: string) => Promise<string>
+  browseUrl: (key: string) => Promise<string>
 }
 
-/** The Jira REST surface the panel uses, bound to whichever account is active. */
-export function createJiraClient(getAccount: () => JiraAccount | null): JiraClient {
-  const requireAccount = (): JiraAccount => {
-    const account = getAccount()
-    if (!account) throw new Error('No account selected')
-    return account
-  }
-
-  const request = async (method: string, path: string, body?: unknown): Promise<unknown> => {
-    const account = requireAccount()
-    const res = await invoke<HttpResponse>('http_request', {
-      method,
-      url: apiUrl(account.site, path),
-      headers: [
-        ['Authorization', basicAuth(account.email, account.token)],
-        ['Accept', 'application/json'],
-        ['Content-Type', 'application/json'],
-      ],
-      body: body !== undefined ? JSON.stringify(body) : null,
-    })
-    if (res.status >= 400) throw new Error(`HTTP ${res.status} — ${res.body.slice(0, 300)}`)
-    return res.body ? JSON.parse(res.body) : null
-  }
-
-  const searchIssues = async (jql: string): Promise<JiraIssue[]> =>
-    parseIssues(await request('POST', 'api/3/search/jql', {
-      jql,
-      fields: ISSUE_LIST_FIELDS.split(','),
-      maxResults: 50,
-    }))
-
-  const fetchIssueDetail = async (key: string): Promise<IssueDetail> => {
-    const json = await request('GET', `api/2/issue/${key}?fields=${DETAIL_FIELDS}&expand=renderedFields`)
-    const detail = parseIssueDetail(json)
-    // Only instances with the development panel answer this one.
-    const dev = await request('GET', `dev-info/0.10/issue/detail/${key}?_format=summary`).catch(() => null)
-    return { ...detail, pullRequests: parsePullRequests(dev) }
-  }
-
-  const createIssue = (
-    project: string, type: string, summary: string, description: string, accountId?: string,
-  ): Promise<unknown> => {
-    const fields: Record<string, unknown> = { project: { key: project }, issuetype: { name: type }, summary, description }
-    if (accountId) fields.assignee = { accountId }
-    return request('POST', 'api/2/issue', { fields })
-  }
-
-  const resolveAccountId = async (email: string): Promise<string | null> => {
-    if (!email) return null
-    const users = await request('GET', `api/2/user/search?query=${encodeURIComponent(email)}`) as Array<{ accountId?: string }>
-    return Array.isArray(users) && users[0]?.accountId ? users[0].accountId : null
-  }
-
-  const fetchAgileBoards = async (nameFilter = ''): Promise<AgileBoard[]> => {
-    const q = nameFilter ? `&name=${encodeURIComponent(nameFilter)}` : ''
-    return parseAgileBoards(await request('GET', `agile/1.0/board?maxResults=100${q}`))
-  }
-
-  const fetchBoardColumns = async (boardId: number): Promise<AgileColumn[]> =>
-    parseAgileColumns(await request('GET', `agile/1.0/board/${boardId}/configuration`))
-
-  // Scrum boards show the active sprint; kanban boards have none, so fall back
-  // to the whole board.
-  const fetchBoardIssues = async (boardId: number): Promise<JiraIssue[]> => {
-    try {
-      const sprintRes = await request('GET', `agile/1.0/board/${boardId}/sprint?state=active&maxResults=1`) as { values?: Array<{ id: number }> }
-      const sprintId = sprintRes?.values?.[0]?.id
-      if (sprintId) {
-        return parseIssues(await request('GET', `agile/1.0/sprint/${sprintId}/issue?fields=${ISSUE_LIST_FIELDS}&maxResults=100`))
-      }
-    } catch { /* not a scrum board, or no active sprint */ }
-    return parseIssues(await request('GET', `agile/1.0/board/${boardId}/issue?fields=${ISSUE_LIST_FIELDS}&maxResults=100`))
-  }
-
-  const fetchAsDataUrl = async (url: string): Promise<string> => {
-    const account = requireAccount()
-    return invoke<string>('http_fetch_base64', {
-      url,
-      headers: [['Authorization', basicAuth(account.email, account.token)]],
-    })
+export function createJiraClient(getAccountId: () => string | null): JiraClient {
+  const call = <T>(command: string, args: Record<string, unknown> = {}): Promise<T> => {
+    const accountId = getAccountId()
+    if (!accountId) return Promise.reject(new Error('No account selected'))
+    return invoke<T>(command, { accountId, ...args })
   }
 
   return {
-    request, searchIssues, fetchIssueDetail, createIssue, resolveAccountId,
-    fetchAgileBoards, fetchBoardColumns, fetchBoardIssues, fetchAsDataUrl,
+    searchIssues: jql => call('jira_search', { jql }),
+    fetchIssueDetail: key => call('jira_issue_detail', { key }),
+    fetchComments: key => call('jira_comments', { key }),
+    addComment: (key, body) => call('jira_add_comment', { key, body }),
+    setDescription: (key, description) => call('jira_set_description', { key, description }),
+    setEstimate: (key, estimate) => call('jira_set_estimate', { key, estimate }),
+    fetchTransitions: (key, currentStatus) => call('jira_transitions', { key, currentStatus }),
+    applyTransition: (key, transitionId) => call('jira_apply_transition', { key, transitionId }),
+    moveToLane: (key, lane, columns) => call('jira_move_to_lane', { key, lane, columns }),
+    createIssue: issue => call('jira_create', { issue }),
+    createBulk: (issue, lines) => call('jira_create_bulk', { issue, lines }),
+    fetchAgileBoards: (filter = '') => call('jira_boards', { filter }),
+    fetchBoardColumns: boardId => call('jira_board_columns', { boardId }),
+    fetchBoardIssues: boardId => call('jira_board_issues', { boardId }),
+    fetchAsDataUrl: url => call('jira_data_url', { url }),
+    browseUrl: key => call('jira_browse_url', { key }),
   }
 }
+
+/** The board's lanes with the issues of `assignee` (all when empty), as the core lays them out. */
+export const boardView = (issues: JiraIssue[], columns: AgileColumn[], assignee: string): Promise<BoardLane[]> =>
+  invoke('jira_board_view', { issues, columns, assignee })
+
+/** The people with issues on the board, each once. */
+export const assigneesOf = (issues: JiraIssue[]): Promise<JiraAssignee[]> => invoke('jira_assignees', { issues })

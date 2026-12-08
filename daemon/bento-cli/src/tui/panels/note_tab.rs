@@ -39,6 +39,9 @@ impl Panel {
 
     /// The rail's foot: the question while deleting, or the way to a new one.
     pub(super) fn notes_footer(&self) -> Vec<Line<'static>> {
+        if let Some(footer) = self.jira_footer() {
+            return footer;
+        }
         let Some(notes) = &self.notes else { return Vec::new() };
         let Some(name) = &notes.deleting else {
             return vec![Line::raw(""), Line::from(Span::styled("+ Nueva nota… (n)", Style::new().fg(Color::DarkGray)))];
@@ -93,6 +96,7 @@ impl Panel {
     /// The edit asked for, in the editor; what came back written by the
     /// daemon. A new note left as it started is not made.
     pub(in crate::tui) async fn run_pending_edit(&mut self, terminal: &mut ratatui::DefaultTerminal, events: &mut EventStream) -> std::io::Result<()> {
+        self.run_jira_edit(terminal, events).await?;
         let Some(edit) = self.notes.as_mut().and_then(|notes| notes.pending.take()) else { return Ok(()) };
         let (name, before) = match edit {
             Edit::Open(name) => {

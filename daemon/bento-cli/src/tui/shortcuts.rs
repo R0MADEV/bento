@@ -13,6 +13,7 @@ pub(super) enum Place {
     Docker,
     Notes,
     Review,
+    Jira,
 }
 
 /// What a group of keys is about, and each key with what it does.
@@ -27,6 +28,7 @@ pub(super) fn hint(place: Place) -> &'static str {
         Place::Docker => "? atajos · x arrancar/parar · R reiniciar",
         Place::Notes => "? atajos · n nueva · e editar · d borrar · /",
         Place::Review => "? atajos · ↵ diff · espacio revisado · r review",
+        Place::Jira => "? atajos · ↵ abrir · m mover · B tablero",
     }
 }
 
@@ -59,8 +61,18 @@ fn sheet(place: Place) -> Sheet {
             GENERAL,
         ],
         Place::Review => REVIEW,
+        Place::Jira => JIRA,
     }
 }
+
+const JIRA: Sheet = &[
+    ("Tablero", &[("← → ↑ ↓", "moverse por las tarjetas"), ("↵ o clic", "abrir la tarjeta"), ("Esc ←", "volver al tablero o a las cuentas"), ("⇧← ⇧→", "pasar la tarjeta a otra columna"), ("u", "actualizar")]),
+    ("Qué se ve", &[("B", "elegir tablero (busca en Jira)"), ("i", "las mías (en el tablero, con sus columnas)"), ("/", "buscar con JQL"), ("f", "filtrar por persona")]),
+    ("La tarjeta", &[("m", "moverla de estado"), ("c", "comentar en tu $EDITOR"), ("e", "editar la descripción"), ("E", "poner la estimación"), ("o", "abrirla en el navegador"), ("r", "abrir su épica, subtareas o enlazadas")]),
+    ("Crear", &[("n", "nueva issue en tu $EDITOR"), ("N", "varias, una por línea")]),
+    ("Cuentas", &[("a", "añadir cuenta"), ("d", "eliminar la cuenta (en la lista)")]),
+    GENERAL,
+];
 
 const REVIEW: Sheet = &[
     ("Moverse", &[("← →", "raíl, ficheros e informe"), ("↑ ↓", "elegir"), ("o b p", "repos, ramas o PRs"), ("F3 o /", "buscar")]),
@@ -121,7 +133,7 @@ pub(super) fn lines(place: Place) -> Vec<Line<'static>> {
 mod tests {
     use super::*;
 
-    const PLACES: [Place; 5] = [Place::TaskList, Place::TaskCode, Place::Docker, Place::Notes, Place::Review];
+    const PLACES: [Place; 6] = [Place::TaskList, Place::TaskCode, Place::Docker, Place::Notes, Place::Review, Place::Jira];
 
     #[test]
     fn the_edge_holds_few_enough_keys_to_be_read_whole() {
@@ -164,6 +176,14 @@ mod tests {
     fn the_sheet_of_the_notes_has_writing_them() {
         for (key, does) in [("n", "nueva nota"), ("e", "editar"), ("d", "eliminar"), ("/", "buscar")] {
             assert!(says(Place::Notes, key, does), "{key} {does}");
+        }
+    }
+
+    #[test]
+    fn the_sheet_of_jira_has_every_key_of_the_tab() {
+        let keys = [("↵", "abrir"), ("⇧←", "otra columna"), ("i", "las mías"), ("/", "JQL"), ("B", "tablero"), ("f", "persona"), ("m", "mover"), ("c", "comentar"), ("e", "descripción"), ("E", "estimación"), ("o", "navegador"), ("r", "épica"), ("n", "nueva issue"), ("N", "varias"), ("a", "añadir cuenta"), ("d", "eliminar")];
+        for (key, does) in keys {
+            assert!(says(Place::Jira, key, does), "{key} {does}");
         }
     }
 

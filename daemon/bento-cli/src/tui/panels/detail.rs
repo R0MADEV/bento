@@ -66,6 +66,10 @@ impl Panel {
         if self.help {
             return (crate::tui::shortcuts::lines(self.place(focus_changes)), 0);
         }
+        // Jira's board, or a list to pick from over it.
+        if let Some(lines) = self.jira_pane(width, height) {
+            return (lines, 0);
+        }
         match &self.tasks {
             // Adding a project, the pane is its folder picker.
             Some(TasksState { adding: Some(adding), .. }) => (add_project::pane_lines(adding, usize::from(height)), 0),

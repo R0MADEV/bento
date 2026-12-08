@@ -2,8 +2,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { loadTaskRepos } from '../../core/git/taskRepos'
 import { confirm as askConfirm } from '@tauri-apps/plugin-dialog'
 import type { Worktree } from '../../core/git/worktree'
-import { extractIssueKey, parseAheadBehind } from '../../core/git/taskJira'
-import { fetchIssue, loadJiraConfig } from './taskJiraClient'
+import { parseAheadBehind } from '../../core/git/taskJira'
+import { fetchTaskIssue } from './taskJiraClient'
 import type { BackupStatus, PrStatus, RebaseStatus, UpstreamStatus } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
 import { taskGit } from './taskGitClient'
@@ -73,16 +73,14 @@ export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promis
   ;[ctx.issueMap, ctx.prStatusMap, ctx.backupStatusMap, ctx.rebaseStatusMap, ctx.upstreamStatusMap].forEach(m => m.clear())
   ctx.aheadBehindMap.clear()
   try {
-    const [repoData, containers, config] = await Promise.all([
+    const [repoData, containers] = await Promise.all([
       Promise.all(repos.map(async repo => ({
         repo,
         base: await invoke<string>('git_default_branch', { repo }).catch(() => 'main'),
         worktrees: await taskGit.worktrees(repo),
       }))),
       loadContainers(),
-      loadJiraConfig(),
     ])
-    ctx.jiraCfg = config
     ctx.worktrees = repoData.flatMap(({ repo, base, worktrees: items }) => {
       items.forEach(wt => {
         ctx.repoOf.set(wt.path, repo)
@@ -93,11 +91,10 @@ export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promis
     const statuses = new Map<string, number>()
     await Promise.all(ctx.worktrees.map(async wt => {
       const base = baseFor(ctx, wt)
-      const key = extractIssueKey(wt.branch ?? null)
       const [status, aheadBehind, issue, pr, backup, rebase, upstream] = await Promise.all([
         taskGit.safeStatus(wt.path),
         invoke<string>('git_ahead_behind', { path: wt.path, base }).catch(() => ''),
-        key && ctx.jiraCfg ? fetchIssue(key, ctx.jiraCfg) : null,
+        fetchTaskIssue(wt.branch),
         invoke<PrStatus | null>('git_pr_status', { path: wt.path }).catch(() => null),
         invoke<BackupStatus>('git_backup_status', { path: wt.path }).catch(() => ({ available: false, different: null, hash: null, short: null, subject: null })),
         invoke<RebaseStatus>('git_rebase_status', { path: wt.path }).catch(() => ({ active: false } as RebaseStatus)),
@@ -157,7 +154,6 @@ export async function load(ctx: TasksPanelCtx): Promise<void> {
     note,
     setBaseBranch: value => { ctx.baseBranch = value },
     setWorktrees: value => { ctx.worktrees = value },
-    setJiraConfig: value => { ctx.jiraCfg = value },
     maps: { issue: ctx.issueMap, aheadBehind: ctx.aheadBehindMap, pr: ctx.prStatusMap, backup: ctx.backupStatusMap, rebase: ctx.rebaseStatusMap, upstream: ctx.upstreamStatusMap },
     renderList: (statuses, runningPaths) => renderList(ctx, statuses, runningPaths),
     shouldRestoreSelection: () => ctx.selectionVersion === selectionVersionAtLoad,

@@ -8,6 +8,11 @@ impl Panel {
     /// What the Tasks tab waits for besides keys and the tick, applied as it
     /// comes: nothing slow ever runs on this loop.
     pub(in crate::tui) async fn background(&mut self) {
+        if let Some(jira) = &mut self.jira {
+            let arrival = jira.arrival().await;
+            self.jira_arrived(arrival).await;
+            return;
+        }
         let Some(tasks) = &mut self.tasks else { return std::future::pending().await };
         match tasks.background().await {
             tasks::Arrival::Dock => {}

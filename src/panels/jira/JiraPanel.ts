@@ -1,14 +1,13 @@
 import { t as i18nT } from '../../i18n'
 import { invoke } from '@tauri-apps/api/core'
-import type { JiraIssue } from '../../core/jira/issues'
-import { parseBulkIssues } from '../../core/jira/bulk'
-import { MY_OPEN_ISSUES } from '../../core/jira/jql'
-import { findTransitionForColumn, type JiraTransition } from '../../core/jira/transitions'
 import { showIssueDetail as showIssueDetailView, type JiraIssueDrawerDeps } from './jiraIssueDrawer'
-import { groupByCategory, mapToAgileColumns, statusCategoryClass, type AgileBoard, type AgileColumn } from '../../core/jira/board'
+import { statusCategoryClass } from '../../core/jira/board'
 import { note, mkBtn, detailHeader, field } from './jiraWidgets'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
-import { createJiraClient, type JiraAccount } from './jiraClient'
+import {
+  assigneesOf, boardView, createJiraClient, MY_OPEN_ISSUES,
+  type AgileBoard, type AgileColumn, type BoardLane, type JiraAccount, type JiraIssue, type NewIssue,
+} from './jiraClient'
 import { buildJiraAccountForm } from './jiraAccountForm'
 import { buildJiraAccountsList } from './jiraAccountsList'
 import { buildJiraCards } from './jiraCards'
@@ -62,15 +61,14 @@ export function createJiraPanel(): { element: HTMLElement } {
     accounts = await invoke<JiraAccount[]>('jira_accounts_get').catch(() => [] as JiraAccount[])
     renderAccounts()
     if (!accounts.length) {
-      showHint('Sin cuentas. Usa + para añadir una.')
+      showHint(i18nT('jira.noAccounts'))
     } else if (!activeAccount || !accounts.find(a => a.id === activeAccount!.id)) {
       showHint('Selecciona una cuenta.')
     }
   }
 
-  const jira = createJiraClient(() => activeAccount)
-  const api = jira.request
-  const { searchIssues, createIssue, resolveAccountId } = jira
+  const jira = createJiraClient(() => activeAccount?.id ?? null)
+  const { searchIssues } = jira
 
   const showDetail = (...nodes: HTMLElement[]): void => { detailPane.replaceChildren(...nodes) }
 
@@ -140,8 +138,7 @@ export function createJiraPanel(): { element: HTMLElement } {
       cachedIssues = issues
       content.replaceChildren()
       if (viewMode === 'board') {
-        const cols = agileColumns.length ? agileColumns : null
-        renderBoard(issues, content, cols)
+        void renderBoard(issues, content)
       } else {
         renderList(issues, content)
       }
@@ -253,61 +250,58 @@ export function createJiraPanel(): { element: HTMLElement } {
   // ---- board view ----
   let activeAssigneeId = ''   // '' = show all
 
-  const renderBoard = (issues: JiraIssue[], container: HTMLElement, cols: AgileColumn[] | null): void => {
+  // A board without columns has the three category lanes, named here.
+  const laneTitle = (lane: BoardLane): string => {
+    if (lane.category === 'todo') return i18nT('jira.laneTodo')
+    if (lane.category === 'inProgress') return i18nT('jira.laneInProgress')
+    if (lane.category === 'done') return i18nT('jira.laneDone')
+    return lane.name
+  }
+
+  const renderBoard = async (issues: JiraIssue[], container: HTMLElement): Promise<void> => {
+    const [assignees, lanes] = await Promise.all([
+      assigneesOf(issues),
+      boardView(issues, agileColumns, activeAssigneeId),
+    ]).catch(e => { container.replaceChildren(note(String(e), 'jira-error')); return [[], null] as const })
+    if (!lanes) return
+
     const wrap = document.createElement('div')
     wrap.className = 'jira-board-wrap'
 
     // Assignee filter bar — unique users with tasks on this board
-    const assignees = [...new Map(
-      issues.filter(i => i.assigneeId).map(i => [i.assigneeId, i])
-    ).values()]
-
     if (assignees.length > 1) {
       const bar = document.createElement('div')
       bar.className = 'jira-assignee-bar'
-      assignees.forEach(i => {
-        const btn = makeAvatarBtn(i.assignee, i.assigneeId, i.assigneeAvatar, activeAssigneeId === i.assigneeId, () => {
-          activeAssigneeId = activeAssigneeId === i.assigneeId ? '' : i.assigneeId
-          renderBoard(issues, container, cols)
+      assignees.forEach(a => {
+        const btn = makeAvatarBtn(a.name, a.id, a.avatar, activeAssigneeId === a.id, () => {
+          activeAssigneeId = activeAssigneeId === a.id ? '' : a.id
+          void renderBoard(issues, container)
         })
         bar.append(btn)
       })
       wrap.append(bar)
     }
 
-    const filtered = activeAssigneeId ? issues.filter(i => i.assigneeId === activeAssigneeId) : issues
-
     const board = document.createElement('div')
     board.className = 'jira-board'
 
-    // Use real board columns if available, otherwise fall back to 3 generic ones
-    const columns: { name: string; issues: JiraIssue[] }[] = cols
-      ? [...mapToAgileColumns(filtered, cols).entries()].map(([name, iss]) => ({ name, issues: iss }))
-      : (() => {
-          const g = groupByCategory(filtered)
-          return [
-            { name: 'Por hacer', issues: g.todo },
-            { name: 'En progreso', issues: g.inProgress },
-            { name: 'Hecho', issues: g.done },
-          ]
-        })()
-
-    for (const col of columns) {
+    for (const lane of lanes) {
+      const title = laneTitle(lane)
       const colEl = document.createElement('div')
       colEl.className = 'jira-board-col'
 
       const colHeader = document.createElement('div')
       colHeader.className = 'jira-board-col-header'
       const colTitle = document.createElement('span')
-      colTitle.textContent = col.name
+      colTitle.textContent = title
       const colCount = document.createElement('span')
       colCount.className = 'jira-board-col-count'
-      colCount.textContent = String(col.issues.length)
+      colCount.textContent = String(lane.issues.length)
       colHeader.append(colTitle, colCount)
 
       const cards = document.createElement('div')
       cards.className = 'jira-board-cards'
-      for (const issue of col.issues) cards.append(makeCard(issue, col.name))
+      for (const issue of lane.issues) cards.append(makeCard(issue, title))
 
       colEl.addEventListener('dragover', e => { e.preventDefault(); colEl.classList.add('drag-over') })
       colEl.addEventListener('dragleave', e => { if (!colEl.contains(e.relatedTarget as Node)) colEl.classList.remove('drag-over') })
@@ -316,14 +310,14 @@ export function createJiraPanel(): { element: HTMLElement } {
         colEl.classList.remove('drag-over')
         const key = e.dataTransfer?.getData('text/plain')
         const fromCol = e.dataTransfer?.getData('jira-from-col')
-        if (!key || fromCol === col.name) return
+        if (!key || fromCol === title) return
         const card = board.querySelector(`[data-issue-key="${key}"]`) as HTMLElement | null
         if (card) card.classList.add('jira-card-moving')
         try {
-          await doTransitionByColumn(key, col.name, cols)
-          const issue = cachedIssues.find(i => i.key === key)
-          if (issue) issue.status = col.name
-          renderBoard(cachedIssues, container, cols)
+          await jira.moveToLane(key, { name: lane.name, category: lane.category }, agileColumns)
+          // The core decides which lane a status falls in: ask for the board again.
+          cachedIssues = selectedBoardId ? await jira.fetchBoardIssues(selectedBoardId) : await searchIssues(lastJql)
+          await renderBoard(cachedIssues, container)
         } catch {
           if (card) card.classList.remove('jira-card-moving')
         }
@@ -339,9 +333,8 @@ export function createJiraPanel(): { element: HTMLElement } {
 
   const { makeCard, makeAvatarBtn } = buildJiraCards({ openIssue: issue => { void showIssueDetail(issue) } })
 
-  // Find and execute the right Jira transition to move an issue to a target column.
   const jiraDrawerDeps: JiraIssueDrawerDeps = {
-    jira, getActiveAccount: () => activeAccount, detailPane,
+    jira, detailPane,
     getViewMode: () => viewMode, getSelectedBoardId: () => selectedBoardId,
     getAgileColumns: () => agileColumns, setAgileColumns: cols => { agileColumns = cols },
     getCachedIssues: () => cachedIssues, setCachedIssues: issues => { cachedIssues = issues },
@@ -349,14 +342,17 @@ export function createJiraPanel(): { element: HTMLElement } {
   }
   const showIssueDetail = (it: JiraIssue): Promise<void> => showIssueDetailView(jiraDrawerDeps, it)
 
-  const doTransitionByColumn = async (issueKey: string, targetColName: string, cols: AgileColumn[] | null): Promise<void> => {
-    const res = await api('GET', `api/2/issue/${issueKey}/transitions`) as { transitions?: JiraTransition[] }
-    const match = findTransitionForColumn(res?.transitions ?? [], targetColName, cols)
-    if (!match) throw new Error(`No hay transición disponible hacia "${targetColName}"`)
-    await api('POST', `api/2/issue/${issueKey}/transitions`, { transition: { id: match.id } })
-  }
+  type Field = ReturnType<typeof field>
+  // The form as typed; the core checks it, resolves the assignee and creates it.
+  const newIssue = (project: Field, type: Field, assignee: Field, summary: string, description: string): NewIssue => ({
+    project: project.input.value.trim(),
+    kind: type.input.value.trim(),
+    summary,
+    description,
+    assigneeEmail: assignee.input.value.trim(),
+  })
 
-  // ---- issue detail (drawer — shown on top of the board, board state preserved) ----
+  // ---- create ----
   const showCreate = (): void => {
     const project = field(i18nT('jira.projectKeyEGBen'))
     const type = field(i18nT('common.type'), 'Task')
@@ -373,16 +369,12 @@ export function createJiraPanel(): { element: HTMLElement } {
     create.textContent = i18nT('jira.createIssue')
     const status = note('')
     create.addEventListener('click', async () => {
-      const p = project.input.value.trim()
-      const s = summary.input.value.trim()
-      if (!p || !s) { status.textContent = i18nT('jira.projectAndSummaryAreRequired'); return }
+      const issue = newIssue(project, type, assignee, summary.input.value.trim(), desc.value)
+      if (!issue.project || !issue.summary) { status.textContent = i18nT('jira.projectAndSummaryAreRequired'); return }
       status.textContent = i18nT('common.creating')
       try {
-        const email = assignee.input.value.trim()
-        const accountId = email ? await resolveAccountId(email).catch(() => null) : null
-        if (email && !accountId) { status.textContent = i18nT('jira.userNotFound', { email }); return }
-        const res = await createIssue(p, type.input.value.trim() || 'Task', s, desc.value, accountId ?? undefined) as { key?: string }
-        status.textContent = i18nT('jira.created', { key: res?.key ?? 'ok' })
+        const key = await jira.createIssue(issue)
+        status.textContent = i18nT('jira.created', { key: key || 'ok' })
       } catch (e) {
         status.textContent = String(e)
       }
@@ -394,7 +386,7 @@ export function createJiraPanel(): { element: HTMLElement } {
     const body = document.createElement('div')
     body.className = 'jira-config'
     body.append(project.row, type.row, summary.row, assignee.row, descLabel, create, bulkLink, status)
-    showDetail(detailHeader('Nueva tarjeta', mkBtn('arrow-left', i18nT('common.back'), () => showIssues())), body)
+    showDetail(detailHeader(i18nT('jira.newIssue'), mkBtn('arrow-left', i18nT('common.back'), () => showIssues())), body)
   }
 
   // ---- bulk import ----
@@ -414,30 +406,22 @@ export function createJiraPanel(): { element: HTMLElement } {
     create.className = 'jira-primary'
     create.textContent = i18nT('jira.createAll')
     create.addEventListener('click', async () => {
-      const p = project.input.value.trim()
-      const t = type.input.value.trim() || 'Task'
-      const issues = parseBulkIssues(ta.value)
-      if (!p || !issues.length) { status.textContent = i18nT('jira.projectAndAtLeastOneLineAreRequired'); return }
-      let accountId: string | null = null
-      const email = assignee.input.value.trim()
-      if (email) {
-        status.textContent = i18nT('jira.resolvingAssignee')
-        accountId = await resolveAccountId(email).catch(() => null)
-        if (!accountId) { status.textContent = i18nT('jira.userNotFound', { email }); return }
+      const template = newIssue(project, type, assignee, '', '')
+      const hasLines = ta.value.trim() !== ''
+      if (!template.project || !hasLines) { status.textContent = i18nT('jira.projectAndAtLeastOneLineAreRequired'); return }
+      status.textContent = i18nT('common.creating')
+      try {
+        const report = await jira.createBulk(template, ta.value)
+        const errors = report.errors.length ? i18nT('jira.errors', { errors: report.errors.join(' · ') }) : ''
+        status.textContent = i18nT('jira.createdSummary', { created: report.created.length, total: report.total, errors })
+      } catch (e) {
+        status.textContent = String(e)
       }
-      let ok = 0
-      const errors: string[] = []
-      for (const it of issues) {
-        status.textContent = i18nT('jira.creatingProgress', { current: ok + errors.length + 1, total: issues.length })
-        try { await createIssue(p, t, it.summary, it.description, accountId ?? undefined); ok++ }
-        catch (e) { errors.push(`${it.summary}: ${String(e).slice(0, 80)}`) }
-      }
-      status.textContent = i18nT('jira.createdSummary', { created: ok, total: issues.length, errors: errors.length ? i18nT('jira.errors', { errors: errors.join(' · ') }) : '' })
     })
     const body = document.createElement('div')
     body.className = 'jira-config'
     body.append(project.row, type.row, assignee.row, taLabel, create, status)
-    showDetail(detailHeader('Importar tarjetas', mkBtn('arrow-left', i18nT('common.back'), () => showCreate())), body)
+    showDetail(detailHeader(i18nT('jira.importIssues'), mkBtn('arrow-left', i18nT('common.back'), () => showCreate())), body)
   }
 
   // ---- boot ----

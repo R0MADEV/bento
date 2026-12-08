@@ -3,7 +3,7 @@ import type { AppSettings } from '../../ports/AppSettingsRepository'
 import { TauriAppSettingsRepository } from '../../adapters/TauriAppSettingsRepository'
 import { TaskPanelStore } from './TaskPanelStore'
 import { createTaskDockerView } from './TaskDockerView'
-import type { JiraConfig, TaskIssue } from './taskJiraClient'
+import type { TaskIssue } from './taskJiraClient'
 import type { BackupStatus, PrStatus, RebaseStatus, UpstreamStatus } from '../../core/git/gitTypes'
 import type { DetailLifecycle } from '../docker/containerDetail'
 
@@ -39,7 +39,6 @@ export interface TasksPanelCtx {
   lastStatuses: Map<string, number>
   lastRunningPaths: Set<string>
   baseBranch: string
-  jiraCfg: JiraConfig | null
   issueMap: Map<string, TaskIssue | null>
   aheadBehindMap: Map<string, { ahead: number; behind: number }>
   prStatusMap: Map<string, PrStatus | null>
@@ -106,7 +105,6 @@ export function createTasksPanelCtx(panelId: string): TasksPanelCtx {
     lastStatuses: new Map(),
     lastRunningPaths: new Set(),
     baseBranch: panelStore.base(),
-    jiraCfg: null,
     issueMap: new Map(),
     aheadBehindMap: new Map(),
     prStatusMap: new Map(),

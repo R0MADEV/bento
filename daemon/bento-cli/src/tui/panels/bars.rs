@@ -19,6 +19,10 @@ impl Panel {
     pub(super) fn reaches(&self) -> (Option<Reach>, Option<Reach>) {
         // No bars over the folder picker, which keeps its choice in sight.
         let (width, height) = self.pane.get();
+        // Jira's board scrolls its own lanes.
+        if self.jira_board_shown() {
+            return (None, None);
+        }
         // Docker's logs and a note: down only, as their long lines wrap.
         if self.tasks.is_none() && !self.help {
             let max = usize::from(self.detail_end());

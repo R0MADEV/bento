@@ -8,36 +8,42 @@ import { showIssueDetail } from '../../../src/panels/jira/jiraIssueDrawer'
 // El panel pinta en el idioma activo: buscar un botón por su texto en español
 // solo funcionaba mientras el panel estaba sin traducir.
 import { t as i18nT } from '../../../src/i18n'
-import type { JiraIssue } from '../../../src/core/jira/issues'
-import type { IssueDetail } from '../../../src/core/jira/issueDetail'
-import type { JiraAccount, JiraClient } from '../../../src/panels/jira/jiraClient'
+import type { IssueDetail, JiraClient, JiraIssue } from '../../../src/panels/jira/jiraClient'
 
 const flush = (): Promise<void> => new Promise(r => setTimeout(r, 0))
 
-const account: JiraAccount = { id: 'a1', site: 'acme.atlassian.net', email: 'ana@acme.com', token: 'tok' }
-
 const issue = (over: Partial<JiraIssue> = {}): JiraIssue => ({
-  key: 'K-1', summary: 'A summary', status: 'To Do', statusCategory: 'new', type: 'Task',
+  key: 'K-1', summary: 'A summary', status: 'To Do', statusId: '1', statusCategory: 'new', type: 'Task',
   assignee: '', assigneeId: '', assigneeAvatar: '', ...over,
-} as JiraIssue)
+})
 
 const detail = (over: Partial<IssueDetail> = {}): IssueDetail => ({
-  description: 'a description', isRenderedHtml: false, attachments: [], pullRequests: [],
+  description: 'a description', isRenderedHtml: false, rawDescription: 'a description', attachments: [], pullRequests: [],
   assignee: '', assigneeAvatar: '', reporter: '', reporterAvatar: '',
-  priority: '', sprint: '', fixVersions: [], estimate: '', ...over,
+  priority: '', sprint: '', fixVersions: [], estimate: '',
+  relations: { parent: null, subtasks: [], links: [], children: [], isEpic: false }, ...over,
 })
+
+const done = { id: '2', name: 'x', toId: '3', toName: 'Done', toCategory: 'done' }
 
 function jiraClient(over: Partial<JiraClient> = {}): JiraClient {
   return {
-    request: vi.fn(async () => ({})),
     searchIssues: vi.fn(async () => []),
     fetchIssueDetail: vi.fn(async () => detail()),
-    createIssue: vi.fn(async () => ({})),
-    resolveAccountId: vi.fn(async () => null),
+    fetchComments: vi.fn(async () => []),
+    addComment: vi.fn(async () => {}),
+    setDescription: vi.fn(async () => {}),
+    setEstimate: vi.fn(async () => {}),
+    fetchTransitions: vi.fn(async () => []),
+    applyTransition: vi.fn(async () => {}),
+    moveToLane: vi.fn(async () => {}),
+    createIssue: vi.fn(async () => 'K-1'),
+    createBulk: vi.fn(async () => ({ created: [], total: 0, errors: [] })),
     fetchAgileBoards: vi.fn(async () => []),
     fetchBoardColumns: vi.fn(async () => []),
     fetchBoardIssues: vi.fn(async () => []),
     fetchAsDataUrl: vi.fn(async () => 'data:image/png;base64,AAA'),
+    browseUrl: vi.fn(async (key: string) => `https://acme.atlassian.net/browse/${key}`),
     ...over,
   }
 }
@@ -49,13 +55,12 @@ function setup(over: { jira?: Partial<JiraClient>; issue?: JiraIssue } = {}) {
   const state = {
     viewMode: 'board' as 'board' | 'list',
     selectedBoardId: null as number | null,
-    agileColumns: [] as ReturnType<JiraClient['fetchBoardColumns']> extends Promise<infer T> ? T : never,
+    agileColumns: [] as Awaited<ReturnType<JiraClient['fetchBoardColumns']>>,
     cachedIssues: [] as JiraIssue[],
     assigneeResets: 0,
   }
   const promise = showIssueDetail({
     jira,
-    getActiveAccount: () => account,
     detailPane,
     getViewMode: () => state.viewMode,
     getSelectedBoardId: () => state.selectedBoardId,
@@ -98,7 +103,8 @@ describe('the drawer shell', () => {
     await promise
     await flush()
     ;(qa('.jira-header button')[0] as HTMLButtonElement).click()
-    expect(mocks.openUrl).toHaveBeenCalledWith(expect.stringContaining('K-1'))
+    await flush()
+    expect(mocks.openUrl).toHaveBeenCalledWith('https://acme.atlassian.net/browse/K-1')
   })
 })
 
@@ -151,6 +157,23 @@ describe('metadata', () => {
   })
 })
 
+describe('relations', () => {
+  it('opens a sub-task in the drawer when clicked', async () => {
+    const sub = { key: 'SUB-1', summary: 'a sub-task', status: 'Por hacer', statusCategory: 'new', type: 'Subtarea' }
+    const relations = { parent: null, subtasks: [sub], links: [], children: [], isEpic: false }
+    const fetchIssueDetail = vi.fn(async (key: string) => detail(key === 'SUB-1' ? {} : { relations }))
+    const { promise } = setup({ jira: { fetchIssueDetail } })
+    await promise
+    await flush()
+
+    document.querySelector<HTMLElement>('.jira-related-row[data-key="SUB-1"]')!.click()
+    await flush()
+
+    expect(fetchIssueDetail).toHaveBeenLastCalledWith('SUB-1')
+    expect(document.querySelectorAll('.jira-drawer')).toHaveLength(1)
+  })
+})
+
 describe('attachments', () => {
   it('shows a thumbnail for image attachments', async () => {
     const { promise } = setup({
@@ -173,45 +196,29 @@ describe('attachments', () => {
 })
 
 describe('transitions', () => {
-  it('offers every transition except the one back to the current status', async () => {
-    const { promise } = setup({
-      jira: {
-        request: vi.fn(async (method: string, path: string) => {
-          if (path.endsWith('/transitions')) {
-            return { transitions: [{ id: '1', name: 'x', to: { name: 'To Do' } }, { id: '2', name: 'x', to: { name: 'Done' } }] }
-          }
-          return {}
-        }),
-      },
-      issue: issue({ status: 'To Do' }),
-    })
+  it('offers what the core offers for the current status, by target status', async () => {
+    const fetchTransitions = vi.fn(async () => [done])
+    const { promise } = setup({ jira: { fetchTransitions }, issue: issue({ status: 'To Do' }) })
     await promise
     await flush()
-    const labels = qa('.jira-transition-btn').map(b => b.textContent)
-    expect(labels).toEqual(['Done'])
+    expect(fetchTransitions).toHaveBeenCalledWith('K-1', 'To Do')
+    expect(qa('.jira-transition-btn').map(b => b.textContent)).toEqual(['Done'])
   })
 
   it('applies the clicked transition and closes the drawer', async () => {
-    const request = vi.fn(async (method: string, path: string) => {
-      if (path.endsWith('/transitions') && method === 'GET') return { transitions: [{ id: '2', name: 'x', to: { name: 'Done' } }] }
-      return {}
-    })
-    const { detailPane, promise } = setup({ jira: { request } })
+    const applyTransition = vi.fn(async () => {})
+    const { detailPane, promise } = setup({ jira: { fetchTransitions: async () => [done], applyTransition } })
     await promise
     await flush()
     q<HTMLButtonElement>('.jira-transition-btn').click()
     await flush()
-    expect(request).toHaveBeenCalledWith('POST', expect.stringContaining('/transitions'), { transition: { id: '2' } })
+    expect(applyTransition).toHaveBeenCalledWith('K-1', '2')
     expect(detailPane.querySelector('.jira-drawer-overlay')).toBeNull()
   })
 
   it('refreshes the board issues after a transition when viewing the board', async () => {
-    const request = vi.fn(async (_method: string, path: string) => {
-      if (path.endsWith('/transitions')) return { transitions: [{ id: '2', name: 'x', to: { name: 'Done' } }] }
-      return {}
-    })
     const fetchBoardIssues = vi.fn(async () => [issue({ key: 'K-2' })])
-    const { state, promise } = setup({ jira: { request, fetchBoardIssues } })
+    const { state, promise } = setup({ jira: { fetchTransitions: async () => [done], fetchBoardIssues } })
     state.viewMode = 'board'
     state.selectedBoardId = 7
     await promise
@@ -224,12 +231,8 @@ describe('transitions', () => {
   })
 
   it('re-enables the button when the transition fails', async () => {
-    const request = vi.fn(async (method: string, path: string) => {
-      if (path.endsWith('/transitions') && method === 'GET') return { transitions: [{ id: '2', name: 'x', to: { name: 'Done' } }] }
-      if (method === 'POST') throw new Error('locked')
-      return {}
-    })
-    const { promise } = setup({ jira: { request } })
+    const applyTransition = vi.fn(async () => { throw new Error('locked') })
+    const { promise } = setup({ jira: { fetchTransitions: async () => [done], applyTransition } })
     await promise
     await flush()
     const btn = q<HTMLButtonElement>('.jira-transition-btn')
@@ -262,12 +265,9 @@ describe('pull requests', () => {
 })
 
 describe('editing the estimate', () => {
-  it('opens an editor on click and saves through the API', async () => {
-    const request = vi.fn(async (method: string, path: string) => {
-      if (path.endsWith('/transitions')) return {}
-      return {}
-    })
-    const { promise } = setup({ jira: { request, fetchIssueDetail: async () => detail({ estimate: '2h' }) } })
+  it('opens an editor on click and saves it through the core', async () => {
+    const setEstimate = vi.fn(async () => {})
+    const { promise } = setup({ jira: { setEstimate, fetchIssueDetail: async () => detail({ estimate: '2h' }) } })
     await promise
     await flush()
     q<HTMLElement>('.jira-meta-row[data-field="estimate"] .jira-meta-value').click()
@@ -275,38 +275,33 @@ describe('editing the estimate', () => {
     input.value = '3h'
     q<HTMLButtonElement>('.jira-meta-row[data-field="estimate"] .jira-primary').click()
     await flush()
-    expect(request).toHaveBeenCalledWith('PUT', expect.stringContaining('K-1'), {
-      update: { timetracking: [{ set: { originalEstimate: '3h' } }] },
-    })
+    expect(setEstimate).toHaveBeenCalledWith('K-1', '3h')
   })
 })
 
 describe('editing the description', () => {
-  it('saves the new text as wiki markup and re-renders it', async () => {
-    const request = vi.fn(async (method: string, path: string) => {
-      if (path.endsWith('/transitions')) return {}
-      return {}
+  it('edits the raw wiki markup, saves it and re-renders it', async () => {
+    const setDescription = vi.fn(async () => {})
+    const { promise } = setup({
+      jira: { setDescription, fetchIssueDetail: async () => detail({ isRenderedHtml: true, description: '<p>old</p>', rawDescription: 'old' }) },
     })
-    const { promise } = setup({ jira: { request, fetchIssueDetail: async () => detail({ description: 'old' }) } })
     await promise
     await flush()
     q<HTMLButtonElement>('.jira-header button:last-child').click()
     const ta = q<HTMLTextAreaElement>('.jira-detail-desc textarea')
+    expect(ta.value).toBe('old')
     ta.value = 'h1. New'
     ;[...document.querySelectorAll('.jira-primary')].find(b => b.textContent === i18nT('common.save'))?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flush()
-    expect(request).toHaveBeenCalledWith('PUT', expect.stringContaining('K-1'), { fields: { description: 'h1. New' } })
+    expect(setDescription).toHaveBeenCalledWith('K-1', 'h1. New')
     expect(q('.jira-detail-desc h1')).not.toBeNull()
   })
 })
 
 describe('comments', () => {
   it('loads and renders existing comments', async () => {
-    const request = vi.fn(async (method: string, path: string) => {
-      if (path.includes('/comment')) return { comments: [{ body: 'Hi', author: { displayName: 'Ana' } }] }
-      return {}
-    })
-    const { promise } = setup({ jira: { request } })
+    const fetchComments = vi.fn(async () => [{ author: 'Ana', created: '', body: 'Hi' }])
+    const { promise } = setup({ jira: { fetchComments } })
     await promise
     await flush()
     expect(q('.jira-comment-body').textContent).toBe('Hi')
@@ -314,21 +309,17 @@ describe('comments', () => {
   })
 
   it('says so when there are none', async () => {
-    const request = vi.fn(async (method: string, path: string) => (path.includes('/comment') ? { comments: [] } : {}))
-    const { promise } = setup({ jira: { request } })
+    const { promise } = setup()
     await promise
     await flush()
-    expect(q('.jira-comment-list').textContent).not.toBe('')
+    expect(q('.jira-comment-list').textContent).toBe(i18nT('jira.noComments'))
   })
 
   it('posts a new comment and reloads the list', async () => {
     let posted = false
-    const request = vi.fn(async (method: string, path: string) => {
-      if (path.includes('/comment') && method === 'POST') { posted = true; return {} }
-      if (path.includes('/comment')) return { comments: posted ? [{ body: 'New one' }] : [] }
-      return {}
-    })
-    const { promise } = setup({ jira: { request } })
+    const addComment = vi.fn(async () => { posted = true })
+    const fetchComments = vi.fn(async () => (posted ? [{ author: 'Ana', created: '', body: 'New one' }] : []))
+    const { promise } = setup({ jira: { addComment, fetchComments } })
     await promise
     await flush()
     const commentInput = [...document.querySelectorAll('textarea')].find(t => t.placeholder === i18nT('jira.writeAComment')) as HTMLTextAreaElement
@@ -336,7 +327,8 @@ describe('comments', () => {
     const submit = [...document.querySelectorAll('button')].find(b => b.textContent === i18nT('jira.comment')) as HTMLButtonElement
     submit.click()
     await flush()
-    expect(request).toHaveBeenCalledWith('POST', expect.stringContaining('/comment'), { body: 'New one' })
+    expect(addComment).toHaveBeenCalledWith('K-1', 'New one')
     expect(commentInput.value).toBe('')
+    expect(q('.jira-comment-body').textContent).toBe('New one')
   })
 })

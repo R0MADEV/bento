@@ -14,11 +14,16 @@ mod help;
 mod detail;
 mod docker_tab;
 mod editor;
+mod jira_form;
+mod jira_board_tab;
+mod jira_state;
+mod jira_tab;
 mod note_tab;
 mod notes_state;
 mod searching;
 mod deleting;
 mod naming;
+mod rail_head;
 mod remembered;
 mod select;
 mod shelf;
@@ -30,7 +35,7 @@ use super::dock::Dock;
 use super::listing::{self, Entry};
 use super::nav::{self, Routed, Tab};
 use super::rail::{self, toggle_sidebar, RailClick, RailMouse, Wheel};
-use super::sidebar::{self, SidebarItem};
+use super::sidebar::SidebarItem;
 use super::tasks::{self, TasksState};
 
 /// What one turn of the panel asks of the loop.
@@ -140,6 +145,8 @@ pub(super) struct Panel {
     tasks: Option<TasksState>,
     /// The Notes tab's own state; None on the other tabs.
     notes: Option<notes_state::NotesState>,
+    /// The Jira tab's own state; None on the other tabs.
+    jira: Option<jira_state::JiraState>,
     /// The detail pane's inside (width, height) as last drawn: keys and
     /// clicks on the changed files need it to find their line.
     pane: std::cell::Cell<(u16, u16)>,
@@ -166,6 +173,7 @@ impl Panel {
             status: String::new(),
             tasks: (tab == Tab::Tasks).then(TasksState::new),
             notes: (tab == Tab::Notes).then(notes_state::NotesState::default),
+            jira: (tab == Tab::Jira).then(jira_tab::opened_state),
             pane: std::cell::Cell::new((0, 0)),
             dock_size: std::cell::Cell::new((0, 0)),
             dragging_dock: false,
@@ -192,6 +200,10 @@ impl Panel {
             if tasks.due(force) {
                 tasks.start_fetch(&self.cwd);
             }
+            return;
+        }
+        // Jira is read in the background too; `jira_arrived` takes it on.
+        if self.jira_refresh(force) {
             return;
         }
         let previous = self.selected().map(|entry| entry.key.clone());
@@ -228,28 +240,14 @@ impl Panel {
         self.entries = tasks.entries(&tasks.grouped());
     }
 
-    pub(super) fn typing(&self) -> bool {
-        let notes_busy = self.notes.as_ref().is_some_and(notes_state::NotesState::busy);
-        notes_busy || self.tasks.as_ref().is_some_and(|tasks| tasks.typing || tasks.naming.is_some() || tasks.adding.is_some() || tasks.deleting.is_some() || tasks.search.is_some())
-    }
-
-    /// The rail's layout when its rows are not all alike (Tasks, Notes), for clicks.
-    pub(super) fn layout(&self) -> Option<Vec<(sidebar::Slot, u16, u16)>> {
-        let Some(tasks) = self.tasks.as_ref() else { return self.notes_layout() };
-        let grouped = tasks.grouped();
-        let items: Vec<SidebarItem> = self.entries.iter().map(|entry| entry.item.clone()).collect();
-        Some(sidebar::slots(&items, &tasks::rail_groups(&grouped, tasks.folded())))
-    }
-
-    pub(super) fn header_lines(&self) -> u16 {
-        self.tasks.as_ref().map(TasksState::header).or_else(|| self.notes.as_ref().map(notes_state::NotesState::header)).map_or(0, |header| header.len() as u16)
-    }
-
     async fn load_detail(&mut self) {
         let selected = self.selected().map(|entry| entry.key.clone());
         if let (Some(tasks), Some(path)) = (&mut self.tasks, &selected) {
             tasks.start_changes(path);
             tasks.dock.show(path).await;
+            return;
+        }
+        if self.jira_detail() {
             return;
         }
         let Some(entry) = self.selected() else {
@@ -272,7 +270,7 @@ impl Panel {
         }
         // A passing word lasts until the next press, a key's as a click's.
         self.notice.clear();
-        if self.deleting_key(key) || self.naming_key(key) || self.adding_key(key).await || self.search_key(key) || self.help_key(key) || self.notes_key(key).await {
+        if self.deleting_key(key) || self.naming_key(key) || self.adding_key(key).await || self.search_key(key) || self.help_key(key) || self.notes_key(key).await || self.jira_key(key).await {
             return;
         }
         if let Some(tasks) = self.tasks.as_mut().filter(|tasks| tasks.typing) {
@@ -350,7 +348,7 @@ impl Panel {
         if self.click_picker(mouse, *rail.width).await || self.drag_bars(mouse, *rail.width) || self.drag_dock(mouse, dock_left, rail.total) || self.select_code(mouse, *rail.width) {
             return;
         }
-        if (self.tasks.is_some() && self.click_naming(mouse, *rail.width, rail.height)) || self.click_new_note(mouse, *rail.width, rail.height) {
+        if (self.tasks.is_some() && self.click_naming(mouse, *rail.width, rail.height)) || self.click_new_note(mouse, *rail.width, rail.height) || self.jira_click(mouse, *rail.width) {
             return;
         }
         if is_click && mouse.column >= dock_left {
@@ -386,6 +384,9 @@ impl Panel {
             tasks.dock.scroll_back(-i32::from(step));
             return;
         }
+        if browse::on_detail(column, sidebar_width) && self.jira_wheel(step) {
+            return;
+        }
         if browse::on_detail(column, sidebar_width) {
             self.browser.scroll_by(i32::from(step));
             self.clamp_scroll();
@@ -406,10 +407,13 @@ impl Panel {
         let (title, empty) = match self.tab {
             Tab::Tasks => ("TAREAS", "No hay tareas"),
             Tab::Docker => ("DOCKER", "No hay contenedores"),
+            Tab::Jira => ("JIRA", "Sin cuentas (a para añadir)"),
             _ => ("NOTES", "No hay notas"),
         };
         let hint = super::shortcuts::hint(self.place(focus_changes));
-        let empty = if self.tasks.as_ref().is_some_and(TasksState::loading) { "Cargando tareas…" } else { empty };
+        let jira_title = self.jira_title();
+        let is_loading = self.tasks.as_ref().is_some_and(TasksState::loading) || self.jira.as_ref().is_some_and(|jira| jira.loading);
+        let empty = if is_loading { "Cargando…" } else { empty };
         let items: Vec<SidebarItem> = self.entries.iter().map(|entry| entry.item.clone()).collect();
         let grouped = self.tasks.as_ref().map(TasksState::grouped);
         let note_groups = self.note_groups();
@@ -417,7 +421,7 @@ impl Panel {
             (Some(tasks), Some(grouped)) => tasks::rail_groups(grouped, tasks.folded()),
             _ => note_tab::rail_groups(&note_groups),
         };
-        let header = self.tasks.as_ref().map(TasksState::header).or_else(|| self.notes.as_ref().map(notes_state::NotesState::header)).unwrap_or_default();
+        let header = self.rail_header();
         // The bars span the rail inside its borders.
         let footer = self.footer(sidebar_width.saturating_sub(2));
         // The dock takes the right edge; the rest is laid out as on any tab.
@@ -439,7 +443,7 @@ impl Panel {
             title,
             items: &items,
             empty,
-            pane_title: self.selected().map(|entry| entry.item.label.as_str()).unwrap_or(""),
+            pane_title: jira_title.as_deref().or_else(|| self.selected().map(|entry| entry.item.label.as_str())).unwrap_or(""),
             // The search box, or a passing word, stands in for the keys.
             hint: match (&bar, self.notice.is_empty()) {
                 (Some(bar), _) => bar,
@@ -452,7 +456,7 @@ impl Panel {
             header: &header,
             footer: &footer,
             wrap: self.tasks.is_none(),
-            focused: focus_changes,
+            focused: focus_changes || self.jira_pane_focused(),
             scroll,
             down,
             across,

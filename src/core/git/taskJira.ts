@@ -1,9 +1,3 @@
-export function extractIssueKey(branch: string | null): string | null {
-  if (!branch) return null
-  const match = branch.match(/[A-Z][A-Z0-9]+-\d+/)
-  return match?.[0] ?? null
-}
-
 // Parses the output of `git rev-list --left-right --count origin/<base>...HEAD`.
 // Format: "<left>\t<right>" where left = behind (commits in base not in HEAD),
 // right = ahead (commits in HEAD not in base).

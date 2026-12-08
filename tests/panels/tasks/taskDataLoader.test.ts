@@ -12,10 +12,6 @@ const { invokeMock, taskGitMock } = vi.hoisted(() => ({
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
 vi.mock('../../../src/panels/tasks/taskGitClient', () => ({ taskGit: taskGitMock }))
-vi.mock('../../../src/panels/tasks/taskJiraClient', () => ({
-  loadJiraConfig: vi.fn(async () => null),
-  fetchIssue: vi.fn(async () => null),
-}))
 
 import { loadTaskData } from '../../../src/panels/tasks/TaskDataLoader'
 
@@ -55,7 +51,6 @@ describe('loadTaskData', () => {
       note: text => Object.assign(document.createElement('div'), { textContent: text }),
       setBaseBranch: () => {},
       setWorktrees: () => {},
-      setJiraConfig: () => {},
       maps: {
         issue: new Map(),
         aheadBehind: new Map(),
@@ -118,7 +113,6 @@ describe('loadTaskData', () => {
       note: text => Object.assign(document.createElement('div'), { textContent: text }),
       setBaseBranch: () => {},
       setWorktrees: () => {},
-      setJiraConfig: () => {},
       maps: {
         issue: new Map(), aheadBehind: new Map(), pr: new Map(),
         backup: new Map(), rebase: new Map(), upstream: new Map(),
@@ -132,5 +126,41 @@ describe('loadTaskData', () => {
 
     expect(renderList).toHaveBeenCalledTimes(2)
     expect(showChanges).not.toHaveBeenCalled()
+  })
+
+  it('asks the core for the issue each task branch names', async () => {
+    const taskIssue = { key: 'KAN-1', summary: 'S', statusName: 'To Do', statusCategory: 'new', accountId: 'a1', url: 'https://acme.atlassian.net/browse/KAN-1' }
+    invokeMock.mockImplementation((command: string, args?: { branch?: string }) => {
+      if (command === 'git_default_branch') return Promise.resolve('main')
+      if (command === 'git_fetch_info') return Promise.resolve({ fetchedAt: 0 })
+      if (command === 'docker_list') return Promise.resolve([])
+      if (command === 'docker_running_tasks') return Promise.resolve([false, false])
+      if (command === 'git_ahead_behind') return Promise.resolve('')
+      if (command === 'git_rebase_status') return Promise.resolve({ active: false })
+      if (command === 'jira_task_issue') return Promise.resolve(args?.branch === 'task/e2e' ? taskIssue : null)
+      return Promise.resolve(null)
+    })
+    const issue = new Map()
+
+    await loadTaskData({
+      repoPath: 'C:\\repo',
+      panelStore: { savedBase: () => null, setBase: () => {}, selected: () => null, setSelected: () => {} },
+      baseSelect: document.createElement('select'),
+      filterInput: document.createElement('input'),
+      listWrap: document.createElement('div'),
+      fetchAgeEl: document.createElement('span'),
+      note: text => Object.assign(document.createElement('div'), { textContent: text }),
+      setBaseBranch: () => {},
+      setWorktrees: () => {},
+      maps: { issue, aheadBehind: new Map(), pr: new Map(), backup: new Map(), rebase: new Map(), upstream: new Map() },
+      renderList: () => {},
+      shouldRestoreSelection: () => false,
+      selectRow: () => {},
+      showChanges: () => {},
+      showRebasePaused: () => {},
+    })
+
+    expect(issue.get('C:/tarea unicode ñ')).toEqual(taskIssue)
+    expect(issue.get('C:/repo')).toBeNull()
   })
 })

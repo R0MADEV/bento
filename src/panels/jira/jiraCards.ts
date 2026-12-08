@@ -1,4 +1,4 @@
-import type { JiraIssue } from '../../core/jira/issues'
+import type { JiraIssue } from './jiraClient'
 
 // Las tarjetas del tablero y los avatares de la barra de filtro. Solo dibujan:
 // qué pasa al pulsarlas lo decide quien las crea.

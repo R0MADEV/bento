@@ -14,6 +14,7 @@ impl Panel {
             Tab::Tasks if focus_changes => Place::TaskCode,
             Tab::Tasks => Place::TaskList,
             Tab::Docker => Place::Docker,
+            Tab::Jira => Place::Jira,
             _ => Place::Notes,
         }
     }

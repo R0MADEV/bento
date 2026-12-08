@@ -1,9 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { Worktree } from '../../core/git/worktree'
 import { loadContainers, runningTaskPaths } from '../../core/docker/containers'
-import { extractIssueKey, parseAheadBehind } from '../../core/git/taskJira'
+import { parseAheadBehind } from '../../core/git/taskJira'
 import { mapWithConcurrency } from '../../core/git/rebaseWorkflow'
-import { loadJiraConfig, fetchIssue, type JiraConfig, type TaskIssue } from './taskJiraClient'
+import { fetchTaskIssue, type TaskIssue } from './taskJiraClient'
 import type { BackupStatus, PrStatus, RebaseStatus, UpstreamStatus } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
 import { taskGit } from './taskGitClient'
@@ -18,7 +18,6 @@ export async function loadTaskData(options: {
   note: (text: string, cls?: string) => HTMLElement
   setBaseBranch: (base: string) => void
   setWorktrees: (items: Worktree[]) => void
-  setJiraConfig: (config: JiraConfig | null) => void
   maps: {
     issue: Map<string, TaskIssue | null>
     aheadBehind: Map<string, { ahead: number; behind: number }>
@@ -33,7 +32,7 @@ export async function loadTaskData(options: {
   showChanges: (wt: Worktree) => void
   showRebasePaused: (wt: Worktree, status: RebaseStatus) => void
 }): Promise<void> {
-  const { repoPath, panelStore, baseSelect, filterInput, listWrap, fetchAgeEl, note, setBaseBranch, setWorktrees, setJiraConfig, maps, renderList, shouldRestoreSelection, selectRow, showChanges, showRebasePaused } = options
+  const { repoPath, panelStore, baseSelect, filterInput, listWrap, fetchAgeEl, note, setBaseBranch, setWorktrees, maps, renderList, shouldRestoreSelection, selectRow, showChanges, showRebasePaused } = options
   baseSelect.disabled = false
   filterInput.style.display = ''
   listWrap.replaceChildren(note(taskT('loading'), 'db-detail-loading'))
@@ -65,15 +64,13 @@ export async function loadTaskData(options: {
       fetchAgeEl.textContent = ageMinutes < 1 ? taskT('fetchNow') : ageMinutes < 60 ? taskT('fetchMinutes', { count: ageMinutes }) : taskT('fetchHours', { count: Math.floor(ageMinutes / 60) })
       fetchAgeEl.classList.toggle('tasks-fetch-age--stale', ageMinutes > 60); fetchAgeEl.title = new Date(fetchedAt * 1000).toLocaleString()
     } else { fetchAgeEl.textContent = taskT('noFetch'); fetchAgeEl.classList.add('tasks-fetch-age--stale') }
-    const jiraCfg = await loadJiraConfig(); setJiraConfig(jiraCfg)
     const [statuses, allContainers] = await Promise.all([
       mapWithConcurrency(worktrees, 6, async wt => [wt.path, (await taskGit.safeStatus(wt.path)).total] as [string, number]).then(entries => new Map(entries)),
       loadContainers(),
     ])
     await mapWithConcurrency(worktrees, 4, async wt => {
       maps.aheadBehind.set(wt.path, parseAheadBehind(await invoke<string>('git_ahead_behind', { path: wt.path, base: baseBranch }).catch(() => '')))
-      const key = extractIssueKey(wt.branch ?? null)
-      maps.issue.set(wt.path, key && jiraCfg ? await fetchIssue(key, jiraCfg) : null)
+      maps.issue.set(wt.path, await fetchTaskIssue(wt.branch))
       maps.pr.set(wt.path, await invoke<PrStatus | null>('git_pr_status', { path: wt.path }).catch(() => null))
       maps.backup.set(wt.path, await invoke<BackupStatus>('git_backup_status', { path: wt.path }).catch(() => ({ available: false, different: null, hash: null, short: null, subject: null })))
       maps.rebase.set(wt.path, await invoke<RebaseStatus>('git_rebase_status', { path: wt.path }).catch(() => ({ active: false } as RebaseStatus)))

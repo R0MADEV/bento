@@ -238,6 +238,7 @@ dependencies = [
  "bento-core",
  "bento-db",
  "bento-docker",
+ "bento-jira",
  "bento-notes",
  "bento-review",
  "bento-sessions",
@@ -288,6 +289,17 @@ name = "bento-docker"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "serde",
+ "serde_json",
+ "ts-rs",
+]
+
+[[package]]
+name = "bento-jira"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "ts-rs",

@@ -3018,6 +3018,11 @@ select.db-cell-input { appearance: auto; cursor: pointer; }
 .jira-pr-row:hover { border-color: var(--accent); }
 .jira-pr-merged { border-left: 3px solid #9ece6a; }
 .jira-pr-open { border-left: 3px solid #7aa2f7; }
+.jira-related-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.jira-related-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; color: var(--fg); cursor: pointer; text-align: left; }
+.jira-related-row:hover { border-color: var(--accent); }
+.jira-related-relation { color: var(--fg-dim); white-space: nowrap; }
+.jira-related-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jira-pr-declined, .jira-pr-closed { border-left: 3px solid #f7768e; }
 .jira-view-content { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
 .jira-board-search-wrap { position: relative; margin: 6px 10px; flex-shrink: 0; }

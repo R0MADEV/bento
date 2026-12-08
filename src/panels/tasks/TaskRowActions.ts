@@ -13,7 +13,6 @@ export function taskRowActions(options: {
   ahead: number
   hasPr: boolean
   issue: boolean
-  jiraConfigured: boolean
   pr: PrStatus | null
   backup: BackupStatus | undefined
   rebase: RebaseStatus | undefined
@@ -42,7 +41,7 @@ export function taskRowActions(options: {
   setBase: (branch: string) => void
   reload: () => void
 }): MenuItem[] {
-  const { worktree: wt, row, isMain, baseBranch, ahead, hasPr, issue, jiraConfigured, pr, backup, rebase } = options
+  const { worktree: wt, row, isMain, baseBranch, ahead, hasPr, issue, pr, backup, rebase } = options
   const select = options.selectRow
   const items: MenuItem[] = [
     ...(rebase?.active ? [{ label: taskT('continueRebaseMenu', { progress: rebase.total ? ` · ${rebase.current ?? 0}/${rebase.total}` : '' }), onClick: () => { select(row); options.showRebasePaused(wt, rebase) } }] : []),
@@ -54,7 +53,7 @@ export function taskRowActions(options: {
     { label: taskT('terminal'), onClick: () => { select(row); options.showTerminal(wt) } },
     { label: taskT('copyBranch'), onClick: options.copyBranch },
   ]
-  if (issue && jiraConfigured) items.push({ label: taskT('openJira'), onClick: options.openJira }, { label: taskT('changeStatus'), onClick: options.changeJiraStatus })
+  if (issue) items.push({ label: taskT('openJira'), onClick: options.openJira }, { label: taskT('changeStatus'), onClick: options.changeJiraStatus })
   if (pr?.baseRefName && pr.baseRefName !== baseBranch) items.push({ label: taskT('usePrBase', { branch: pr.baseRefName }), onClick: () => { options.setBase(pr.baseRefName!); options.reload() } })
   if (isMain) return items
   items.push(

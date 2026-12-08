@@ -1,142 +1,125 @@
-// Jira accounts config stored in ~/.config/bento/jira_accounts.json (0600).
-// Supports multiple accounts; each has a unique id derived from the site URL.
-// Legacy single-account jira.json is migrated on first read.
+//! Jira for the desktop: thin commands over `bento_jira`, the same accounts,
+//! calls and rules the CLI uses. The panel only paints what they return.
 
-use std::fs;
-use std::path::PathBuf;
-
-#[derive(serde::Serialize, serde::Deserialize, Default, Clone)]
-pub struct JiraAccount {
-    pub id: String,
-    pub site: String,
-    pub email: String,
-    pub token: String,
-}
-
-fn bento_dir() -> Result<PathBuf, String> {
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .map_err(|_| "no home dir".to_string())?;
-    let dir = PathBuf::from(home).join(".config").join("bento");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir)
-}
-
-fn accounts_path() -> Result<PathBuf, String> {
-    Ok(bento_dir()?.join("jira_accounts.json"))
-}
-
-/// Derive a stable id from the site URL (e.g. "https://acme.atlassian.net" → "acme.atlassian.net").
-pub fn account_id(site: &str) -> String {
-    site.trim_start_matches("https://")
-        .trim_start_matches("http://")
-        .trim_end_matches('/')
-        .to_lowercase()
-}
-
-fn write_accounts(path: &PathBuf, accounts: &[JiraAccount]) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(accounts).map_err(|e| e.to_string())?;
-    fs::write(path, json).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
-    }
-    Ok(())
-}
-
-/// Read all accounts. Migrates the legacy single-account jira.json if present.
-fn read_accounts() -> Result<Vec<JiraAccount>, String> {
-    let dir = bento_dir()?;
-    let new_path = dir.join("jira_accounts.json");
-
-    if new_path.exists() {
-        let raw = fs::read_to_string(&new_path).map_err(|e| e.to_string())?;
-        return serde_json::from_str(&raw).map_err(|e| e.to_string());
-    }
-
-    // Migrate legacy format.
-    let legacy_path = dir.join("jira.json");
-    if legacy_path.exists() {
-        #[derive(serde::Deserialize)]
-        struct Legacy { site: String, email: String, token: String }
-        let raw = fs::read_to_string(&legacy_path).map_err(|e| e.to_string())?;
-        if let Ok(leg) = serde_json::from_str::<Legacy>(&raw) {
-            if !leg.site.is_empty() {
-                let account = JiraAccount {
-                    id: account_id(&leg.site),
-                    site: leg.site,
-                    email: leg.email,
-                    token: leg.token,
-                };
-                let accounts = vec![account];
-                write_accounts(&new_path, &accounts)?;
-                let _ = fs::remove_file(&legacy_path);
-                return Ok(accounts);
-            }
-        }
-    }
-
-    Ok(vec![])
-}
-
-// ---- Tauri commands ----
+use bento_jira::account::{self, Account};
+use bento_jira::board::{self, AgileBoard, AgileColumn, Assignee, BoardLane};
+use bento_jira::client::{self, BulkReport, LaneTarget, NewIssue, TaskIssue};
+use bento_jira::detail::{Comment, IssueDetail};
+use bento_jira::issue::Issue;
+use bento_jira::transition::{self, Transition};
 
 #[tauri::command]
-pub fn jira_accounts_get() -> Result<Vec<JiraAccount>, String> {
-    read_accounts()
+pub fn jira_accounts_get() -> Result<Vec<Account>, String> {
+    account::list()
 }
 
 #[tauri::command]
-pub fn jira_account_set(site: String, email: String, token: String) -> Result<JiraAccount, String> {
-    let path = accounts_path()?;
-    let mut accounts = read_accounts()?;
-    let id = account_id(&site);
-    let account = JiraAccount { id: id.clone(), site, email, token };
-    if let Some(existing) = accounts.iter_mut().find(|a| a.id == id) {
-        *existing = account.clone();
-    } else {
-        accounts.push(account.clone());
-    }
-    write_accounts(&path, &accounts)?;
-    Ok(account)
+pub fn jira_account_set(site: String, email: String, token: String) -> Result<Account, String> {
+    account::set(&site, &email, &token)
 }
 
 #[tauri::command]
 pub fn jira_account_delete(id: String) -> Result<(), String> {
-    let path = accounts_path()?;
-    let mut accounts = read_accounts()?;
-    let before = accounts.len();
-    accounts.retain(|a| a.id != id);
-    if accounts.len() == before {
-        return Err(format!("account '{}' not found", id));
-    }
-    write_accounts(&path, &accounts)
+    account::delete(&id)
 }
 
-// ---- unit tests (pure logic, no filesystem) ----
+#[tauri::command]
+pub async fn jira_search(account_id: String, jql: String) -> Result<Vec<Issue>, String> {
+    client::client_for(&account_id)?.search(&jql).await
+}
 
-#[cfg(test)]
-mod tests {
-    use super::account_id;
+#[tauri::command]
+pub async fn jira_issue_detail(account_id: String, key: String) -> Result<IssueDetail, String> {
+    client::client_for(&account_id)?.detail(&key).await
+}
 
-    #[test]
-    fn id_strips_scheme_and_slash() {
-        assert_eq!(account_id("https://acme.atlassian.net/"), "acme.atlassian.net");
-    }
+#[tauri::command]
+pub async fn jira_comments(account_id: String, key: String) -> Result<Vec<Comment>, String> {
+    client::client_for(&account_id)?.comments(&key).await
+}
 
-    #[test]
-    fn id_strips_http() {
-        assert_eq!(account_id("http://self-hosted.example.com"), "self-hosted.example.com");
-    }
+#[tauri::command]
+pub async fn jira_add_comment(account_id: String, key: String, body: String) -> Result<(), String> {
+    client::client_for(&account_id)?.add_comment(&key, &body).await
+}
 
-    #[test]
-    fn id_is_lowercase() {
-        assert_eq!(account_id("https://ACME.atlassian.net"), "acme.atlassian.net");
-    }
+#[tauri::command]
+pub async fn jira_set_description(account_id: String, key: String, description: String) -> Result<(), String> {
+    client::client_for(&account_id)?.set_description(&key, &description).await
+}
 
-    #[test]
-    fn id_already_clean() {
-        assert_eq!(account_id("acme.atlassian.net"), "acme.atlassian.net");
-    }
+#[tauri::command]
+pub async fn jira_set_estimate(account_id: String, key: String, estimate: String) -> Result<(), String> {
+    client::client_for(&account_id)?.set_estimate(&key, &estimate).await
+}
+
+/// The transitions worth offering: those leading away from `current_status`.
+#[tauri::command]
+pub async fn jira_transitions(account_id: String, key: String, current_status: String) -> Result<Vec<Transition>, String> {
+    let all = client::client_for(&account_id)?.transitions(&key).await?;
+    Ok(transition::offered(&all, &current_status))
+}
+
+#[tauri::command]
+pub async fn jira_apply_transition(account_id: String, key: String, transition_id: String) -> Result<(), String> {
+    client::client_for(&account_id)?.apply_transition(&key, &transition_id).await
+}
+
+#[tauri::command]
+pub async fn jira_move_to_lane(account_id: String, key: String, lane: LaneTarget, columns: Vec<AgileColumn>) -> Result<(), String> {
+    client::client_for(&account_id)?.move_to_lane(&key, &lane, &columns).await
+}
+
+#[tauri::command]
+pub async fn jira_create(account_id: String, issue: NewIssue) -> Result<String, String> {
+    client::client_for(&account_id)?.create(&issue).await
+}
+
+#[tauri::command]
+pub async fn jira_create_bulk(account_id: String, issue: NewIssue, lines: String) -> Result<BulkReport, String> {
+    client::client_for(&account_id)?.create_bulk(&issue, &lines).await
+}
+
+#[tauri::command]
+pub async fn jira_boards(account_id: String, filter: String) -> Result<Vec<AgileBoard>, String> {
+    client::client_for(&account_id)?.boards(&filter).await
+}
+
+#[tauri::command]
+pub async fn jira_board_columns(account_id: String, board_id: u64) -> Result<Vec<AgileColumn>, String> {
+    client::client_for(&account_id)?.board_columns(board_id).await
+}
+
+#[tauri::command]
+pub async fn jira_board_issues(account_id: String, board_id: u64) -> Result<Vec<Issue>, String> {
+    client::client_for(&account_id)?.board_issues(board_id).await
+}
+
+/// The board as drawn: lanes of the issues of `assignee` (all when empty).
+#[tauri::command]
+pub fn jira_board_view(issues: Vec<Issue>, columns: Vec<AgileColumn>, assignee: String) -> Vec<BoardLane> {
+    board::board_view(&issues, &columns, &assignee)
+}
+
+#[tauri::command]
+pub fn jira_assignees(issues: Vec<Issue>) -> Vec<Assignee> {
+    board::assignees(&issues)
+}
+
+#[tauri::command]
+pub fn jira_browse_url(account_id: String, key: String) -> Result<String, String> {
+    Ok(client::client_for(&account_id)?.browse_url(&key))
+}
+
+/// An image of the account (attachment, avatar) as a data URL; only URLs on
+/// its own site get its credentials.
+#[tauri::command]
+pub async fn jira_data_url(account_id: String, url: String) -> Result<String, String> {
+    client::client_for(&account_id)?.data_url(&url).await
+}
+
+/// The issue a task's branch names, from the first account that knows it.
+#[tauri::command]
+pub async fn jira_task_issue(branch: String) -> Option<TaskIssue> {
+    client::find_task_issue(&branch).await
 }

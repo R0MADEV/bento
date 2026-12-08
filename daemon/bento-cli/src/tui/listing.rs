@@ -4,6 +4,8 @@
 
 use serde_json::Value;
 
+pub(super) mod jira;
+pub(super) mod jira_board;
 pub(super) mod note;
 
 use super::sidebar::{ItemStatus, SidebarItem};

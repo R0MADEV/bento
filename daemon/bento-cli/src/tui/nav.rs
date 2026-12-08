@@ -16,6 +16,7 @@ pub(super) enum Tab {
     Review,
     Docker,
     Notes,
+    Jira,
 }
 
 /// What an event means once the bar has had its say.
@@ -29,7 +30,7 @@ pub(super) enum Routed {
     Ignored,
 }
 
-const TABS: [Tab; 5] = [Tab::Terminals, Tab::Tasks, Tab::Review, Tab::Docker, Tab::Notes];
+const TABS: [Tab; 6] = [Tab::Terminals, Tab::Tasks, Tab::Review, Tab::Docker, Tab::Notes, Tab::Jira];
 
 /// Rows the bar takes off the top of the screen: its tabs and a blank row
 /// under them, so the panels do not sit flush against it.
@@ -51,6 +52,7 @@ impl Tab {
             Tab::Review => "◫ Review",
             Tab::Docker => "⬡ Docker",
             Tab::Notes => "▤ Notes",
+            Tab::Jira => "◆ Jira",
         }
     }
 
@@ -225,8 +227,9 @@ mod tests {
         assert_eq!(cycle(press(KeyCode::BackTab)), Some(-1));
         assert_eq!(cycle(press(KeyCode::Enter)), None);
         assert_eq!(Tab::Terminals.step(1), Tab::Tasks);
-        assert_eq!(Tab::Notes.step(1), Tab::Terminals);
-        assert_eq!(Tab::Terminals.step(-1), Tab::Notes);
+        assert_eq!(Tab::Notes.step(1), Tab::Jira);
+        assert_eq!(Tab::Jira.step(1), Tab::Terminals);
+        assert_eq!(Tab::Terminals.step(-1), Tab::Jira);
     }
 
     #[test]
