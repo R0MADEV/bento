@@ -5,7 +5,9 @@
 
 use serde_json::Value;
 
-use super::{draw, file_matches_filter, FileFilter, ReviewState, SidebarTab};
+use bento_review::file_filter;
+
+use super::{FileFilter, ReviewState, SidebarTab};
 
 impl ReviewState {
     /// Lo que va en la lista: los ficheros, y con el árbol puesto la cabecera
@@ -23,13 +25,23 @@ impl ReviewState {
     /// filtraba ramas y texto pero no esto, así que con noventa ficheros no
     /// había forma de llegar a uno por su nombre.
     pub(super) fn visible_files(&self) -> Vec<&Value> {
-        self.searched_files()
-            .into_iter()
-            .filter(|f| {
-                let status = f.get("status").and_then(Value::as_str).unwrap_or("");
-                file_matches_filter(status, self.file_filter)
-            })
-            .collect()
+        let searched = self.searched_files();
+        let filtered = file_filter::filter(&self.filter_input(&searched), self.file_filter);
+        filtered.shown.iter().filter_map(|&index| searched.get(index as usize).copied()).collect()
+    }
+
+    /// The files as the filters see them: their status, and whether a
+    /// comment is on them.
+    fn filter_input(&self, files: &[&Value]) -> Vec<file_filter::FilterFile> {
+        let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+        let commented: std::collections::HashSet<String> = self.inline_comments.iter().map(|comment| text(comment, "path")).collect();
+        files.iter().map(|file| file_filter::FilterFile { status: text(file, "status"), commented: commented.contains(&text(file, "path")) }).collect()
+    }
+
+    /// `f`: the next of the filters offered.
+    pub(super) fn next_file_filter(&self) -> FileFilter {
+        let offered: Vec<FileFilter> = self.filter_counts().into_iter().map(|(filter, _)| filter).collect();
+        super::format::next_filter(self.file_filter, &offered)
     }
 
     /// Los que pasan la búsqueda, sea cual sea su estado.
@@ -47,20 +59,16 @@ impl ReviewState {
     /// Cuántos ficheros hay de cada tipo, para los cuatro filtros que el
     /// escritorio tiene siempre a la vista sobre la lista. Cuenta sobre lo que
     /// pasa la búsqueda: si no, los números no cuadran con la lista de debajo.
-    pub(super) fn filter_counts(&self) -> [(FileFilter, usize); 4] {
-        let searched = self.searched_files();
-        let count = |filter: FileFilter| {
-            searched
-                .iter()
-                .filter(|f| file_matches_filter(f.get("status").and_then(Value::as_str).unwrap_or(""), filter))
-                .count()
+    pub(super) fn filter_counts(&self) -> Vec<(FileFilter, usize)> {
+        let counts = file_filter::counts(&self.filter_input(&self.searched_files()));
+        let count = |filter: FileFilter| match filter {
+            FileFilter::All => counts.all,
+            FileFilter::Added => counts.added,
+            FileFilter::Modified => counts.modified,
+            FileFilter::Deleted => counts.deleted,
+            FileFilter::Commented => counts.commented,
         };
-        [
-            (FileFilter::All, count(FileFilter::All)),
-            (FileFilter::Added, count(FileFilter::Added)),
-            (FileFilter::Modified, count(FileFilter::Modified)),
-            (FileFilter::Deleted, count(FileFilter::Deleted)),
-        ]
+        file_filter::offered(&counts).into_iter().map(|filter| (filter, count(filter) as usize)).collect()
     }
 }
 
@@ -164,7 +172,7 @@ impl ReviewState {
         let lines: std::collections::HashSet<u64> = diff.iter().filter_map(|row| row.new_no).collect();
         mine.iter()
             .filter(|c| {
-                let at = c.get("line").or_else(|| c.get("original_line")).and_then(Value::as_u64);
+                let at = bento_review::pr::comment_line(c);
                 matches!(at, Some(line) if lines.contains(&line))
             })
             .count()
@@ -312,18 +320,14 @@ impl ReviewState {
             let same_file = c.get("path").and_then(Value::as_str) == Some(path);
             // `line` viene a null cuando la línea ya no está en la versión
             // nueva; GitHub guarda entonces la que tenía al comentarse.
-            let at = c.get("line").or_else(|| c.get("original_line")).and_then(Value::as_u64);
+            let at = bento_review::pr::comment_line(c);
             same_file && line.is_some() && at == line
         })
     }
 
     /// Si el hilo de un comentario está resuelto en GitHub.
     pub(super) fn is_resolved(&self, id: u64) -> bool {
-        let Some(threads) = self.threads.as_array() else { return false };
-        threads.iter().any(|thread| {
-            let resolved = thread.get("isResolved").and_then(Value::as_bool) == Some(true);
-            resolved && thread_has(thread, id)
-        })
+        bento_review::threads::resolved_comment_ids(&self.threads).contains(&id)
     }
 
     /// El comentario de la fila marcada, para contestarlo o retirarlo.
@@ -372,7 +376,7 @@ impl ReviewState {
     pub(in crate::tui) fn header_lines(&self) -> u16 {
         // The width only affects how the project path is shortened, never how
         // many lines there are.
-        draw::sidebar_header(self, 24).len() as u16
+        super::rail_header::header(self, 22).len() as u16
     }
 
     /// How many rows the rail is showing for the tab that is open. The click
@@ -452,13 +456,13 @@ pub(super) fn comment_id_at(rows: &[PaneRow<'_>], index: usize) -> Option<u64> {
     }
 }
 
-/// Si un hilo contiene ese comentario.
-fn thread_has(thread: &Value, comment: u64) -> bool {
-    thread
-        .get("comments")
-        .and_then(|c| c.get("nodes"))
-        .and_then(Value::as_array)
-        .is_some_and(|nodes| {
-            nodes.iter().any(|c| c.get("databaseId").and_then(Value::as_u64) == Some(comment))
-        })
+impl ReviewState {
+    /// Vuelve a pedir lo que se ve ahora mismo: los archivos y la pestaña
+    /// activa del sidebar. Sin esto, un commit o un `git add` hechos en otra
+    /// terminal no aparecían hasta salir y volver a entrar.
+    pub(in crate::tui) fn request_refresh(&mut self) {
+        self.request_files();
+        let tab = std::mem::replace(&mut self.sidebar_tab, super::SidebarTab::Branches);
+        self.request_sidebar_tab(tab);
+    }
 }

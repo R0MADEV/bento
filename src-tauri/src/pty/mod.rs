@@ -19,6 +19,8 @@ pub async fn pty_spawn(
     cwd: Option<String>,
     command: Option<Vec<String>>,
     title: Option<String>,
+    // The worktree whose docked terminal this is; none for a general one.
+    task: Option<String>,
     state: tauri::State<'_, Arc<PtyManager>>,
 ) -> Result<bool, String> {
     let manager = state.inner().clone();
@@ -26,6 +28,7 @@ pub async fn pty_spawn(
         "cmd": "terminal.open",
         "pty_id": id,
         "title": title,
+        "scope": task.as_deref().map(bento_core::task_scope),
         "command": command,
         "cwd": cwd,
         "rows": rows,
@@ -47,6 +50,14 @@ pub struct PtyInfo {
     pub id: String,
     pub title: String,
     pub cwd: String,
+    pub scope: Option<String>,
+}
+
+/// The scope a task's docked terminal carries, from the one function every
+/// client builds it with.
+#[tauri::command]
+pub fn task_scope(path: String) -> String {
+    bento_core::task_scope(&path)
 }
 
 #[tauri::command]
@@ -57,6 +68,7 @@ pub async fn pty_list(state: tauri::State<'_, Arc<PtyManager>>) -> Result<Vec<Pt
         id:    v.get("pty_id").and_then(Value::as_str).unwrap_or("").to_string(),
         title: v.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
         cwd:   v.get("cwd").and_then(Value::as_str).unwrap_or("").to_string(),
+        scope: v.get("scope").and_then(Value::as_str).map(str::to_string),
     }).collect())
 }
 

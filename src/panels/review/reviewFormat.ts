@@ -1,13 +1,15 @@
 import hljs from 'highlight.js/lib/common'
-import { parseDiffFiles } from '../../core/git/diffStats'
+import type { PatchFile } from '../../core/git/diffStats'
 import { reviewT } from './i18n'
 
-export type ReviewChangeFile = ReturnType<typeof parseDiffFiles>[0] & { state: 'A' | 'D' | 'M' }
+export type ReviewChangeFile = PatchFile & { state: 'A' | 'D' | 'M' }
 
 export interface GhComment {
   id: number
   path: string
   line: number
+  /** The line it sits under, the core's to say (`bento_review::pr::comment_line`). */
+  anchor?: number | null
   body: string
   user: { login: string }
   html_url: string
@@ -26,7 +28,8 @@ export interface GhPr {
 }
 
 export type SidebarMode = 'branches' | 'prs'
-export type FileTypeFilter = 'all' | 'A' | 'M' | 'D' | 'commented'
+// The filters over a review's files, as the core names them (`bento_review::file_filter`).
+export type { FileFilter as FileTypeFilter } from '../../generated/bindings/FileFilter'
 
 
 export function describeReviewPrState(state?: string | null, mergedAt?: string | null): { text: string; cls: string; title: string } | null {
@@ -115,13 +118,6 @@ export function highlightCode(code: string, ext: string): string {
   if (!lang || !hljs.getLanguage(lang)) return esc(code)
   try { return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value }
   catch { return esc(code) }
-}
-
-// ── File state from diff chunk ────────────────────────────────────────────────
-export const getFileState = (chunk: string): 'A' | 'D' | 'M' => {
-  if (/^new file mode/m.test(chunk)) return 'A'
-  if (/^deleted file mode/m.test(chunk)) return 'D'
-  return 'M'
 }
 
 // ── CI status ─────────────────────────────────────────────────────────────────

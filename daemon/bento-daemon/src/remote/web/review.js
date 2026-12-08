@@ -28,22 +28,6 @@ function fmtRelDate(iso){
   }catch(_){return '';}
 }
 
-async function saveReviewCheckpoint(dir,base,buf){
-  if(!buf.trim())return;
-  try{
-    const body={cwd:dir,base,content:buf,saved_at:new Date().toISOString()};
-    if(reviewSessionId){body.session_id=reviewSessionId;}
-    if(reviewSessionAgent){body.session_agent=reviewSessionAgent;}
-    if(reviewRunId){body.run_id=reviewRunId;}
-    await fetch('/api/review/checkpoint'+q,{
-      method:'PUT',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(body)
-    });
-    await renderReviewHistory(dir);
-  }catch(_){}
-}
-
 async function renderReviewHistory(dir){
   const hist=document.getElementById('rv-history');
   if(!hist)return;
@@ -99,7 +83,7 @@ async function restoreReviewCheckpoint(dir,base,runId,stale){
   const out=document.getElementById('rv-output');
   if(!out)return;
   try{
-    const res=await fetch('/api/review/checkpoint'+q+'&cwd='+encodeURIComponent(dir)+'&base='+encodeURIComponent(base)
+    const res=await fetch('/api/review/checkpoint'+q+'&cwd='+encodeURIComponent(dir)+(base?'&base='+encodeURIComponent(base):'')
       +(runId?'&run_id='+encodeURIComponent(runId):''));
     if(!res.ok){
       hideChat();
@@ -108,6 +92,9 @@ async function restoreReviewCheckpoint(dir,base,runId,stale){
       return;
     }
     const cp=await res.json();
+    // The review on screen: a question goes to it, with its own session.
+    reviewRunId=cp.run_id||null;
+    reviewSessionId=cp.session_id||null;
     out.className='rv-md';
     // Lo mismo que dice el chip en el historial, repetido aquí: es al leer el
     // informe cuando importa que hable de otro código.
@@ -301,11 +288,18 @@ function onProjectChange(){
   const dir=cwd();
   if(!dir) return;
   loadBranches(dir);
-  document.getElementById('rv-base').value='main';
-  document.getElementById('rv-files-base').value='main';
+  // What to compare against is the daemon's to say, as for every client.
+  void fetch('/api/review/base'+q+'&cwd='+encodeURIComponent(dir))
+    .then(res=>res.ok?res.json():'main')
+    .then(base=>{
+      document.getElementById('rv-base').value=base;
+      document.getElementById('rv-files-base').value=base;
+    })
+    .catch(()=>{});
   document.getElementById('rv-branch-info').style.display='none';
   document.getElementById('rv-files-list').innerHTML='<div class="empty">Selecciona un proyecto y pulsa Ver.</div>';
-  void restoreReviewCheckpoint(dir,'main');
+  // The working tree's review: of the branch checked out, which the daemon knows.
+  void restoreReviewCheckpoint(dir,'');
   void renderReviewHistory(dir);
   initAgentUi();
   const tab=document.querySelector('.rv-tab.active');

@@ -14,10 +14,11 @@ import { createTask, load } from './tasksLifecycle'
 
 // ---- list ----
 
-export function renderList(ctx: TasksPanelCtx, statuses: Map<string, number>, runningPaths: Set<string>): void {
+// Resolves once the rows are on screen, for whoever looks a row up next.
+export function renderList(ctx: TasksPanelCtx, statuses: Map<string, number>, runningPaths: Set<string>): Promise<void> {
   ctx.lastStatuses = statuses
   ctx.lastRunningPaths = runningPaths
-  applyFilter(ctx)
+  return applyFilter(ctx)
 }
 
 export function progressBar(label: string, v: { done: number; total: number }): HTMLElement {
@@ -42,17 +43,26 @@ export function progressBar(label: string, v: { done: number; total: number }): 
 
 // Footer progress bars: aggregate health of the repo's worktrees (see taskProgress).
 
-export function updateProgress(ctx: TasksPanelCtx): void {
-  const p = taskProgress(ctx.worktrees, ctx.lastStatuses, ctx.aheadBehindMap)
+// Each paint takes a turn: an answer that arrives after a newer one was asked
+// (typing fast in the filter) is dropped instead of painting over it.
+let progressTurn = 0
+let filterTurn = 0
+
+export async function updateProgress(ctx: TasksPanelCtx): Promise<void> {
+  const mine = ++progressTurn
+  const p = await taskProgress(ctx.worktrees, ctx.lastStatuses, ctx.aheadBehindMap).catch(() => null)
+  if (!p || mine !== progressTurn) return
   ctx.progressFooter.replaceChildren(
     progressBar(taskT('tasksClean'), p.clean),
     progressBar(taskT('tasksSynced'), p.synced),
   )
 }
 
-export function applyFilter(ctx: TasksPanelCtx): void {
-  updateProgress(ctx)
-  const filtered = filterWorktrees(ctx.worktrees, ctx.filterText)
+export async function applyFilter(ctx: TasksPanelCtx): Promise<void> {
+  void updateProgress(ctx)
+  const mine = ++filterTurn
+  const filtered = await filterWorktrees(ctx.worktrees, ctx.filterText).catch(() => ctx.worktrees)
+  if (mine !== filterTurn) return
 
   ctx.listWrap.replaceChildren()
   refreshCreateForm(ctx)
@@ -106,7 +116,8 @@ export function buildProjectGroup(ctx: TasksPanelCtx, repo: string, wts: Worktre
   const list = document.createElement('div')
   list.className = 'tasks-list'
   wts.forEach(wt => {
-    const isMain = wt.path.replace(/\/$/, '') === repoRoot
+    // The repo's own folder, as the core says it (`WorktreeInfo::is_main`).
+    const isMain = wt.isMain
     list.appendChild(buildRow(ctx, wt, isMain, ctx.lastStatuses.get(wt.path) ?? 0, ctx.lastRunningPaths.has(wt.path)))
   })
   group.append(header, list)

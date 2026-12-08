@@ -19,6 +19,11 @@ pub(super) struct RailMouse<'a> {
     /// Lines of fixed context the rail paints above its rows. Ignoring it made
     /// every click in Review land on the wrong row (or on none).
     pub(super) header_lines: u16,
+    /// The list as `sidebar::slots` laid it out, for a rail whose rows are
+    /// not all two lines (grouped, with chips). None for a plain list.
+    pub(super) layout: Option<&'a [(sidebar::Slot, u16, u16)]>,
+    /// What the rail last painted showed of a list longer than it.
+    pub(super) window: sidebar::Window,
 }
 
 /// What a click on the rail asked for. The action is whatever the panel
@@ -26,9 +31,21 @@ pub(super) struct RailMouse<'a> {
 pub(super) enum RailClick {
     Select(usize),
     Action,
+    /// A group's heading, which folds and unfolds it.
+    Group(usize),
 }
 
-impl RailMouse<'_> {
+impl<'a> RailMouse<'a> {
+    /// The rail of a screen under the bar, for a list of `rows` with no header.
+    pub(super) fn over(
+        terminal: &ratatui::DefaultTerminal,
+        (width, restored, dragging): (&'a mut u16, &'a mut u16, &'a mut bool),
+        rows: usize,
+    ) -> std::io::Result<Self> {
+        let area = super::nav::panel_size(terminal)?;
+        Ok(RailMouse { width, restored, dragging, total: area.width, height: area.height, rows, header_lines: 0, layout: None, window: sidebar::painted() })
+    }
+
     /// Returns what the click asked for, if anything.
     pub(super) fn handle(self, mouse: crossterm::event::MouseEvent) -> Option<RailClick> {
         let on_chevron = mouse.row == 0 && mouse.column + 2 >= *self.width && mouse.column < *self.width;
@@ -49,8 +66,15 @@ impl RailMouse<'_> {
                 if sidebar::grabs_action(mouse.column, mouse.row, *self.width, self.height) {
                     return Some(RailClick::Action);
                 }
+                if let Some(layout) = self.layout {
+                    let on_rail = mouse.column < *self.width && *self.width > sidebar::COLLAPSED_WIDTH;
+                    return match sidebar::slot_at(layout, mouse.row, self.header_lines, self.window).filter(|_| on_rail)? {
+                        sidebar::Slot::Item(index) => Some(RailClick::Select(index)),
+                        sidebar::Slot::Group(index) => Some(RailClick::Group(index)),
+                    };
+                }
                 return sidebar::item_at_with_header(
-                    mouse.column, mouse.row, *self.width, self.rows, self.header_lines,
+                    mouse.column, mouse.row, *self.width, self.rows, self.header_lines, self.window,
                 )
                 .map(RailClick::Select);
             }
@@ -62,6 +86,16 @@ impl RailMouse<'_> {
         }
         None
     }
+}
+
+/// Pasted text as one line for a single-line box: a newline there would be
+/// an Enter, sending half of it.
+pub(super) fn pasted_line(text: &str) -> String {
+    let as_space = |c: char| match c {
+        '\n' | '\r' | '\t' => ' ',
+        c => c,
+    };
+    text.replace("\r\n", "\n").chars().map(as_space).filter(|c| !c.is_control()).collect()
 }
 
 /// Si una tecla pide salir de la aplicación. Ctrl+C siempre, porque en modo
@@ -108,6 +142,45 @@ impl Wheel {
     }
 }
 
+/// Lines of code or terminal a wheel event scrolls, as a browser does a notch.
+pub(super) const LINES_PER_EVENT: i16 = 3;
+
+/// Si un evento del ratón es de la rueda. La cuenta de cuánto mover la lleva
+/// `rail::Wheel`, que vive lo que la sesión.
+pub(super) fn is_wheel(mouse: crossterm::event::MouseEvent) -> bool {
+    matches!(mouse.kind, crossterm::event::MouseEventKind::ScrollUp | crossterm::event::MouseEventKind::ScrollDown)
+}
+
+/// El sentido de la rueda, +1 hacia abajo.
+fn wheel_direction(mouse: crossterm::event::MouseEvent) -> i16 {
+    match mouse.kind {
+        crossterm::event::MouseEventKind::ScrollUp => -1,
+        _ => 1,
+    }
+}
+
+/// Suma los eventos de rueda que ya están esperando en la cola, para que un
+/// gesto de trackpad sea un movimiento y un repintado en vez de treinta. Los
+/// que no son de rueda se devuelven para atenderlos después: tragárselos sería
+/// perder una tecla.
+pub(super) async fn drain_wheel(
+    events: &mut crossterm::event::EventStream,
+    first: crossterm::event::MouseEvent,
+) -> (i16, Option<crossterm::event::Event>) {
+    let mut total = wheel_direction(first);
+    loop {
+        // Sin esperar: sólo lo que ya ha llegado.
+        let Ok(Some(Ok(event))) = tokio::time::timeout(std::time::Duration::ZERO, tokio_stream::StreamExt::next(events)).await
+        else {
+            return (total, None);
+        };
+        match event {
+            crossterm::event::Event::Mouse(mouse) if is_wheel(mouse) => total += wheel_direction(mouse),
+            other => return (total, Some(other)),
+        }
+    }
+}
+
 /// Folds the rail away, or unfolds it back to the width it had before —
 /// remembered in `restored`, so a rail the user widened does not come back
 /// as the default.
@@ -151,6 +224,15 @@ pub(super) fn resize_key(key: crossterm::event::KeyEvent, active: bool) -> Optio
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paste_is_one_line_of_what_was_pasted() {
+        // Pasted, each newline was an Enter: the first line went off as the
+        // question and the rest were shortcuts, `q` among them.
+        assert_eq!(pasted_line("App móvil 1/28\r\n\nDescripción\tFase"), "App móvil 1/28  Descripción Fase");
+    }
+
 
     #[test]
     fn a_burst_of_events_is_one_movement() {
@@ -163,7 +245,6 @@ mod tests {
 
         assert_eq!(rows, Some(4), "doce eventos seguidos, cuatro filas de una vez");
     }
-    use super::*;
 
     #[test]
     fn a_trackpad_gesture_does_not_run_away_with_the_list() {

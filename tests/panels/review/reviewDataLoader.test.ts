@@ -13,6 +13,13 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({ open: mocks.pickFolder }))
 import { buildReviewDataLoader, type ReviewDataLoaderState, type StatusRollupEntry } from '../../../src/panels/review/reviewDataLoader'
 import type { ReviewChangeFile, GhComment, GhPr, SidebarMode, FileTypeFilter } from '../../../src/panels/review/reviewFormat'
 
+// A file's state as the core reads it off its patch header.
+function stateOf(chunk: string): string {
+  if (/^new file mode/m.test(chunk)) return 'A'
+  if (/^deleted file mode/m.test(chunk)) return 'D'
+  return 'M'
+}
+
 function setup() {
   vi.stubGlobal('localStorage', makeLocalStorage())
   localStorage.setItem('bento.locale', 'en')
@@ -163,9 +170,22 @@ function makeHarness(overrides: Partial<Data> = {}): Harness {
 
 const DIFF_A = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new\n'
 
+// The core's answer to `git_patch_files` (`bento_review::changes::patch_files`)
+// for these small patches: one file per `diff --git`, its state by its header.
+function corePatchFiles(patch: string) {
+  return patch.split(/(?=^diff --git )/m).filter(Boolean).map(chunk => ({
+    file: chunk.split('\n')[0].match(/^diff --git a\/(.+) b\//)?.[1] ?? '',
+    chunk,
+    additions: chunk.split('\n').filter(l => l.startsWith('+') && !l.startsWith('+++')).length,
+    deletions: chunk.split('\n').filter(l => l.startsWith('-') && !l.startsWith('---')).length,
+    state: stateOf(chunk),
+  }))
+}
+
 function mockInvoke(map: Record<string, unknown>) {
-  mocks.invoke.mockImplementation(async (cmd: string) => {
+  mocks.invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
     if (cmd in map) return map[cmd]
+    if (cmd === 'git_patch_files') return corePatchFiles(String(args?.patch ?? ''))
     throw new Error(`unmocked invoke: ${cmd}`)
   })
 }
@@ -366,13 +386,15 @@ describe('submitReview', () => {
 })
 
 describe('loadBranches', () => {
-  it('puts the current branch first and defaults the base branch to origin/<default>', async () => {
+  it('puts the current branch first and starts from the base the core picks', async () => {
     setup()
     const h = makeHarness({ baseBranch: '' })
     mockInvoke({
       git_default_branch: 'main',
       git_review_branches: ['origin/main', 'origin/feat/login'],
       git_current_branch: 'feat/login',
+      // `bento_review::branches::review_base`: origin/<main> when it exists.
+      review_default_base: 'origin/main',
     })
     const loader = buildReviewDataLoader(h.dom, h.state)
     await loader.loadBranches()

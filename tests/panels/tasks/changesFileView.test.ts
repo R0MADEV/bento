@@ -12,6 +12,9 @@ import { buildChangesFileView, RERENDER_DIFF_EVENT } from '../../../src/panels/t
 
 const flush = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
 
+// A file as `git_changed_files_of` answers it (`bento_review::changes`).
+const changed = (path: string, patch: string, added = 1, removed = 1, state = 'unstaged') => ({ path, state, added, removed, patch })
+
 describe('changes file view', () => {
   it('renders patch content lazily and selects individual hunks', async () => {
     vi.stubGlobal('localStorage', makeLocalStorage())
@@ -26,7 +29,7 @@ describe('changes file view', () => {
     })
     const checked = new Set<string>()
     const hunks = new Map<string, Set<number>>()
-    const view = buildChangesFileView({ chunk, checkedFiles: checked, selectedHunks: hunks, renderPatch: raw => raw }) as HTMLDetailsElement
+    const view = buildChangesFileView({ file: changed('file.txt', chunk), checkedFiles: checked, selectedHunks: hunks, renderPatch: raw => raw }) as HTMLDetailsElement
     expect(view.querySelector('.tasks-diff-code')).toBeNull()
     view.open = true
     view.dispatchEvent(new Event('toggle'))
@@ -45,7 +48,7 @@ describe('changes file view', () => {
     mocks.invoke.mockResolvedValue({ file: 'a.ts', header: 'diff --git a/a.ts b/a.ts\n', hunks: ['@@ -1 +1 @@\n-old\n+new\n'] })
     let layout = 'unified'
     const renderPatch = (raw: string, file: string): string => `${layout}:${file}:${raw.length}`
-    const view = buildChangesFileView({ chunk, checkedFiles: new Set(), selectedHunks: new Map(), renderPatch }) as HTMLDetailsElement
+    const view = buildChangesFileView({ file: changed('a.ts', chunk), checkedFiles: new Set(), selectedHunks: new Map(), renderPatch }) as HTMLDetailsElement
     view.open = true
     view.dispatchEvent(new Event('toggle'))
     await flush()
@@ -55,5 +58,17 @@ describe('changes file view', () => {
     await flush()
     expect(view.textContent).toContain('split:a.ts:')
     expect(view.textContent).not.toContain('unified:')
+  })
+
+  // The counts and the state are the shared rule's, not recounted here: a
+  // removed `-- comment` reads `--- comment` and the old count missed it.
+  it('shows the state and counts the file comes with', () => {
+    vi.stubGlobal('localStorage', makeLocalStorage())
+    const patch = 'diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1 +1 @@\n--- note\n+select 1\n'
+    const view = buildChangesFileView({ file: changed('q.sql', patch, 1, 1, 'staged'), checkedFiles: new Set(), selectedHunks: new Map(), renderPatch: raw => raw })
+    expect(view.querySelector('.tasks-diff-name')?.textContent).toBe('q.sql')
+    expect(view.querySelector('.tasks-diff-add')?.textContent).toBe('+1')
+    expect(view.querySelector('.tasks-diff-del')?.textContent).toBe('-1')
+    expect(view.querySelector('.tasks-file-state--staged')?.textContent).toBe('staged')
   })
 })

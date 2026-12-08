@@ -88,6 +88,11 @@ impl Screen {
         self.wants_mouse
     }
 
+    /// Whether the program asked for pastes inside brackets.
+    pub(crate) fn wants_bracketed_paste(&self) -> bool {
+        self.parser.screen().bracketed_paste()
+    }
+
     /// Resizes the emulated screen, telling the caller whether anything
     /// changed so it can avoid a pointless round trip to the daemon.
     pub(crate) fn resize(&mut self, rows: u16, cols: u16) -> bool {

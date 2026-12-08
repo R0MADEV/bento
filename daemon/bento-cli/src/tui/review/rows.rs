@@ -5,10 +5,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::ListItem;
 use serde_json::Value;
 
-use super::format::{split_rows, DiffKind, DiffRow, FileFilter, SplitRow};
-use super::syntax::tokens;
+use super::format::{split_rows, DiffRow, FileFilter};
+use crate::tui::diff_view::{fit, split_line, unified_line};
 use super::visible::PaneRow;
-use super::{InputPurpose, ReviewState, SidebarTab};
+use super::{InputPurpose, ReviewState};
 
 const DIM: Style = Style::new().fg(Color::Indexed(8));
 
@@ -23,8 +23,8 @@ pub(super) fn pane_row_item<'a>(
     let marker = comment_marker(marks, super::visible::row_line(row), marks.selected == index);
     match row {
         PaneRow::File(file) => file_item(review, file),
-        PaneRow::Diff { row, path } => ListItem::new(prefixed(marker, unified_line(row, path))),
-        PaneRow::Split { row, path } => ListItem::new(prefixed(marker, split_line(row, width, path))),
+        PaneRow::Diff { row, path } => ListItem::new(prefixed(marker, unified_line(row, path, 0))),
+        PaneRow::Split { row, path } => ListItem::new(prefixed(marker, split_line(row, width, path, 0))),
         PaneRow::Comment(comment) => ListItem::new(comment_line(review, comment)),
         // La carpeta, tenue y con su barra: es un rótulo, no algo que se abra.
         PaneRow::Dir(dir) => ListItem::new(Line::from(Span::styled(format!("{dir}/"), DIM))),
@@ -93,135 +93,6 @@ fn file_item<'a>(review: &ReviewState, file: &'a Value) -> ListItem<'a> {
     ListItem::new(format!("{indent}{caret} {checkbox} {status}  {path}  +{added}/-{deleted}"))
 }
 
-/// El color de una línea según lo que le pasó. Fondo además de letra: es lo
-/// que deja ver de un vistazo dónde empieza y acaba un bloque sin leer el
-/// primer carácter de cada línea.
-fn kind_style(kind: DiffKind) -> Style {
-    // Un tinte, no un bloque de color: el escritorio pone ese verde y ese rojo
-    // al ocho por ciento y encima se lee el código con sus colores. En sólido
-    // se comen el resaltado y la línea entera queda verde.
-    const ADDED: Color = Color::Rgb(21, 32, 21);
-    const REMOVED: Color = Color::Rgb(37, 21, 22);
-
-    // Y sin color de letra: lo pone el resaltado, como en el escritorio, donde
-    // el verde de una línea añadida sólo se ve en el fondo y en el signo. Con
-    // la letra verde también, el fichero entero se lee de un color.
-    match kind {
-        DiffKind::Added => Style::new().bg(ADDED),
-        DiffKind::Removed => Style::new().bg(REMOVED),
-        DiffKind::Hunk | DiffKind::Header => Style::new().fg(Color::Indexed(4)),
-        DiffKind::Context => Style::default(),
-    }
-}
-
-/// El color del `+` o del `-` que abre la línea: eso sí dice de un vistazo qué
-/// pasó con ella, y es lo único que hace falta pintar.
-fn sign_style(kind: DiffKind, base: Style) -> Style {
-    match kind {
-        DiffKind::Added => base.fg(Color::Rgb(158, 206, 106)),
-        DiffKind::Removed => base.fg(Color::Rgb(247, 118, 110)),
-        _ => base,
-    }
-}
-
-/// El diff a lo ancho, sangrado bajo su fichero y con el número de la línea
-/// nueva.
-fn unified_line(row: &DiffRow, path: &str) -> Line<'static> {
-    let gutter = match row.new_no {
-        Some(line) => format!("  {line:>5} "),
-        None => "        ".to_string(),
-    };
-    let mut spans = vec![Span::styled(gutter, DIM)];
-    spans.extend(code_spans(&marked(row), path, kind_style(row.kind), row.kind));
-    Line::from(spans)
-}
-
-/// The row's code with its diff marker back in front: the shared rows drop it,
-/// and here it is what's painted (green `+`, red `-`) to say what happened.
-fn marked(row: &DiffRow) -> String {
-    let marker = match row.kind {
-        DiffKind::Added => "+",
-        DiffKind::Removed => "-",
-        DiffKind::Context => " ",
-        DiffKind::Hunk | DiffKind::Header => "",
-    };
-    format!("{marker}{}", row.text)
-}
-
-/// El código con sus colores encima del fondo de la línea: el verde y el rojo
-/// dicen qué pasó con la línea, y el resaltado, qué dice. Un fichero se lee
-/// igual que en el escritorio, que usa estas mismas palabras.
-fn code_spans(text: &str, path: &str, base: Style, kind: DiffKind) -> Vec<Span<'static>> {
-    let Some((sign, code)) = split_sign(text) else {
-        return vec![Span::styled(text.to_string(), base)];
-    };
-    let mut spans = vec![Span::styled(sign.to_string(), sign_style(kind, base))];
-    for (colour, piece) in tokens(code, path) {
-        // El fondo lo pone la línea —verde lo añadido, rojo lo quitado—; el
-        // resaltado sólo cambia la letra. Sin color reconocido, la de la línea.
-        let style = match colour {
-            Some(colour) => base.fg(colour),
-            None => base,
-        };
-        spans.push(Span::styled(piece, style));
-    }
-    spans
-}
-
-/// El `+`, el `-` o el espacio con el que empieza toda línea de un diff. La
-/// cabecera de un bloque (`@@`) no lleva ninguno y se deja como está.
-fn split_sign(text: &str) -> Option<(&str, &str)> {
-    let first = text.chars().next()?;
-    match first {
-        '+' | '-' | ' ' => Some(text.split_at(1)),
-        _ => None,
-    }
-}
-
-
-/// El diff en dos columnas. La cabecera de un bloque no pertenece a ninguna de
-/// las dos, así que va a lo ancho.
-fn split_line(row: &SplitRow, width: u16, path: &str) -> Line<'static> {
-    let is_hunk = matches!(row.left.as_ref().map(|r| r.kind), Some(DiffKind::Hunk));
-    if is_hunk {
-        let header = row.left.as_ref().expect("la cabecera está en los dos lados");
-        return unified_line(header, path);
-    }
-    // Menos el separador, y menos el sangrado que alinea con el unificado.
-    let half = usize::from(width.saturating_sub(5)) / 2;
-    let mut spans = vec![Span::raw("    ")];
-    spans.extend(half_spans(row.left.as_ref(), half, true, path));
-    spans.push(Span::styled("│", DIM));
-    spans.extend(half_spans(row.right.as_ref(), half, false, path));
-    Line::from(spans)
-}
-
-/// Una mitad: su número de línea y su texto, recortados al ancho de la columna
-/// para que un lado largo no empuje al otro fuera de la pantalla.
-fn half_spans(row: Option<&DiffRow>, width: usize, old_side: bool, path: &str) -> Vec<Span<'static>> {
-    let Some(row) = row else {
-        return vec![Span::raw(" ".repeat(width))];
-    };
-    let number = if old_side { row.old_no } else { row.new_no };
-    let gutter = match number {
-        Some(line) => format!("{line:>5} "),
-        None => "      ".to_string(),
-    };
-    let text = fit(&marked(row), width.saturating_sub(gutter.chars().count()));
-    let mut spans = vec![Span::styled(gutter, DIM)];
-    spans.extend(code_spans(&text, path, kind_style(row.kind), row.kind));
-    spans
-}
-
-/// El texto en exactamente `width` columnas: cortado si sobra, rellenado si
-/// falta — el relleno es lo que pinta el fondo de la línea hasta el borde.
-fn fit(text: &str, width: usize) -> String {
-    let mut out: String = text.chars().take(width).collect();
-    let painted = out.chars().count();
-    out.extend(std::iter::repeat_n(' ', width.saturating_sub(painted)));
-    out
-}
-
 /// Las filas del diff de un fichero ya partido, en el modo que esté puesto.
 pub(super) fn pane_rows_of(state: &ReviewState, path: &str, rows: &[DiffRow]) -> Vec<PaneRow<'static>> {
     let rows = rows.to_vec();
@@ -282,6 +153,7 @@ fn chip_text(filter: FileFilter, count: usize) -> String {
         FileFilter::Added => format!(" +{count} nuevos "),
         FileFilter::Modified => format!(" ~{count} modificados "),
         FileFilter::Deleted => format!(" -{count} borrados "),
+        FileFilter::Commented => format!(" {count} comentados "),
     }
 }
 
@@ -294,43 +166,6 @@ fn chip(filter: FileFilter, count: usize, active: bool) -> Span<'static> {
         false => DIM,
     };
     Span::styled(text, style)
-}
-
-/// Las tres pestañas del raíl, con la tecla que abre cada una. El escritorio
-/// las tiene como pestañas; aquí eran una línea de ayuda que no decía cuál
-/// estabas mirando.
-pub(super) const TABS: [(&str, char, SidebarTab); 3] = [
-    ("Proyectos", 'o', SidebarTab::Projects),
-    ("Ramas", 'b', SidebarTab::Branches),
-    ("PRs", 'p', SidebarTab::Prs),
-];
-
-pub(super) fn tabs_line(review: &ReviewState) -> Line<'static> {
-    let spans = TABS
-        .iter()
-        .map(|(label, _, tab)| {
-            let style = match review.sidebar_tab == *tab {
-                true => Style::new().add_modifier(ratatui::style::Modifier::REVERSED),
-                false => DIM,
-            };
-            Span::styled(format!(" {label} "), style)
-        })
-        .collect::<Vec<_>>();
-    Line::from(spans)
-}
-
-/// Dónde empieza y acaba cada pestaña, y qué tecla pide. Medido de las mismas
-/// etiquetas que se pintan.
-pub(super) fn tab_ranges() -> Vec<(u16, u16, char)> {
-    let mut left = 0u16;
-    TABS.iter()
-        .map(|(label, key, _)| {
-            let width = label.chars().count() as u16 + 2;
-            let range = (left, left + width, *key);
-            left += width;
-            range
-        })
-        .collect()
 }
 
 /// Los tres botones del PR, con su tecla y su color: los mismos que el
@@ -440,24 +275,15 @@ pub(super) enum TreeRow<'a> {
     File(&'a Value),
 }
 
-/// Los ficheros agrupados por su carpeta, las carpetas en orden y los ficheros
-/// de cada una en el que traían.
+/// The files grouped by folder, by the core's rule (`bento_review::file_tree`)
+/// that the desktop and the phone group with too.
 pub(super) fn grouped<'a>(files: &[&'a Value]) -> Vec<TreeRow<'a>> {
-    let mut dirs: Vec<(String, Vec<&Value>)> = Vec::new();
-    for file in files {
-        let path = file.get("path").and_then(Value::as_str).unwrap_or("");
-        let dir = path.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
-        match dirs.iter_mut().find(|(name, _)| *name == dir) {
-            Some((_, group)) => group.push(file),
-            None => dirs.push((dir, vec![file])),
-        }
-    }
-    dirs.sort_by(|(a, _), (b, _)| a.cmp(b));
-    dirs.into_iter()
-        .flat_map(|(dir, files)| {
-            // La raíz no tiene cabecera: sería una línea en blanco.
-            let head = (!dir.is_empty()).then_some(TreeRow::Dir(dir));
-            head.into_iter().chain(files.into_iter().map(TreeRow::File))
+    let paths: Vec<&str> = files.iter().map(|f| f.get("path").and_then(Value::as_str).unwrap_or("")).collect();
+    bento_review::file_tree::tree(&paths)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            bento_review::file_tree::TreeEntry::Dir { name } => Some(TreeRow::Dir(name)),
+            bento_review::file_tree::TreeEntry::File { index } => files.get(index as usize).copied().map(TreeRow::File),
         })
         .collect()
 }

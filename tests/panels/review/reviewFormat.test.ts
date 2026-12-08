@@ -6,7 +6,6 @@ import {
   describeReviewStaleness,
   esc,
   filterReviewPrs,
-  getFileState,
   highlightCode,
   relativeTime,
   wordDiff,
@@ -54,20 +53,6 @@ describe('filterReviewPrs', () => {
 
   it('returns all PRs for an empty query', () => {
     expect(filterReviewPrs(prs, '  ')).toHaveLength(2)
-  })
-})
-
-describe('getFileState', () => {
-  it('detects added files', () => {
-    expect(getFileState('diff --git a/x b/x\nnew file mode 100644\n')).toBe('A')
-  })
-
-  it('detects deleted files', () => {
-    expect(getFileState('diff --git a/x b/x\ndeleted file mode 100644\n')).toBe('D')
-  })
-
-  it('defaults to modified', () => {
-    expect(getFileState('diff --git a/x b/x\n@@ -1 +1 @@\n')).toBe('M')
   })
 })
 

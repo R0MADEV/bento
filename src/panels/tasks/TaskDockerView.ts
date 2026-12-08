@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
-import { isRunning, parseContainers, type Container } from '../../core/docker/containers'
+import { isRunning, taskContainers, type Container } from '../../core/docker/containers'
 import type { Worktree } from '../../core/git/worktree'
 import { buildTaskDevcontainerView } from './TaskDevcontainerView'
 import { icon } from '../../ui/helpers/icons'
@@ -211,8 +211,7 @@ export function createTaskDockerView(options: TaskDockerViewOptions) {
     containers.className = 'tasks-container-list'
     wrap.appendChild(containers)
     const refresh = async (): Promise<void> => {
-      const mine = parseContainers(await invoke<string>('docker_list').catch(() => ''))
-        .filter(container => container.name.startsWith(`${worktreeDirectory}-`))
+      const mine = await taskContainers(worktree.path)
       containers.replaceChildren()
       if (!mine.length) {
         containers.appendChild(note(taskT('emptyContainers')))

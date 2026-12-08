@@ -42,7 +42,9 @@ async function load(){
   try{
     const r=await fetch('/api/terminals'+q);
     if(!r.ok){el.innerHTML='<div class="empty err-msg">Token inválido.</div>';return}
-    const ts=await r.json();
+    // A task's docked terminal (it has a scope) lives with its task, not in
+    // the general list: the app and the CLI leave it out too.
+    const ts=(await r.json()).filter(t=>!t.scope);
     if(!ts.length){el.innerHTML='<div class="empty">No hay terminales abiertos.<br>Abre un agente o terminal en Bento.</div>';return}
     el.innerHTML='<div class="list-head">Terminales activos</div>';
     ts.forEach(t=>{

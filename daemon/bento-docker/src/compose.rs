@@ -26,3 +26,28 @@ fn run(dir: &str, args: &[&str]) -> Result<String, String> {
     }
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
+
+/// Stops a task's stack before its worktree goes, as the app does: a task
+/// without a docker-compose.yml, or a machine without docker, has nothing
+/// to stop; "no configuration file" means nothing was running.
+pub fn down_task(worktree: &str) -> Result<(), String> {
+    let has_compose = std::path::Path::new(worktree).join("docker-compose.yml").exists();
+    if !has_compose || docker_bin().is_none() {
+        return Ok(());
+    }
+    match run(worktree, &["compose", "down", "--remove-orphans"]) {
+        Err(error) if !error.contains("no configuration file") => Err(error),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_task_without_compose_has_nothing_to_stop() {
+        let dir = std::env::temp_dir().join(format!("bento-down-task-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(super::down_task(&dir.to_string_lossy()), Ok(()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

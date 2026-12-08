@@ -8,10 +8,17 @@ use super::{fail, ok, Request};
 
 /// Atiende un comando `tasks.*`. `cmd` ya se sabe que empieza por `tasks.`;
 /// lo desconocido responde como cualquier otro comando desconocido.
-pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
+pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManager, send: &impl Fn(String)) {
     match cmd {
         "tasks.list" => match &req.cwd {
             Some(cwd) => send(ok(&req.id, json!(bento_review::tasks::list(cwd)))),
+            None => send(fail(&req.id, "cwd required".into())),
+        },
+
+        // The list with each row's counts and docker state: what the CLI's
+        // rail shows, in one answer instead of one request per task.
+        "tasks.overview" => match &req.cwd {
+            Some(cwd) => send(ok(&req.id, json!(super::task_overview::overview(cwd, &bento_docker::list())))),
             None => send(fail(&req.id, "cwd required".into())),
         },
 
@@ -21,6 +28,48 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
                 Err(e) => send(fail(&req.id, e)),
             },
             _ => send(fail(&req.id, "cwd, base and data (name) required".into())),
+        },
+
+        // A task from just its name, as the app's "Nueva tarea…" makes it.
+        // `cwd` is the repo.
+        // Its Docker stack is isolated with it, for every client: `isolate`
+        // what that did, `noCompose` when there is no stack to isolate (the
+        // app then offers a devcontainer), `isolateError` why it could not.
+        "tasks.new" => match (&req.cwd, &req.data) {
+            (Some(repo), Some(name)) => match bento_review::task_names::create_named(repo, name) {
+                Ok(path) => send(ok(&req.id, created(path))),
+                Err(e) => send(fail(&req.id, e)),
+            },
+            _ => send(fail(&req.id, "cwd (repo) and data (name) required".into())),
+        },
+
+        // Deleting a task, for every client: its stack stopped, the worktree
+        // and its branch (`data`) gone, its terminals closed (they have no
+        // folder left) and its agents' history dropped. `cwd` is the repo;
+        // `force` deletes it with uncommitted changes.
+        "tasks.delete" => match (&req.cwd, &req.path) {
+            (Some(repo), Some(path)) => {
+                let _ = bento_docker::compose::down_task(path);
+                match bento_review::tasks::remove_with_branch(repo, path, req.force.unwrap_or(false), req.data.as_deref()) {
+                    Ok(()) => {
+                        manager.close_scope(&bento_core::task_scope(path));
+                        let _ = bento_sessions::history_clear(&format!("bento.agents.wt:{path}"));
+                        send(ok(&req.id, Value::Null))
+                    }
+                    Err(e) => send(fail(&req.id, e)),
+                }
+            }
+            _ => send(fail(&req.id, "cwd (repo) and path required".into())),
+        },
+
+        // A word across the task's files (`data`), changed or not. `cwd` is
+        // the task.
+        "tasks.grep" => match (&req.cwd, &req.data) {
+            (Some(cwd), Some(query)) => match bento_review::grep::grep(cwd, query) {
+                Ok(found) => send(ok(&req.id, json!(found))),
+                Err(e) => send(fail(&req.id, e)),
+            },
+            _ => send(fail(&req.id, "cwd and data (query) required".into())),
         },
 
         "tasks.remove" => match (&req.cwd, &req.path) {
@@ -126,6 +175,26 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
             None => send(fail(&req.id, "cwd required".into())),
         },
 
+        // Commits the task has that its base on origin does not, and the
+        // other way round: the row's ↑/↓. The base defaults to the repo's own.
+        "tasks.ahead_behind" => match &req.cwd {
+            Some(cwd) => match bento_review::tasks::ahead_behind_of(cwd, req.base.as_deref()) {
+                Ok((ahead, behind)) => send(ok(&req.id, json!({ "ahead": ahead, "behind": behind }))),
+                Err(e) => send(fail(&req.id, e)),
+            },
+            None => send(fail(&req.id, "cwd required".into())),
+        },
+
+        // The task's pull request, if its branch has one: the same call the
+        // app makes (`git_pr_status`), so all three show the same badge.
+        "tasks.pr" => match &req.cwd {
+            Some(cwd) => match bento_review::pr::status(cwd) {
+                Ok(status) => send(ok(&req.id, json!(status))),
+                Err(e) => send(fail(&req.id, e)),
+            },
+            None => send(fail(&req.id, "cwd required".into())),
+        },
+
         "tasks.upstream" => match &req.cwd {
             Some(cwd) => match bento_review::sync::upstream_status(cwd) {
                 Ok(status) => send(ok(&req.id, json!(status))),
@@ -166,5 +235,107 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
             None => send(fail(&req.id, "cwd required".into())),
         },
         other => send(fail(&req.id, format!("unknown command: {other}"))),
+    }
+}
+
+/// A task just made, with its stack isolated: what `tasks.new` answers.
+fn created(path: String) -> Value {
+    let isolated = bento_docker::isolate::isolate(&path);
+    created_with(path, isolated)
+}
+
+fn created_with<T: serde::Serialize>(path: String, isolated: Result<T, String>) -> Value {
+    let (isolate, error) = match isolated {
+        Ok(result) => (json!(result), None),
+        Err(error) => (Value::Null, Some(error)),
+    };
+    let no_compose = error.as_deref() == Some("no-compose");
+    json!({ "path": path, "isolate": isolate, "noCompose": no_compose, "isolateError": error.filter(|_| !no_compose) })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_task_without_a_stack_is_made_and_says_so_without_an_error() {
+        let made = super::created_with::<()>("/r/wt".into(), Err("no-compose".into()));
+        assert_eq!(made, json!({ "path": "/r/wt", "isolate": null, "noCompose": true, "isolateError": null }));
+        let failed = super::created_with::<()>("/r/wt".into(), Err("docker no responde".into()));
+        assert_eq!((failed["noCompose"].clone(), failed["isolateError"].clone()), (json!(false), json!("docker no responde")));
+        let isolated = super::created_with("/r/wt".into(), Ok(json!({ "project": "wt" })));
+        assert_eq!(isolated["isolate"], json!({ "project": "wt" }));
+    }
+
+    use super::*;
+
+    fn answer(request: Value) -> Value {
+        let req: Request = serde_json::from_value(request).expect("request");
+        let cmd = req.cmd.clone();
+        let answers = std::cell::RefCell::new(Vec::new());
+        dispatch(&cmd, &req, &bento_core::PtyManager::new(), &|line: String| answers.borrow_mut().push(line));
+        let line = answers.into_inner().pop().expect("an answer");
+        serde_json::from_str(&line).expect("json")
+    }
+
+    #[test]
+    fn ahead_behind_needs_the_task_folder() {
+        let reply = answer(json!({ "id": "1", "cmd": "tasks.ahead_behind" }));
+        assert_eq!(reply["ok"], false);
+        assert_eq!(reply["error"], "cwd required");
+    }
+
+    /// Counted against `origin/<base>`, as the app counts it: a repository with
+    /// no such branch has nothing to count against, and says so.
+    #[test]
+    fn ahead_behind_without_the_base_on_origin_is_an_error() {
+        let repo = std::env::temp_dir().join(format!("bento-ab-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).unwrap();
+        std::process::Command::new("git").args(["init", "-q"]).current_dir(&repo).status().unwrap();
+        let reply = answer(json!({ "id": "1", "cmd": "tasks.ahead_behind", "cwd": repo, "base": "main" }));
+        assert_eq!(reply["ok"], false);
+    }
+
+    #[test]
+    fn ahead_behind_counts_the_task_against_its_base_on_origin() {
+        let root = std::env::temp_dir().join(format!("bento-ab-ok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (origin, repo) = (root.join("origin.git"), root.join("repo"));
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"])
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap()
+                .status;
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&root, &["init", "-q", "--bare", "origin.git"]);
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
+        git(&repo, &["push", "-q", "origin", "HEAD:main"]);
+        git(&repo, &["fetch", "-q", "origin"]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "task"]);
+        let reply = answer(json!({ "id": "1", "cmd": "tasks.ahead_behind", "cwd": repo, "base": "main" }));
+        assert_eq!(reply["data"], json!({ "ahead": 1, "behind": 0 }), "{reply}");
+    }
+
+    #[test]
+    fn the_pr_of_a_task_needs_its_folder() {
+        let reply = answer(json!({ "id": "1", "cmd": "tasks.pr" }));
+        assert_eq!(reply["ok"], false);
+        assert_eq!(reply["error"], "cwd required");
+    }
+
+    /// No PR is the usual case, not an error: a folder with no repository
+    /// (nor any `gh` to ask) answers null, as the app's own call does.
+    #[test]
+    fn a_folder_without_a_pr_answers_null() {
+        let folder = std::env::temp_dir();
+        let reply = answer(json!({ "id": "1", "cmd": "tasks.pr", "cwd": folder }));
+        assert_eq!(reply["ok"], true);
+        assert_eq!(reply["data"], Value::Null);
     }
 }

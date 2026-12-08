@@ -51,6 +51,22 @@ pub async fn review_pr_threads_handler(
     }
 }
 
+/// The ids of the PR's comments whose thread is resolved
+/// (`bento_review::threads::resolved_comment_ids`), the rule every client
+/// marks them by.
+pub async fn review_pr_resolved_handler(
+    State(state): State<Arc<RemoteState>>,
+    Query(q): Query<PrQuery>,
+) -> impl IntoResponse {
+    let Some((cwd, pr)) = checked(&state, q) else {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    };
+    match bento_review::threads::review_threads(&cwd, pr) {
+        Ok(threads) => Json(bento_review::threads::resolved_comment_ids(&threads)).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
+    }
+}
+
 /// Resuelve la conversación de un comentario, o la reabre. Va por el
 /// comentario porque es lo que el teléfono tiene a mano: GitHub resuelve
 /// hilos, no comentarios sueltos.

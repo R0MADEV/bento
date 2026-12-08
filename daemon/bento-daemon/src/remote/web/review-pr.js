@@ -97,17 +97,20 @@ async function loadPRThreads(){
   const dir=cwd();
   const at=q+'&cwd='+encodeURIComponent(dir)+'&pr='+currentPR;
   try{
-    const [comments,threads]=await Promise.all([
+    const [comments,threads,resolved]=await Promise.all([
       fetch('/api/review/pr/line_comments'+at).then(r=>r.ok?r.json():[]),
       fetch('/api/review/pr/threads'+at).then(r=>r.ok?r.json():[]),
+      fetch('/api/review/pr/resolved'+at).then(r=>r.ok?r.json():[]),
     ]);
-    prLineComments=comments;prThreads=threads;
-  }catch(_){prLineComments=[];prThreads=[]}
+    prLineComments=comments;prThreads=threads;prResolved=new Set(resolved);
+  }catch(_){prLineComments=[];prThreads=[];prResolved=new Set()}
 }
 
-// Si la conversación de un comentario está resuelta, según GitHub.
+// Si la conversación de un comentario está resuelta, según GitHub: el daemon
+// lo dice (`bento_review::threads::resolved_comment_ids`), como a todos.
+let prResolved=new Set();
 function isResolved(id){
-  return prThreads.some(t=>t.isResolved && (t.comments?.nodes||[]).some(c=>c.databaseId===id));
+  return prResolved.has(id);
 }
 
 function commentRow(c){
@@ -166,7 +169,8 @@ async function paintPRDiff(text){
   const el=document.getElementById('rv-pr-diff-content');
   el.innerHTML=html;
 
-  const commentsOf=(file,line)=>prLineComments.filter(c=>c.path===file && (c.line??c.original_line)===line);
+  // Their line is the daemon's to say (`anchor`, `bento_review::pr::comment_line`).
+  const commentsOf=(file,line)=>prLineComments.filter(c=>c.path===file && c.anchor===line);
   const wire=(row,anchor,under)=>{
     row.classList.add('dl-commentable');
     row.onclick=()=>commentOnLine(anchor);

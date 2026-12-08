@@ -163,6 +163,8 @@ name = "bento-cli"
 version = "0.1.0"
 dependencies = [
  "bento-core",
+ "bento-docker",
+ "bento-notes",
  "bento-review",
  "bento-sessions",
  "crossterm",
@@ -172,6 +174,7 @@ dependencies = [
  "syntect",
  "tokio",
  "tokio-stream",
+ "unicode-width",
  "vt100",
 ]
 
@@ -185,6 +188,7 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "tokio",
+ "vt100",
 ]
 
 [[package]]
@@ -228,6 +232,7 @@ name = "bento-notes"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "ts-rs",
 ]
 
 [[package]]

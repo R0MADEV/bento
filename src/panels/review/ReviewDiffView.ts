@@ -2,6 +2,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { icon } from '../../ui/helpers/icons'
 import { reviewT } from './i18n'
 import type { ReviewChangeFile, GhComment, FileTypeFilter } from './reviewFormat'
+import { filterReviewFiles } from '../../core/review/fileFilter'
+import { reviewFileTree, type TreeEntry } from '../../core/review/fileTree'
+import type { FilterCounts } from '../../generated/bindings/FilterCounts'
 import { buildCommentInputRow } from './ReviewCommentBubble'
 import { buildFileDiffRenderers, SPLIT_READY_EVENT } from './reviewFileDiff'
 
@@ -220,57 +223,78 @@ export function buildReviewDiffView(dom: ReviewDiffDom, state: ReviewDiffState):
   }
 
   // ── Render files (flat or tree) ───────────────────────────────────────────
+  // The files are built at once, flat, so whoever renders can reach them right
+  // away; the tree comes from the core (`bento_review::file_tree`) and only
+  // reorders those same nodes under their folder headings. Without an answer
+  // the list stays flat; an answer to an older render is dropped.
+  let treeTurn = 0
+  const arrangeTree = async (files: ReviewChangeFile[], nodes: HTMLElement[]): Promise<void> => {
+    const turn = ++treeTurn
+    const tree = await reviewFileTree(files.map(f => f.file)).catch(() => null)
+    const isStale = turn !== treeTurn || !Array.isArray(tree)
+    if (isStale) return
+    diffView.replaceChildren(...tree.flatMap(entry => treeNodes(entry, nodes)))
+  }
+
+  // The nodes one tree entry stands for: a folder heading, or the file's own
+  // details (none if the core named an index this render doesn't have).
+  const treeNodes = (entry: TreeEntry, nodes: HTMLElement[]): HTMLElement[] => {
+    if (entry.kind === 'dir') {
+      return [Object.assign(document.createElement('div'), { className: 'review-tree-dir-name', textContent: entry.name + '/' })]
+    }
+    const node = nodes[entry.index]
+    if (!node) return []
+    return [node]
+  }
+
   const renderFiles = (): void => {
     state.resetFocusedFileIdx()
     const lastFiles = state.getLastFiles()
-    if (!state.getTreeView()) {
-      diffView.replaceChildren(...lastFiles.map(f => makeFileDetails(f)))
-    } else {
-      const dirs = new Map<string, ReviewChangeFile[]>()
-      for (const f of lastFiles) {
-        const parts = f.file.split('/')
-        const dir = parts.length > 1 ? parts.slice(0, -1).join('/') : ''
-        const grp = dirs.get(dir) ?? []; grp.push(f); dirs.set(dir, grp)
-      }
-      const sorted = [...dirs.entries()].sort(([a], [b]) => a.localeCompare(b))
-      diffView.replaceChildren(...sorted.flatMap(([dir, files]) => {
-        const nodes: HTMLElement[] = []
-        if (dir) {
-          nodes.push(Object.assign(document.createElement('div'), { className: 'review-tree-dir-name', textContent: dir + '/' }))
-        }
-        nodes.push(...files.map(f => makeFileDetails(f)))
-        return nodes
-      }))
-    }
+    const nodes = lastFiles.map(f => makeFileDetails(f))
+    diffView.replaceChildren(...nodes)
+    if (state.getTreeView()) void arrangeTree(lastFiles, nodes)
+    else treeTurn++
     applyVisibility()
     renderFilterBar()
   }
 
   // ── Search + filter visibility ────────────────────────────────────────────
-  const applyVisibility = (): void => {
-    const q = diffSearchInput.value.toLowerCase()
+  // Which files a filter shows, how many each has and whether "commented" is
+  // offered are the core's (`bento_review::file_filter`), the rule the CLI and
+  // the phone filter by; the search by name and the painting stay here. One
+  // answer paints both the files and the bar; an older one arriving late is
+  // dropped.
+  let filterTurn = 0
+  const refreshFilters = async (): Promise<void> => {
+    const turn = ++filterTurn
+    const lastFiles = state.getLastFiles()
     const commentedPaths = new Set(state.getExistingComments().map(c => c.path))
-    const fileTypeFilter = state.getFileTypeFilter()
+    const files = lastFiles.map(f => ({ status: f.state, commented: commentedPaths.has(f.file) }))
+    const result = await filterReviewFiles(files, state.getFileTypeFilter()).catch(() => null)
+    // A failed or malformed answer leaves the files as they are shown.
+    if (turn !== filterTurn || !Array.isArray(result?.shown)) return
+    if (result.filter !== state.getFileTypeFilter()) state.setFileTypeFilter(result.filter)
+    paintVisibility(new Set(result.shown.map(index => lastFiles[index]?.file)))
+    paintFilterBar(result.counts)
+  }
+  const applyVisibility = (): void => { void refreshFilters() }
+
+  const paintVisibility = (shown: Set<string | undefined>): void => {
+    const q = diffSearchInput.value.toLowerCase()
     diffView.querySelectorAll<HTMLElement>('.review-file-detail').forEach(el => {
-      const s = el.dataset.filestate ?? 'M'
       const filename = el.dataset.filename ?? ''
-      const isCommentedFilter = fileTypeFilter === 'commented'
-      const failsType = !isCommentedFilter && fileTypeFilter !== 'all' && s !== fileTypeFilter
-      const failsCommented = isCommentedFilter && !commentedPaths.has(filename)
+      const failsFilter = !shown.has(filename)
       const failsSearch = q !== '' && !filename.toLowerCase().includes(q)
-      el.classList.toggle('hidden', failsType || failsCommented || failsSearch)
+      el.classList.toggle('hidden', failsFilter || failsSearch)
     })
   }
 
   diffSearchInput.addEventListener('input', applyVisibility)
 
   // ── Filter bar ────────────────────────────────────────────────────────────
-  const renderFilterBar = (): void => {
-    const lastFiles = state.getLastFiles()
-    const counts = { A: 0, M: 0, D: 0 }
-    lastFiles.forEach(f => { counts[f.state]++ })
-    const total = lastFiles.length
-    if (total === 0) { filterBar.classList.add('hidden'); return }
+  const renderFilterBar = applyVisibility
+  const paintFilterBar = (counts: FilterCounts): void => {
+    if (counts.all === 0) { filterBar.classList.add('hidden'); return }
     filterBar.classList.remove('hidden')
     const mkBtn = (label: string, value: FileTypeFilter): HTMLButtonElement => {
       const btn = Object.assign(document.createElement('button'), {
@@ -284,16 +308,13 @@ export function buildReviewDiffView(dom: ReviewDiffDom, state: ReviewDiffState):
       })
       return btn
     }
-    const commentedPaths = new Set(state.getExistingComments().map(c => c.path))
-    const commentedCount = lastFiles.filter(f => commentedPaths.has(f.file)).length
-    if (state.getFileTypeFilter() === 'commented' && commentedCount === 0) state.setFileTypeFilter('all')
     const filterBtns: HTMLButtonElement[] = [
-      mkBtn(`All ${total}`, 'all'),
-      mkBtn(`+${counts.A} Added`, 'A'),
-      mkBtn(`~${counts.M} Modified`, 'M'),
-      mkBtn(`−${counts.D} Deleted`, 'D'),
+      mkBtn(`All ${counts.all}`, 'all'),
+      mkBtn(`+${counts.added} Added`, 'A'),
+      mkBtn(`~${counts.modified} Modified`, 'M'),
+      mkBtn(`−${counts.deleted} Deleted`, 'D'),
     ]
-    if (commentedCount > 0) filterBtns.push(mkBtn(`💬 ${commentedCount}`, 'commented'))
+    if (counts.commented > 0) filterBtns.push(mkBtn(`💬 ${counts.commented}`, 'commented'))
     filterBar.replaceChildren(...filterBtns)
   }
 

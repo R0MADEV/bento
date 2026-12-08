@@ -1,23 +1,21 @@
+import { invoke } from '@tauri-apps/api/core'
+
 // Aggregate health of a repo's worktrees, shown as progress bars in the sidebar
-// footer. Pure so it can be unit-tested. Unknown status (data not loaded yet) is
-// counted as clean/synced so the bars don't flash red on first paint.
+// footer. Counted by the shared rule (`bento_review::task_badges::task_progress`),
+// the CLI's bars too. Unknown status (data not loaded yet) is sent as nothing
+// pending, so the bars don't flash red on first paint.
 
 export interface TaskProgress {
   clean: { done: number; total: number }
   synced: { done: number; total: number }
 }
 
-export function taskProgress(
+export async function taskProgress(
   worktrees: readonly { path: string }[],
   changes: Map<string, number>,
   aheadBehind: Map<string, { ahead: number; behind: number }>,
-): TaskProgress {
-  const total = worktrees.length
-  let clean = 0
-  let synced = 0
-  for (const wt of worktrees) {
-    if ((changes.get(wt.path) ?? 0) === 0) clean++
-    if ((aheadBehind.get(wt.path)?.behind ?? 0) === 0) synced++
-  }
-  return { clean: { done: clean, total }, synced: { done: synced, total } }
+): Promise<TaskProgress> {
+  const tasks = worktrees.map(wt => [changes.get(wt.path) ?? 0, aheadBehind.get(wt.path)?.behind ?? 0])
+  const counted = await invoke<{ clean: number; synced: number; total: number }>('task_progress', { tasks })
+  return { clean: { done: counted.clean, total: counted.total }, synced: { done: counted.synced, total: counted.total } }
 }

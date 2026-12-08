@@ -1,6 +1,7 @@
 mod docker;
 mod review;
 mod tasks;
+mod task_overview;
 
 use crate::remote::RemoteControl;
 use bento_core::{OpenOptions, PtyEvent, PtyManager};
@@ -22,6 +23,9 @@ pub(crate) struct Request {
     pub(crate) cwd: Option<String>,
     #[serde(default)]
     pub(crate) shell: Option<String>,
+    /// What a new terminal belongs to (`bento_core::task_scope`), if anything.
+    #[serde(default)]
+    pub(crate) scope: Option<String>,
     #[serde(default)]
     pub(crate) command: Option<Vec<String>>,
     #[serde(default)]
@@ -262,6 +266,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
                 env: req.env.clone().map(|m| m.into_iter().collect()).unwrap_or_default(),
                 rows: req.rows.unwrap_or(0),
                 cols: req.cols.unwrap_or(0),
+                scope: req.scope.clone(),
             };
             match manager.open(opts) {
                 Ok((id, reattached)) => {
@@ -404,7 +409,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             None => send(fail(&req.id, "pty_id required".into())),
         },
 
-        cmd if cmd.starts_with("tasks.") => tasks::dispatch(cmd, &req, &send),
+        cmd if cmd.starts_with("tasks.") => tasks::dispatch(cmd, &req, manager, &send),
 
         cmd if cmd.starts_with("docker.") => docker::dispatch(cmd, &req, &send),
 

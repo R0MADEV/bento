@@ -2,18 +2,35 @@
 //! inline attach (returns to the list when the remote session ends), plus a
 //! Review tab for running AI code reviews without leaving the terminal.
 
+mod add_project;
+mod browse;
+mod changes;
+mod code_search;
+mod code_selection;
+mod delete_task;
+mod diff_view;
+mod dock;
 mod drawer;
+mod listing;
+mod nav;
+mod new_task;
 mod pane;
+mod panels;
 mod review;
 mod rail;
 mod screen;
+mod shortcuts;
 mod sidebar;
+mod switch;
+mod rail_filter;
+mod tasks;
 mod terminals;
 
+use nav::{Routed, Tab};
+use switch::{enter, open_and_attach};
 use rail::{toggle_sidebar, RailMouse};
 use crossterm::event::{
-    DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyCode, KeyEventKind,
-    MouseEventKind,
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, EventStream, KeyCode, KeyEventKind,
 };
 use crossterm::execute;
 use tokio_stream::StreamExt;
@@ -31,53 +48,19 @@ enum Mode {
     List,
     Attached(Box<Attached>),
     Review,
+    /// Tasks, Docker or Notes.
+    Panel(Box<panels::Panel>),
 }
 
 pub async fn run() -> std::io::Result<()> {
     let mut terminal = ratatui::try_init()?;
     // Dragging the rail's divider needs mouse events. It is turned off again
     // while attached, so the remote program keeps its own mouse handling.
-    let _ = execute!(std::io::stdout(), EnableMouseCapture);
+    let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
     let result = run_app(&mut terminal).await;
-    let _ = execute!(std::io::stdout(), DisableMouseCapture);
+    let _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::try_restore()?;
     result
-}
-
-/// Si un evento del ratón es de la rueda. La cuenta de cuánto mover la lleva
-/// `rail::Wheel`, que vive lo que la sesión.
-fn is_wheel(mouse: crossterm::event::MouseEvent) -> bool {
-    matches!(mouse.kind, MouseEventKind::ScrollUp | MouseEventKind::ScrollDown)
-}
-
-/// El sentido de la rueda, +1 hacia abajo.
-fn wheel_direction(mouse: crossterm::event::MouseEvent) -> i16 {
-    match mouse.kind {
-        MouseEventKind::ScrollUp => -1,
-        _ => 1,
-    }
-}
-
-/// Suma los eventos de rueda que ya están esperando en la cola, para que un
-/// gesto de trackpad sea un movimiento y un repintado en vez de treinta. Los
-/// que no son de rueda se devuelven para atenderlos después: tragárselos sería
-/// perder una tecla.
-async fn drain_wheel(
-    events: &mut EventStream,
-    first: crossterm::event::MouseEvent,
-) -> (i16, Option<Event>) {
-    let mut total = wheel_direction(first);
-    loop {
-        // Sin esperar: sólo lo que ya ha llegado.
-        let Ok(Some(Ok(event))) = tokio::time::timeout(std::time::Duration::ZERO, events.next()).await
-        else {
-            return (total, None);
-        };
-        match event {
-            Event::Mouse(mouse) if is_wheel(mouse) => total += wheel_direction(mouse),
-            other => return (total, Some(other)),
-        }
-    }
 }
 
 async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()> {
@@ -89,6 +72,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
     let mut refresh = tokio::time::interval(std::time::Duration::from_secs(2));
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
     let mut review = ReviewState::new(cwd.clone());
+    let mut shelf = switch::Shelf::default();
     let mut sidebar_width = sidebar::DEFAULT_WIDTH;
     // The width to come back to, so unfolding returns the rail the user had
     // sized rather than the default.
@@ -131,8 +115,9 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                     };
                 }
                 terminal.draw(|f| {
+                    nav::draw(f, f.area(), Tab::Terminals);
                     terminals::draw_list(
-                        f, &items, selected, sidebar_width, &status,
+                        f, nav::panel_area(f.area()), &items, selected, sidebar_width, &status,
                         terminals::ListState {
                             profile: profile.map(|index| profiles[index].name.as_str()),
                             resizing,
@@ -151,6 +136,11 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                     }
                     maybe_event = events.next() => {
                         let Some(Ok(event)) = maybe_event else { continue };
+                        let event = match nav::route(event, terminal.size()?.width) {
+                            Routed::Panel(event) => event,
+                            Routed::Switch(tab) => { mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await; continue }
+                            Routed::Ignored => continue,
+                        };
                         if let Event::Key(key) = event {
                             if rail::quits(key, renaming.is_some()) {
                                 return Ok(());
@@ -174,7 +164,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                         // El modo tamaño se come las flechas mientras está
                         // puesto, así que va antes que nadie.
                         if let Event::Key(key) = event {
-                            let total = terminal.size()?.width;
+                            let total = nav::panel_size(terminal)?.width;
                             match rail::resize_key(key, resizing) {
                                 Some(rail::Resize::Toggle) => { resizing = !resizing; continue }
                                 Some(rail::Resize::Exit) => { resizing = false; continue }
@@ -190,8 +180,8 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                         match event {
                             // La rueda recorre la lista: el raíl sólo atiende
                             // clics, así que girarla no hacía nada.
-                            Event::Mouse(mouse) if is_wheel(mouse) => {
-                                let (burst, _) = drain_wheel(&mut events, mouse).await;
+                            Event::Mouse(mouse) if rail::is_wheel(mouse) => {
+                                let (burst, _) = rail::drain_wheel(&mut events, mouse).await;
                                 if let Some(step) = wheel.add(burst) {
                                     selected = terminals::scrolled(selected, items.len(), step);
                                 }
@@ -202,18 +192,11 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             Event::Mouse(mouse) => {
                                 // El área se calcula antes: el raíl toma
                                 // prestado el ancho mientras dura el clic.
-                                let area = terminals::terminal_area(terminal.size()?.into(), sidebar_width, &status);
+                                let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
                                 let shell = profile.map(|index| profiles[index].shell.as_str());
-                                let rail = RailMouse {
-                                    width: &mut sidebar_width,
-                                    restored: &mut restored_width,
-                                    dragging: &mut dragging_divider,
-                                    total: terminal.size()?.width,
-                                    height: terminal.size()?.height,
-                                    rows: items.len(),
-                                    header_lines: 0,
-                                };
-                                match terminals::rail_click(rail, mouse, &mut items, &mut selected, area, (&cwd, shell)).await {
+                                // A click on the terminal shown goes into it (and reaches its program); elsewhere it is the rail's.
+                                let next = match switch::click_preview(mouse, area, items.get(selected), preview.as_ref()).await { Some(next) => Some(next), None => terminals::rail_click(RailMouse::over(terminal, (&mut sidebar_width, &mut restored_width, &mut dragging_divider), items.len())?, mouse, &mut items, &mut selected, area, (&cwd, shell)).await };
+                                match next {
                                     Some(Ok(next)) => { status.clear(); mode = next; }
                                     Some(Err(message)) => { status = message; mode = Mode::List; }
                                     None => {}
@@ -229,7 +212,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                     KeyCode::Enter => {
                                         if let Some(item) = items.get(selected) {
                                             let area = terminals::terminal_area(
-                                                terminal.size()?.into(), sidebar_width, &status,
+                                                nav::panel_size(terminal)?, sidebar_width, &status,
                                             );
                                             match terminals::attach_to(&item.pty_id, area).await {
                                                 Ok(next) => { status.clear(); mode = next; }
@@ -293,9 +276,9 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                     KeyCode::Char('b') => {
                                         sidebar_width = toggle_sidebar(sidebar_width, &mut restored_width);
                                     }
-                                    KeyCode::Tab => {
-                                        review.enter();
-                                        mode = Mode::Review;
+                                    KeyCode::Tab | KeyCode::BackTab => {
+                                        let by = nav::cycle(key).unwrap_or(1);
+                                        mode = enter(Tab::Terminals.step(by), &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await;
                                     }
                                     KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
                                     _ => {}
@@ -313,14 +296,15 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
             Mode::Attached(attached) => {
                 let Attached { session, screen } = &mut **attached;
                 terminal.draw(|f| {
+                    nav::draw(f, f.area(), Tab::Terminals);
                     terminals::draw_attached(
-                        f, &items, selected, sidebar_width, &status, screen, searching.as_deref(),
+                        f, nav::panel_area(f.area()), &items, selected, sidebar_width, &status, screen, searching.as_deref(),
                     )
                 })?;
 
                 // The pty must wrap to the box it is painted in, and that box
                 // changes whenever the window or the rail does.
-                let area = terminals::terminal_area(terminal.size()?.into(), sidebar_width, &status);
+                let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
                 if session.own_size() != (area.height, area.width) {
                     session.resize(area.height, area.width);
                 }
@@ -332,6 +316,11 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                 tokio::select! {
                     maybe_event = events.next() => {
                         let Some(Ok(event)) = maybe_event else { continue };
+                        let event = match nav::route(event, terminal.size()?.width) {
+                            Routed::Panel(event) => event,
+                            Routed::Switch(tab) => { mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await; continue }
+                            Routed::Ignored => continue,
+                        };
                         match event {
                             // Con el buscador abierto las teclas son suyas.
                             Event::Key(key) if searching.is_some() => {
@@ -353,22 +342,11 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             // Reserved before the pty sees it, so a new agent
                             // can be opened without first going back.
                             Event::Key(key) if terminals::is_new_agent_key(key) => {
-                                match terminals::new_agent(&terminals::cwd_for_new(&items, selected, &cwd), profile.map(|index| profiles[index].shell.as_str())).await {
-                                    Ok((fetched, index)) => {
-                                        items = fetched;
-                                        if let Some(index) = index {
-                                            selected = index;
-                                            if let Some(item) = items.get(index) {
-                                                let area = terminals::terminal_area(
-                                                    terminal.size()?.into(), sidebar_width, &status,
-                                                );
-                                                match terminals::attach_to(&item.pty_id, area).await {
-                                                    Ok(next) => mode = next,
-                                                    Err(message) => { status = message; mode = Mode::List; }
-                                                }
-                                            }
-                                        }
-                                    }
+                                let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
+                                let shell = profile.map(|index| profiles[index].shell.as_str());
+                                match open_and_attach(&terminals::cwd_for_new(&items, selected, &cwd), shell, area, &mut items, &mut selected).await {
+                                    Ok(Some(next)) => mode = next,
+                                    Ok(None) => {}
                                     Err(message) => { status = message; mode = Mode::List; }
                                 }
                             }
@@ -380,17 +358,17 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                     screen.scroll_back(lines);
                                 }
                             }
-                            Event::Key(key) => session.send_key(key),
+                            Event::Key(key) => session.send_key(key), Event::Paste(text) => session.paste(&text, screen.wants_bracketed_paste()),
                             // Handed to the remote program while it has asked
                             // for the mouse: vim and htop are unusable without
                             // it. Only on its own screen: the rail keeps its
                             // clicks, so another terminal can still be chosen.
                             Event::Mouse(mouse) if terminals::is_for_program(
-                                screen.wants_mouse(),
+                                (screen.wants_mouse(), dragging_divider),
                                 mouse,
-                                terminals::terminal_area(terminal.size()?.into(), sidebar_width, &status),
+                                terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status),
                             ) => {
-                                let area = terminals::terminal_area(terminal.size()?.into(), sidebar_width, &status);
+                                let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
                                 if let Some(bytes) = screen::encode_mouse(mouse.kind, mouse.column - area.x, mouse.row - area.y) {
                                     session.write(bytes);
                                 }
@@ -398,11 +376,9 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             // Sin un programa que pida el ratón, la rueda es
                             // lo mismo que ⇧RePág: mirar lo que ya salió. El
                             // scrollback cuenta al revés, hacia atrás.
-                            Event::Mouse(mouse) if is_wheel(mouse) && !screen.wants_mouse() => {
-                                let (burst, _) = drain_wheel(&mut events, mouse).await;
-                                if let Some(step) = wheel.add(burst) {
-                                    screen.scroll_back(-i32::from(step));
-                                }
+                            Event::Mouse(mouse) if rail::is_wheel(mouse) && !screen.wants_mouse() => {
+                                let (burst, _) = rail::drain_wheel(&mut events, mouse).await;
+                                screen.scroll_back(-i32::from(burst * rail::LINES_PER_EVENT));
                             }
                             // The rail is still on screen while attached, so
                             // it still folds, resizes and — clicking another
@@ -413,17 +389,9 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             Event::Mouse(mouse) => {
                                 // El área se calcula antes: el raíl toma
                                 // prestado el ancho mientras dura el clic.
-                                let area = terminals::terminal_area(terminal.size()?.into(), sidebar_width, &status);
+                                let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
                                 let shell = profile.map(|index| profiles[index].shell.as_str());
-                                let rail = RailMouse {
-                                    width: &mut sidebar_width,
-                                    restored: &mut restored_width,
-                                    dragging: &mut dragging_divider,
-                                    total: terminal.size()?.width,
-                                    height: terminal.size()?.height,
-                                    rows: items.len(),
-                                    header_lines: 0,
-                                };
+                                let rail = RailMouse::over(terminal, (&mut sidebar_width, &mut restored_width, &mut dragging_divider), items.len())?;
                                 match terminals::rail_click(rail, mouse, &mut items, &mut selected, area, (&cwd, shell)).await {
                                     Some(Ok(next)) => { status.clear(); mode = next; }
                                     Some(Err(message)) => { status = message; mode = Mode::List; }
@@ -457,19 +425,28 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                 if review.due_for_refresh() {
                     review.request_refresh();
                 }
-                terminal.draw(|f| review::draw(f, &review, sidebar_width, resizing))?;
+                terminal.draw(|f| {
+                    nav::draw(f, f.area(), Tab::Review);
+                    review::draw(f, nav::panel_area(f.area()), &review, sidebar_width, resizing)
+                })?;
                 tokio::select! {
                     maybe_event = events.next() => {
                         let Some(Ok(event)) = maybe_event else { continue };
+                        let event = match nav::route(event, terminal.size()?.width) {
+                            Routed::Panel(event) => event,
+                            Routed::Switch(tab) => { mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await; continue }
+                            Routed::Ignored => continue,
+                        };
                         // Todo el ratón de la review en un sitio: el raíl es
                         // el mismo componente aquí, así que plegar y arrastrar
                         // no pueden depender de qué panel estés mirando.
                         // La ráfaga de la rueda, sumada antes de repintar.
                         if let Event::Mouse(mouse) = event {
-                            if is_wheel(mouse) {
-                                let (burst, _) = drain_wheel(&mut events, mouse).await;
-                                let total = terminal.size()?.width;
-                                if let Some(step) = wheel.add(burst) {
+                            if rail::is_wheel(mouse) {
+                                let (burst, _) = rail::drain_wheel(&mut events, mouse).await;
+                                let total = nav::panel_size(terminal)?.width;
+                                let step = if mouse.column < sidebar_width { wheel.add(burst) } else { Some(burst * rail::LINES_PER_EVENT) };
+                                if let Some(step) = step {
                                     review.scroll_wheel(mouse.column, sidebar_width, total, step);
                                 }
                                 continue;
@@ -479,8 +456,8 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                 restored: &mut restored_width,
                                 dragging_rail: &mut dragging_divider,
                                 dragging_drawer: &mut dragging_drawer,
-                                total: terminal.size()?.width,
-                                height: terminal.size()?.height,
+                                total: nav::panel_size(terminal)?.width,
+                                height: nav::panel_size(terminal)?.height,
                             }
                             .handle(&mut review, mouse)
                             .await;
@@ -498,7 +475,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                               return Ok(());
                           }
                           if !typing {
-                            let total = terminal.size()?.width;
+                            let total = nav::panel_size(terminal)?.width;
                             match rail::resize_key(key, resizing) {
                                 Some(rail::Resize::Toggle) => { resizing = !resizing; continue }
                                 Some(rail::Resize::Exit) => { resizing = false; continue }
@@ -516,6 +493,12 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                         // daemon looks like a hang. The header's own count
                         // follows the flag, so the rows stay where the click
                         // handler expects them.
+                        if let (Event::Key(key), false) = (&event, typing) {
+                            if let Some(by) = nav::cycle(*key) {
+                                mode = enter(Tab::Review.step(by), &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await;
+                                continue;
+                            }
+                        }
                         if review.handle_event(event).await {
                             mode = Mode::List;
                         }
@@ -529,6 +512,14 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                         review::ReviewUpdate::Stream(event) => review.handle_stream_event(event),
                         review::ReviewUpdate::Work(fetched) => review.apply_fetched(fetched),
                     },
+                }
+            }
+            Mode::Panel(panel) => {
+                let rail = panels::Rail { width: &mut sidebar_width, restored: &mut restored_width, dragging: &mut dragging_divider };
+                match panels::turn(panel, terminal, &mut events, (&mut refresh, &mut wheel), rail).await? {
+                    panels::Step::Stay => {}
+                    panels::Step::Quit => return Ok(()),
+                    panels::Step::Switch(tab) => mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await,
                 }
             }
         }

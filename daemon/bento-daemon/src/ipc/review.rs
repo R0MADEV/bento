@@ -151,13 +151,14 @@ pub(crate) fn dispatch(
         "review.ask" => match (&req.cwd, &req.question) {
             (Some(cwd), Some(question)) => {
                 let cwd = cwd.clone();
-                let base = req.base.clone().unwrap_or_else(|| "main".into());
+                let base = req.base.clone();
                 let agent = req.agent.clone().unwrap_or_else(|| "claude".into());
                 let question = question.clone();
+                let run_id = req.run_id.clone();
                 send(ok(&req.id, json!({ "started": true })));
                 let tx = spawn_review_stream(out.clone());
                 review_tasks.push(tokio::spawn(async move {
-                    crate::remote::review::ask(&cwd, &base, &agent, &question, tx).await;
+                    crate::remote::review::ask(&cwd, (base.as_deref(), run_id.as_deref()), &agent, &question, tx).await;
                 }));
             }
             _ => send(fail(&req.id, "cwd and question required".into())),
@@ -205,17 +206,20 @@ pub(crate) fn dispatch(
             _ => send(fail(&req.id, "cwd, base and content required".into())),
         },
 
-        "review.viewed" => match (&req.cwd, &req.base) {
-            (Some(cwd), Some(base)) => send(ok(&req.id, json!(bento_review::viewed::get(cwd, base)))),
-            _ => send(fail(&req.id, "cwd and base required".into())),
+        // Kept by the branch reviewed (`branch`, or none for the checked-out
+        // one); `base` is what an older client keyed them by, read until the
+        // branch has its own.
+        "review.viewed" => match &req.cwd {
+            Some(cwd) => send(ok(&req.id, json!(bento_review::viewed::of_review(cwd, req.branch.as_deref(), req.base.as_deref())))),
+            None => send(fail(&req.id, "cwd required".into())),
         },
 
-        "review.viewed_set" => match (&req.cwd, &req.base, &req.paths) {
-            (Some(cwd), Some(base), Some(paths)) => match bento_review::viewed::set(cwd, base, paths) {
+        "review.viewed_set" => match (&req.cwd, &req.paths) {
+            (Some(cwd), Some(paths)) => match bento_review::viewed::set_of_review(cwd, req.branch.as_deref(), req.base.as_deref(), paths) {
                 Ok(()) => send(ok(&req.id, Value::Null)),
                 Err(e) => send(fail(&req.id, e)),
             },
-            _ => send(fail(&req.id, "cwd, base and paths required".into())),
+            _ => send(fail(&req.id, "cwd and paths required".into())),
         },
 
         // Las conversaciones de un PR con su marca de resuelto, la de GitHub:
@@ -253,21 +257,25 @@ pub(crate) fn dispatch(
             None => send(fail(&req.id, "cwd required".into())),
         },
 
-        "review.checkpoint_get" => match (&req.cwd, &req.base) {
-            // With a run id, that specific review; without one, the latest
-            // for the branch — which is what a client that predates the
-            // history list still asks for.
-            (Some(cwd), Some(base)) => {
-                let found = match &req.run_id {
-                    Some(run) => bento_review::checkpoints::get_run(cwd, base, run),
-                    None => crate::remote::review::get_checkpoint(cwd, base),
+        "review.checkpoint_get" => match &req.cwd {
+            // With a run id, that specific review; without one, the newest of
+            // the branch `base` names (none: the checked-out one).
+            Some(cwd) => {
+                let found = match (&req.run_id, &req.base) {
+                    (Some(run), Some(base)) => bento_review::checkpoints::get_run(cwd, base, run),
+                    _ => bento_review::checkpoints::of_branch(cwd, req.base.as_deref()),
                 };
                 match found {
-                    Some(cp) => send(ok(&req.id, serde_json::to_value(&cp).unwrap_or(Value::Null))),
+                    // With whether its branch moved on since, as the listing says it.
+                    Some(cp) => {
+                        let mut answer = serde_json::to_value(&cp).unwrap_or(Value::Null);
+                        answer["stale"] = json!(bento_review::checkpoints::moved_on(&cp));
+                        send(ok(&req.id, answer));
+                    }
                     None => send(fail(&req.id, "no hay checkpoint guardado".into())),
                 }
             }
-            _ => send(fail(&req.id, "cwd and base required".into())),
+            None => send(fail(&req.id, "cwd required".into())),
         },
 
         "review.checkpoint_delete" => match (&req.cwd, &req.base) {

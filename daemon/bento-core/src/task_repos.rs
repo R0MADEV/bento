@@ -1,0 +1,103 @@
+//! The repositories the Tasks panel lists worktrees for. They lived only in
+//! the desktop app's browser storage, so the CLI could only ever show the repo
+//! it was started in. Here they sit in `~/.bento`, with the rest of what the
+//! three clients share.
+
+use std::path::{Path, PathBuf};
+
+fn repos_path() -> Option<PathBuf> {
+    let home = std::env::var("HOME").ok()?;
+    Some(PathBuf::from(home).join(".bento").join("task-repos.json"))
+}
+
+/// The list in a file. None when it was never written, which is not the same
+/// as an empty list: the app moves its old list in only in the first case, so
+/// removing the last repo does not bring the old ones back.
+pub fn list_in(path: &Path) -> Option<Vec<String>> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// Replaces the whole list. Written to a sibling file and renamed over the
+/// old one, so a reader never sees half a list.
+pub fn save_in(path: &Path, repos: &[String]) -> Result<(), String> {
+    let raw = serde_json::to_string(repos).map_err(|e| e.to_string())?;
+    crate::atomic::write(path, &raw)
+}
+
+/// `repos` with `repo` at the end, unless it is already there; as the app
+/// adds one: no trailing slash, nothing blank.
+pub fn with_added(repos: &[String], repo: &str) -> Vec<String> {
+    let repo = repo.trim().trim_end_matches('/');
+    let is_new = !repo.is_empty() && !repos.iter().any(|known| known == repo);
+    let mut repos = repos.to_vec();
+    if is_new {
+        repos.push(repo.to_string());
+    }
+    repos
+}
+
+pub fn list() -> Option<Vec<String>> {
+    repos_path().and_then(|path| list_in(&path))
+}
+
+pub fn save(repos: &[String]) -> Result<(), String> {
+    let path = repos_path().ok_or_else(|| "no home dir".to_string())?;
+    save_in(&path, repos)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bento-task-repos-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join("nested").join("task-repos.json")
+    }
+
+    #[test]
+    fn a_repo_is_added_once_at_the_end_without_its_slash() {
+        let repos = vec!["/r/deitu".to_string()];
+        assert_eq!(with_added(&repos, "/r/bento/"), vec!["/r/deitu", "/r/bento"]);
+        assert_eq!(with_added(&repos, " /r/deitu "), repos, "already there");
+        assert_eq!(with_added(&repos, "  "), repos, "nothing to add");
+    }
+
+    #[test]
+    fn a_list_never_written_is_none_not_empty() {
+        assert_eq!(list_in(&scratch("missing")), None);
+    }
+
+    #[test]
+    fn what_is_saved_is_read_back_in_order() {
+        let path = scratch("roundtrip");
+        let repos = vec!["/r/deitu".to_string(), "/r/ivozprovider".to_string()];
+        save_in(&path, &repos).expect("saved");
+        assert_eq!(list_in(&path), Some(repos));
+    }
+
+    #[test]
+    fn an_emptied_list_stays_empty() {
+        let path = scratch("emptied");
+        save_in(&path, &["/r/a".to_string()]).expect("saved");
+        save_in(&path, &[]).expect("saved");
+        assert_eq!(list_in(&path), Some(vec![]));
+    }
+
+    #[test]
+    fn saving_leaves_no_temporary_file_behind() {
+        let path = scratch("tidy");
+        save_in(&path, &["/r/a".to_string()]).expect("saved");
+        let files: Vec<_> = std::fs::read_dir(path.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(files, [std::ffi::OsString::from("task-repos.json")]);
+    }
+
+    #[test]
+    fn a_corrupt_file_reads_as_never_written() {
+        let path = scratch("corrupt");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{ not json").unwrap();
+        assert_eq!(list_in(&path), None);
+    }
+}

@@ -16,6 +16,7 @@ impl ReviewState {
     /// fuera del bucle: son a la red, y en serie eran seis segundos con el
     /// panel sin repintar ni responder a una tecla.
     pub(super) fn request_pr_detail(&mut self, pr: u64) {
+        self.shows_review = false;
         self.begin_request();
         let (tx, cwd) = (self.work_tx.clone(), self.cwd.clone());
         tokio::spawn(async move {
@@ -27,9 +28,11 @@ impl ReviewState {
                 crate::request_data(ask("review.pr_threads")),
             );
             let inline = inline.ok();
+            let checks = checks.ok();
             let _ = tx.send(super::Fetched::PrDetail {
                 pr,
-                checks: checks.ok().map(|v| format_checks(&v)).unwrap_or_default(),
+                ci: super::format::checks_badge(checks.as_ref().unwrap_or(&Value::Null)),
+                checks: checks.map(|v| format_checks(&v)).unwrap_or_default(),
                 inline: inline.as_ref().map(format_review_comments).unwrap_or_default(),
                 comments: comments.ok().map(|v| format_pr_comments(&v)).unwrap_or_default(),
                 raw: inline.and_then(|v| v.as_array().cloned()).unwrap_or_default(),
@@ -42,18 +45,18 @@ impl ReviewState {
     /// largo —los checks uno a uno, los comentarios— sigue en el cajón, para
     /// quien lo abra.
     #[cfg(test)]
-    pub(super) fn pr_strip_for_test(&self, pr: u64, checks: &str) -> String {
-        self.pr_strip(pr, checks)
+    pub(super) fn pr_strip_for_test(&self, pr: u64, ci: &str) -> String {
+        self.pr_strip(pr, ci)
     }
 
-    pub(super) fn pr_strip(&self, pr: u64, checks: &str) -> String {
+    /// The PR's line under the files: its title and how its CI goes (`ci`).
+    pub(super) fn pr_strip(&self, pr: u64, ci: &str) -> String {
         let title = self
             .prs
             .iter()
             .find(|p| p.get("number").and_then(Value::as_u64) == Some(pr))
             .and_then(|p| p.get("title").and_then(Value::as_str))
             .unwrap_or("");
-        let ci = super::format::checks_badge(checks);
         match self.missing_branch() {
             Some(branch) => format!("PR #{pr}: {title} · {branch} no está en tu copia: haz `git fetch`"),
             None => format!("PR #{pr}: {title} · {ci}"),
@@ -249,7 +252,7 @@ impl ReviewState {
             return format!("# PR #{pr}\n");
         };
         let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-        let author = entry.get("author").and_then(|a| a.get("login")).and_then(Value::as_str).unwrap_or("?");
+        let author = bento_review::pr::author_login(entry).unwrap_or("?");
         format!(
             "# #{pr} {}\n\n{} → {} · @{author}\n{}\n",
             field("title"), field("headRefName"), field("baseRefName"), field("url"),

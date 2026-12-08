@@ -23,12 +23,30 @@ impl ReviewState {
     /// Handles one input event. Returns `true` if the panel should switch
     /// back to the terminals list.
     pub(crate) async fn handle_event(&mut self, event: Event) -> bool {
+        // A paste goes into the open box, whole; with none open it is not a
+        // string of shortcuts.
+        if let Event::Paste(text) = &event {
+            if self.input_purpose.is_some() {
+                self.input.push_str(&crate::tui::rail::pasted_line(text));
+            }
+            return false;
+        }
         let Event::Key(key) = event else { return false };
         if key.kind != KeyEventKind::Press {
             return false;
         }
         if self.input_purpose.is_some() {
             self.handle_text_input(key.code).await;
+            return false;
+        }
+        // `?` opens every key, `?` or Esc close them; while they show, other
+        // keys wait, as in the other tabs.
+        if self.help {
+            self.help = !matches!(key.code, KeyCode::Char('?') | KeyCode::Esc);
+            return false;
+        }
+        if key.code == KeyCode::Char('?') {
+            self.help = true;
             return false;
         }
         self.handle_browse_key(key.code).await
@@ -80,11 +98,9 @@ impl ReviewState {
                 self.input.clear();
                 false
             }
-            KeyCode::Char('a') if self.current_pr.is_some() => {
-                self.input_purpose = Some(InputPurpose::PrComment);
-                self.input.clear();
-                false
-            }
+            // `a` acts on what the drawer shows: a review shown over the PR is
+            // asked (below), the PR shown is commented on.
+            KeyCode::Char('a') if self.current_pr.is_some() && !self.asks_review() => { self.start_pr_comment(); false }
             // Dos columnas: lo que había y lo que hay, una al lado de la otra.
             // Al portapapeles, como los dos botones del escritorio. En
             // mayúscula: `c` es el contexto y `r` corre la review.
@@ -119,13 +135,10 @@ impl ReviewState {
             // id, so it opened the newest review of that branch rather than
             // the one you picked.
             KeyCode::Char('h') => { self.toggle_history(); false }
+            KeyCode::Char('P') => { self.toggle_pr_view(); false }
             // Asking about the report used to belong to the full-screen view;
             // the report is in the drawer now, so the key lives here.
-            KeyCode::Char('a') if !self.running && !self.output.is_empty() => {
-                self.input_purpose = Some(InputPurpose::Ask);
-                self.input.clear();
-                false
-            }
+            KeyCode::Char('a') if !self.running && !self.output.is_empty() => { self.start_asking(); false }
             KeyCode::Char('c') if self.running => { self.cancel_run(); false }
             // Sobre una línea del diff, `c` la comenta; el contexto de la
             // review se sigue escribiendo con `c` desde cualquier otro sitio.
@@ -218,19 +231,11 @@ impl ReviewState {
                     let Some(chosen) = chosen else { return false };
                     // Sin repositorio no hay nada que revisar, y git contestaría
                     // con su propio error pegado en el panel.
-                    if !super::format::is_repo(&chosen) {
+                    if !bento_review::branches::has_git_folder(&chosen) {
                         self.status = format!("{} no es un repositorio git", chosen.display());
                         return false;
                     }
-                    self.cwd = chosen.display().to_string();
-                    // Cada proyecto tiene su rama principal: quedarse con la
-                    // base del anterior es comparar contra algo que aquí igual
-                    // ni existe.
-                    self.base = super::default_base(&self.cwd);
-                    self.branch = None;
-                    self.enter();
-                    self.focus = Focus::Sidebar;
-                    self.sidebar_tab = SidebarTab::Branches;
+                    self.open_project(chosen.display().to_string());
                     false
                 }
                 _ => false,
@@ -333,7 +338,7 @@ impl ReviewState {
                 false
             }
             KeyCode::Char('f') => {
-                self.file_filter = self.file_filter.next();
+                self.file_filter = self.next_file_filter();
                 self.files_selected = 0;
                 // Otro filtro son otras filas: el bloque señalado deja de ser
                 // el que era.
@@ -459,4 +464,28 @@ impl ReviewState {
         }
     }
 
+}
+
+impl ReviewState {
+    /// Opens the drawer's ask box, the drawer with it if it was folded.
+    pub(super) fn start_asking(&mut self) {
+        self.input_purpose = Some(InputPurpose::Ask);
+        self.input.clear();
+        self.open_drawer();
+    }
+
+    pub(super) fn start_pr_comment(&mut self) {
+        self.input_purpose = Some(InputPurpose::PrComment);
+        self.input.clear();
+    }
+
+    /// Switches to the repo at `cwd` and loads it whole, with its own base:
+    /// `enter` only loads once, so the old project's files and rail stayed.
+    pub(super) fn open_project(&mut self, cwd: String) {
+        self.base = bento_review::branches::review_base(&cwd);
+        (self.cwd, self.branch, self.entered) = (cwd, None, true);
+        self.files.clear();
+        self.request_files();
+        self.request_sidebar_tab(SidebarTab::Branches);
+    }
 }

@@ -21,6 +21,10 @@ pub struct AgentRecord {
     /// Folder it was launched from: where its session lives.
     pub cwd: Option<String>,
     pub branch: Option<String>,
+    /// Its terminal's scope (a task's docked terminal), so it comes back
+    /// where it was after a restart. Absent in registries saved before.
+    #[serde(default)]
+    pub scope: Option<String>,
 }
 
 impl AgentRecord {
@@ -35,6 +39,7 @@ impl AgentRecord {
             config_dir,
             cwd: Some(cwd),
             branch: None,
+            scope: None,
         }
     }
 }
@@ -58,6 +63,7 @@ pub fn updated_record(
         config_dir: running.config_dir,
         cwd: running.cwd.or_else(|| previous.and_then(|record| record.cwd.clone())),
         branch: same_agent.and_then(|record| record.branch.clone()),
+        scope: previous.and_then(|record| record.scope.clone()),
         agent: running.agent,
     })
 }
@@ -214,7 +220,24 @@ mod tests {
             config_dir: None,
             cwd: Some("/repo".into()),
             branch: None,
+            scope: None,
         }
+    }
+
+    /// The registry on disk from before terminals had a scope: still readable,
+    /// each record a general terminal.
+    #[test]
+    fn a_record_saved_before_scopes_reads_as_a_general_terminal() {
+        let old = r#"[{"ptyId":"pty-1","title":"A","agent":"claude","sessionId":null,"configDir":null,"cwd":"/r","branch":null}]"#;
+        let records: Vec<AgentRecord> = serde_json::from_str(old).expect("old records");
+        assert_eq!(records[0].scope, None);
+    }
+
+    #[test]
+    fn a_record_keeps_its_terminal_s_scope_when_the_agent_is_seen_again() {
+        let docked = AgentRecord { scope: Some("task:/r/wt".into()), ..record("claude", Some("s1")) };
+        let next = updated_record(Some(&docked), "pty-1", "Agent 1", Some(running("claude", Some("s1"), None))).expect("record");
+        assert_eq!(next.scope.as_deref(), Some("task:/r/wt"));
     }
 
     #[test]

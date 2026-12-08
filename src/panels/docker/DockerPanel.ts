@@ -1,6 +1,6 @@
 import { t as i18nT } from '../../i18n'
 import { invoke } from '@tauri-apps/api/core'
-import { parseContainers, isRunning, groupByProject, runningCount, type Container } from '../../core/docker/containers'
+import { isRunning, groupByProject, runningCount, type Container } from '../../core/docker/containers'
 import { renderContainerLogs, renderContainerTerminal, type DetailLifecycle } from './containerDetail'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { icon } from '../../ui/helpers/icons'
@@ -66,9 +66,10 @@ export function createDockerPanel(filterPrefix?: string): { element: HTMLElement
   }
 
   // Grouped, collapsible container list rendered into the sidebar.
+  // Grouped by the core when the list is read; drawn from that.
+  let groups: Awaited<ReturnType<typeof groupByProject>> = []
   const renderList = (): void => {
     cs.list.replaceChildren()
-    const groups = groupByProject(containers)
     if (!groups.length) {
       cs.list.append(Object.assign(document.createElement('div'), { className: 'md-empty', textContent: i18nT('docker.thereAreNoContainersIsDockerRunning') }))
       cs.setMiniItems([])
@@ -183,11 +184,12 @@ export function createDockerPanel(filterPrefix?: string): { element: HTMLElement
 
   const load = async (): Promise<void> => {
     try {
-      const all = parseContainers(await invoke<string>('docker_list'))
+      const all = await invoke<Container[]>('docker_list')
       containers = filterPrefix ? all.filter(c => c.name.startsWith(filterPrefix)) : all
     } catch {
       containers = []
     }
+    groups = await groupByProject(containers)
     renderList()
     if (selectedName) renderDetail(selectedName)
   }

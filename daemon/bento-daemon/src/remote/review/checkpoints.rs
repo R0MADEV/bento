@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::super::{Auth, RemoteState, authorized};
 
 pub use bento_review::checkpoints::{
-    checkpoint_path, delete_checkpoint, get_checkpoint, list_checkpoint_metas, now_iso8601,
+    delete_checkpoint, list_checkpoint_metas, now_iso8601,
     save_checkpoint, Checkpoint, CheckpointMeta,
 };
 
@@ -28,7 +28,7 @@ pub async fn list_checkpoints_handler(
     Ok(Json(list_checkpoint_metas(cwd)))
 }
 
-// GET /api/review/checkpoint?cwd=…&base=…
+// GET /api/review/checkpoint?cwd=…[&base=…][&run_id=…]
 pub async fn get_checkpoint_handler(
     State(state): State<Arc<RemoteState>>,
     Query(auth): Query<Auth>,
@@ -38,12 +38,11 @@ pub async fn get_checkpoint_handler(
         return Err(StatusCode::UNAUTHORIZED);
     }
     let cwd = params.get("cwd").ok_or(StatusCode::BAD_REQUEST)?;
-    let base = params.get("base").ok_or(StatusCode::BAD_REQUEST)?;
-    // With a run id, that review; without one, the branch's newest — which is
-    // what a client that predates several-per-branch still asks for.
-    let found = match params.get("run_id") {
-        Some(run) => bento_review::checkpoints::get_run(cwd, base, run),
-        None => get_checkpoint(cwd, base),
+    // With a run id, that review; without one, the newest of the branch
+    // `base` names (none: the checked-out one, the working tree).
+    let found = match (params.get("run_id"), params.get("base")) {
+        (Some(run), Some(base)) => bento_review::checkpoints::get_run(cwd, base, run),
+        (_, base) => bento_review::checkpoints::of_branch(cwd, base.map(String::as_str)),
     };
     found.map(Json).ok_or(StatusCode::NOT_FOUND)
 }
@@ -66,7 +65,10 @@ pub async fn put_checkpoint_handler(
     }
 }
 
-// GET /api/review/viewed?cwd=…&base=…
+// GET /api/review/viewed?cwd=…[&branch=…][&base=…]
+//
+// Kept by the branch reviewed (none: the checked-out one); `base` is what
+// this page keyed them by before, read until the branch has its own.
 //
 // Los ficheros ya revisados. El almacén (`bento_review::viewed`) lo comparten
 // el escritorio y la CLI desde siempre; por HTTP no había forma de llegar a él,
@@ -80,11 +82,11 @@ pub async fn get_viewed_handler(
         return Err(StatusCode::UNAUTHORIZED);
     }
     let cwd = params.get("cwd").ok_or(StatusCode::BAD_REQUEST)?;
-    let base = params.get("base").ok_or(StatusCode::BAD_REQUEST)?;
-    Ok(Json(bento_review::viewed::get(cwd, base)))
+    let (branch, base) = (params.get("branch").map(String::as_str), params.get("base").map(String::as_str));
+    Ok(Json(bento_review::viewed::of_review(cwd, branch, base)))
 }
 
-// PUT /api/review/viewed  (body: { cwd, base, paths })
+// PUT /api/review/viewed  (body: { cwd, branch?, base?, paths })
 pub async fn set_viewed_handler(
     State(state): State<Arc<RemoteState>>,
     Query(auth): Query<Auth>,
@@ -93,7 +95,7 @@ pub async fn set_viewed_handler(
     if !authorized(&state, &auth) {
         return StatusCode::UNAUTHORIZED;
     }
-    match bento_review::viewed::set(&body.cwd, &body.base, &body.paths) {
+    match bento_review::viewed::set_of_review(&body.cwd, body.branch.as_deref(), body.base.as_deref(), &body.paths) {
         Ok(()) => StatusCode::NO_CONTENT,
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
@@ -102,7 +104,10 @@ pub async fn set_viewed_handler(
 #[derive(serde::Deserialize)]
 pub struct ViewedBody {
     pub cwd: String,
-    pub base: String,
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub base: Option<String>,
     pub paths: Vec<String>,
 }
 
@@ -211,7 +216,7 @@ mod tests {
         let status = set_viewed_handler(
             State(state("s3cr3t")),
             Query(auth(None)),
-            Json(ViewedBody { cwd: "/repo".into(), base: "main".into(), paths: vec!["a.rs".into()] }),
+            Json(ViewedBody { cwd: "/repo".into(), branch: None, base: Some("main".into()), paths: vec!["a.rs".into()] }),
         )
         .await;
 
@@ -219,11 +224,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn asking_what_is_read_without_saying_against_what_is_a_bad_request() {
-        // Las marcas son por proyecto y rama: sin la rama no se sabe de qué
-        // diff se está hablando.
-        let params = std::collections::HashMap::from([("cwd".to_string(), "/repo".to_string())]);
+    async fn asking_what_is_read_without_a_branch_asks_about_the_checked_out_one() {
+        // Las marcas son por proyecto y rama revisada: sin nombrarla, la que
+        // hay sacada; fuera de un repo no hay ninguna, y nada está leído.
+        let params = std::collections::HashMap::from([("cwd".to_string(), "/no/es/un/repo".to_string())]);
         let answer = get_viewed_handler(State(state("s3cr3t")), Query(auth(Some("s3cr3t"))), Query(params)).await;
+
+        assert!(matches!(answer, Ok(Json(marks)) if marks.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn asking_what_is_read_without_the_project_is_a_bad_request() {
+        let answer = get_viewed_handler(State(state("s3cr3t")), Query(auth(Some("s3cr3t"))), Query(std::collections::HashMap::new())).await;
 
         assert!(matches!(answer, Err(StatusCode::BAD_REQUEST)));
     }

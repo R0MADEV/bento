@@ -36,6 +36,7 @@ pub fn describe(info: &PtyInfo) -> serde_json::Value {
         "cwd": agent_cwd.unwrap_or_else(|| info.cwd.clone()),
         "agent": record.as_ref().map(|record| record.agent.clone()),
         "branch": record.and_then(|record| record.branch),
+        "scope": info.scope,
     })
 }
 
@@ -54,6 +55,7 @@ pub fn restore(manager: &PtyManager) {
             title: Some(record.title.clone()),
             // Where its conversation lives, which `--resume` needs to find it.
             cwd: resume_folder(&record),
+            scope: record.scope.clone(),
             ..Default::default()
         };
         let Ok((id, reattached)) = manager.open(opts) else { continue };
@@ -107,6 +109,7 @@ fn refresh(manager: &PtyManager) {
             let before = previous.iter().find(|record| record.pty_id == pty.id);
             let mut record = updated_record(before, &pty.id, &pty.title, running)?;
             record.branch = record.cwd.as_deref().and_then(|cwd| bento_review::vcs::current_branch(cwd).ok());
+            record.scope = pty.scope.clone();
             Some(record)
         })
         .collect();
@@ -120,5 +123,18 @@ fn refresh(manager: &PtyManager) {
     }
     if let Ok(mut current) = records().lock() {
         *current = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_listed_terminal_says_what_it_belongs_to() {
+        let docked = PtyInfo { id: "pty-x".into(), title: "t".into(), cwd: "/r/wt".into(), scope: Some("task:/r/wt".into()) };
+        assert_eq!(describe(&docked)["scope"], "task:/r/wt");
+        let general = PtyInfo { scope: None, ..docked };
+        assert!(describe(&general)["scope"].is_null());
     }
 }

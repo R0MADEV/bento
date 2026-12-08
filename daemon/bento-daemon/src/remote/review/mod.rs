@@ -1,13 +1,18 @@
 mod ask;
 mod checkpoints;
 mod diff;
+mod file_filter;
+mod file_tree;
+mod sse;
 mod threads;
 
 pub use ask::ask_handler;
 pub use diff::diff_split_handler;
+pub use file_filter::file_filter_handler;
+pub use file_tree::file_tree_handler;
 pub use threads::{
     review_pr_line_comments_handler, review_pr_reply_handler, review_pr_resolve_handler,
-    review_pr_threads_handler,
+    review_pr_resolved_handler, review_pr_threads_handler,
 };
 pub(crate) use ask::ask;
 pub use checkpoints::{
@@ -15,7 +20,7 @@ pub use checkpoints::{
     list_checkpoints_handler, put_checkpoint_handler, set_viewed_handler,
 };
 pub(crate) use checkpoints::{
-    delete_checkpoint, get_checkpoint, list_checkpoint_metas, now_iso8601, save_checkpoint,
+    delete_checkpoint, list_checkpoint_metas, now_iso8601, save_checkpoint,
     Checkpoint,
 };
 
@@ -123,9 +128,8 @@ pub async fn review_handler(
     });
 
     let stream = tokio_stream::wrappers::ReceiverStream::new(rx)
-        .map(|chunk| -> Result<axum::body::Bytes, std::convert::Infallible> {
-            let encoded = serde_json::to_string(&chunk).unwrap_or_else(|_| "\"\"".to_string());
-            Ok(axum::body::Bytes::from(format!("data: {}\n\n", encoded)))
+        .map(|line| -> Result<axum::body::Bytes, std::convert::Infallible> {
+            Ok(axum::body::Bytes::from(sse::review_frame(&line)))
         });
 
     Response::builder()
@@ -150,6 +154,10 @@ pub async fn review_handler(
 pub(crate) async fn run_review(cwd: String, base: String, branch: Option<String>, context: String, agents_raw: String, tx: tokio::sync::mpsc::Sender<String>) {
     use bento_review::engine::{run_review_cancellable as engine_run, Agents, ReviewEvent, ReviewRequest};
 
+    // The run is named and filed here, for every client: they used to make
+    // up its id and save the document themselves, each its own way.
+    let run_id = bento_review::checkpoints::new_run_id();
+    let filing = Filing { cwd: cwd.clone(), base: base.clone(), branch: branch.clone(), run_id: run_id.clone() };
     let request = ReviewRequest {
         cwd,
         base,
@@ -159,18 +167,16 @@ pub(crate) async fn run_review(cwd: String, base: String, branch: Option<String>
     let (event_tx, mut event_rx) = tokio::sync::mpsc::channel::<ReviewEvent>(64);
     let cancel = bento_review::engine::CancelToken::default();
     let on_disconnect = cancel.clone();
+    let _ = tx.send(bento_review::stream::run_line(&run_id)).await;
     let forwarding = tokio::spawn(async move {
+        let mut session: Option<(String, String)> = None;
         while let Some(event) = event_rx.recv().await {
-            let line = match event {
-                ReviewEvent::Content(text) => text,
-                ReviewEvent::Tool(tool) => format!("[TOOL] {tool}"),
-                ReviewEvent::Batch { index, total, label } => format!("[BATCH:{index}/{total}:{label}]"),
-                ReviewEvent::Synthesis => "[SYNTHESIS]".to_string(),
-                ReviewEvent::Session { agent, id } => format!("[SESSION:{agent}:{id}]"),
-                ReviewEvent::Error(message) => format!("[ERROR] {message}"),
-                ReviewEvent::Document(document) => format!("[DOCUMENT]\n{document}"),
-                ReviewEvent::Done => "[DONE]".to_string(),
-            };
+            match &event {
+                ReviewEvent::Session { agent, id } => session = Some((agent.clone(), id.clone())),
+                ReviewEvent::Document(document) => filing.file(document, session.clone()),
+                _ => {}
+            }
+            let line = bento_review::stream::line_of(&event);
             if tx.send(line).await.is_err() {
                 // The client is gone: stop the agents rather than finish a
                 // report nobody will read.
@@ -182,6 +188,37 @@ pub(crate) async fn run_review(cwd: String, base: String, branch: Option<String>
     engine_run(&request, branch.as_deref(), &Agents, &event_tx, &cancel).await;
     drop(event_tx);
     let _ = forwarding.await;
+}
+
+/// Where a run's document is filed: its repo, what it compared, its id.
+struct Filing {
+    cwd: String,
+    base: String,
+    branch: Option<String>,
+    run_id: String,
+}
+
+impl Filing {
+    /// Saves the finished document, with the session that can answer
+    /// questions about it. A blank one would hide the branch's last review.
+    fn file(&self, document: &str, session: Option<(String, String)>) {
+        if document.trim().is_empty() {
+            return;
+        }
+        let (session_agent, session_id) = session.unzip();
+        let cp = Checkpoint {
+            cwd: self.cwd.clone(),
+            base: self.base.clone(),
+            content: document.to_string(),
+            saved_at: now_iso8601(),
+            session_id,
+            session_agent,
+            branch: self.branch.clone(),
+            commit: None,
+            run_id: Some(self.run_id.clone()),
+        };
+        let _ = save_checkpoint(&cp);
+    }
 }
 
 // ── /api/review/files ─────────────────────────────────────────────────────────
@@ -412,6 +449,21 @@ pub async fn review_pr_submit_handler(
 }
 
 // ── /api/review/branches ──────────────────────────────────────────────────────
+
+// GET /api/review/base?cwd=… — what a review compares against unless told
+// otherwise (`bento_review::branches::review_base`), as every client starts.
+pub async fn review_base_handler(
+    State(state): State<Arc<RemoteState>>,
+    Query(q): Query<PrQuery>,
+) -> impl IntoResponse {
+    if !authorized(&state, &Auth { token: q.token }) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
+    let Some(cwd) = q.cwd.filter(|s| !s.is_empty()) else {
+        return (StatusCode::BAD_REQUEST, "missing cwd").into_response();
+    };
+    Json(bento_review::branches::review_base(&cwd)).into_response()
+}
 
 pub async fn review_branches_handler(
     State(state): State<Arc<RemoteState>>,

@@ -114,6 +114,13 @@ pub fn list_checkpoint_metas(cwd: &str) -> Vec<CheckpointMeta> {
     metas
 }
 
+/// Whether the branch `cp` reviewed moved on since: what the listing says
+/// of each, for a client that opened one review.
+pub fn moved_on(cp: &Checkpoint) -> bool {
+    let reference = cp.branch.clone().unwrap_or_else(|| cp.base.clone());
+    is_stale(cp.commit.as_deref(), head_of(&cp.cwd, &reference).as_deref())
+}
+
 /// Dónde está ahora una rama, o `None` si no se puede saber.
 fn head_of(cwd: &str, reference: &str) -> Option<String> {
     crate::vcs::git_cmd(cwd, &["rev-parse", reference])
@@ -148,14 +155,20 @@ fn time_key(saved_at: &str) -> String {
 /// phone file the same review under the base it was compared against and put
 /// `feat/x` in `branch`. Matching only the key is what kept each client from
 /// ever seeing the other's reviews.
+/// Whether `cp` is a review of `branch`: by the branch it reviewed, through
+/// its remote too; only one saved before that was stamped goes by its key.
+/// By the key alone, a review of `feat/x` against `main` answered for `main`.
+fn reviews(cp: &Checkpoint, branch: &str) -> bool {
+    match cp.branch.as_deref() {
+        Some(reviewed) => crate::branches::same_branch(reviewed, branch),
+        None => cp.base == branch,
+    }
+}
+
 fn latest_in(dir: &std::path::Path, cwd: &str, ref_name: &str) -> Option<Checkpoint> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("json"))
-        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
-        .filter_map(|raw| serde_json::from_str::<Checkpoint>(&raw).ok())
-        .filter(|cp| cp.cwd == cwd && (cp.base == ref_name || cp.branch.as_deref() == Some(ref_name)))
+    saved_in(dir)
+        .into_iter()
+        .filter(|cp| cp.cwd == cwd && reviews(cp, ref_name))
         .max_by_key(|cp| time_key(&cp.saved_at))
 }
 
@@ -175,6 +188,67 @@ pub fn get_checkpoint(cwd: &str, base: &str) -> Option<Checkpoint> {
         return Some(cp);
     }
     latest_in(&checkpoints_dir()?, cwd, base)
+}
+
+/// A new run's id: the time in milliseconds, as every client named runs.
+pub fn new_run_id() -> String {
+    let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    format!("{millis}")
+}
+
+/// What starts a question in the conversation kept under a review.
+pub const QUESTION: &str = "**Pregunta:** ";
+
+/// A review's text with a question and its answer after it: the
+/// conversation every client shows under the report.
+pub fn with_answer(content: &str, question: &str, answer: &str) -> String {
+    format!("{content}\n\n---\n\n{QUESTION}{question}\n\n{answer}")
+}
+
+/// Whether a review was asked about, so a client opens it on its last
+/// answer rather than at the top of the report.
+pub fn has_conversation(content: &str) -> bool {
+    content.contains(QUESTION)
+}
+
+/// Files a question and its answer under the review they are about, so
+/// reopening it, on any client, brings the conversation back.
+pub fn file_answer(cp: &Checkpoint, question: &str, answer: &str) -> Result<(), String> {
+    let answered = Checkpoint { content: with_answer(&cp.content, question, answer), saved_at: now_iso8601(), ..cp.clone() };
+    save_checkpoint(&answered)
+}
+
+/// The newest review of `branch` (none: the checked-out one, the working
+/// tree), for a client that has no run to name.
+pub fn of_branch(cwd: &str, branch: Option<&str>) -> Option<Checkpoint> {
+    get_checkpoint(cwd, &crate::branches::reviewed(cwd, branch)?)
+}
+
+/// The review a question is about: the run on screen, or with none named
+/// the newest of `base`.
+pub fn for_question(cwd: &str, branch: Option<&str>, run_id: Option<&str>) -> Option<Checkpoint> {
+    match run_id {
+        Some(_) => for_question_in(&checkpoints_dir()?, cwd, "", run_id),
+        None => of_branch(cwd, branch),
+    }
+}
+
+fn for_question_in(dir: &std::path::Path, cwd: &str, base: &str, run_id: Option<&str>) -> Option<Checkpoint> {
+    let Some(run) = run_id else { return latest_in(dir, cwd, base) };
+    saved_in(dir)
+        .into_iter()
+        .find(|cp| cp.cwd == cwd && cp.run_id.as_deref() == Some(run))
+}
+
+/// Every checkpoint readable in `dir`.
+fn saved_in(dir: &std::path::Path) -> Vec<Checkpoint> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("json"))
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .filter_map(|raw| serde_json::from_str::<Checkpoint>(&raw).ok())
+        .collect()
 }
 
 /// One specific run, for a client picking from the history rather than
@@ -199,19 +273,23 @@ pub fn get_run(cwd: &str, base: &str, run_id: &str) -> Option<Checkpoint> {
 pub fn save_checkpoint(cp: &Checkpoint) -> Result<(), String> {
     let dir = checkpoints_dir().ok_or_else(|| "no home dir".to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = checkpoint_path_for(cp).ok_or_else(|| "bad checkpoint path".to_string())?;
-    let raw = serde_json::to_string(&stamped(cp)).map_err(|e| e.to_string())?;
+    let cp = stamped(cp);
+    let path = checkpoint_path_for(&cp).ok_or_else(|| "bad checkpoint path".to_string())?;
+    let raw = serde_json::to_string(&cp).map_err(|e| e.to_string())?;
     std::fs::write(path, raw).map_err(|e| e.to_string())
 }
 
 /// `cp` with whatever metadata it is missing filled in from its repo.
+/// Filed under the branch it reviewed, whatever it was compared against:
+/// every client files it so, and finds it by that branch.
 fn stamped(cp: &Checkpoint) -> Checkpoint {
     let is_already_stamped = cp.branch.is_some() && cp.commit.is_some();
-    if is_already_stamped {
-        return cp.clone();
-    }
-    let (branch, commit) = reviewed_at(&cp.cwd, cp.branch.clone());
-    Checkpoint { branch, commit: cp.commit.clone().or(commit), ..cp.clone() }
+    let (branch, commit) = match is_already_stamped {
+        true => (cp.branch.clone(), cp.commit.clone()),
+        false => reviewed_at(&cp.cwd, cp.branch.clone()),
+    };
+    let base = branch.clone().unwrap_or_else(|| cp.base.clone());
+    Checkpoint { base, branch, commit: cp.commit.clone().or(commit), ..cp.clone() }
 }
 
 /// A JS-`Date`-parseable UTC timestamp with no extra crate: this workspace
@@ -420,6 +498,45 @@ mod reopen_tests {
 
         assert_eq!(latest_in(&dir, "/repo", "main").unwrap().run_id.as_deref(), Some("milis"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_question_goes_to_the_review_it_is_about() {
+        // It read the plain `cwd:base` file: one left by an old client months
+        // ago, not the review on screen, whose session was never resumed.
+        let dir = temp_dir("question");
+        write(&dir, "/repo", "main", None, "2026-08-21T21:48:38Z");
+        write(&dir, "/repo", "main", Some("run-1"), "2026-12-04T19:53:39Z");
+        write(&dir, "/repo", "main", Some("run-2"), "2026-12-04T20:32:40Z");
+
+        let asked = |base: &str, run: Option<&str>| for_question_in(&dir, "/repo", base, run).and_then(|cp| cp.run_id);
+        assert_eq!(asked("main", Some("run-1")), Some("run-1".into()), "the one asked about");
+        assert_eq!(asked("origin/main", Some("run-1")), Some("run-1".into()), "its run, whatever the base is called now");
+        assert_eq!(asked("main", None), Some("run-2".into()), "with no run, the newest, not the old file");
+        assert_eq!(asked("main", Some("gone")), None, "never another review in its place");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_review_is_found_by_the_branch_it_reviewed_not_by_what_it_was_compared_with() {
+        let dir = temp_dir("reviewed-branch");
+        let mut cp: Checkpoint = serde_json::from_str(r#"{"cwd":"/repo","base":"main","content":"x","saved_at":"2026-12-01T10:00:00Z","branch":"feat/x","run_id":"r1"}"#).unwrap();
+        std::fs::write(crate::store::entry_path(&dir, "/repo", "main:r1"), serde_json::to_string(&cp).unwrap()).unwrap();
+        assert_eq!(latest_in(&dir, "/repo", "feat/x").and_then(|cp| cp.run_id), Some("r1".into()));
+        assert_eq!(latest_in(&dir, "/repo", "origin/feat/x").and_then(|cp| cp.run_id), Some("r1".into()), "through its remote");
+        assert!(latest_in(&dir, "/repo", "main").is_none(), "not a review of main");
+        cp.branch = None;
+        std::fs::write(crate::store::entry_path(&dir, "/repo", "main:r1"), serde_json::to_string(&cp).unwrap()).unwrap();
+        assert!(latest_in(&dir, "/repo", "main").is_some(), "one saved unstamped goes by its key");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_answer_follows_its_question_under_the_report() {
+        let content = with_answer("informe", "¿y esto?", "porque sí");
+        assert_eq!(content, "informe\n\n---\n\n**Pregunta:** ¿y esto?\n\nporque sí");
+        assert!(has_conversation(&content));
+        assert!(!has_conversation("informe"));
     }
 
     #[test]

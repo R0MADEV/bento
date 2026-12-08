@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
+import { loadTaskRepos } from '../../core/git/taskRepos'
 import { confirm as askConfirm } from '@tauri-apps/plugin-dialog'
-import { taskBranch, taskPath, type Worktree } from '../../core/git/worktree'
+import type { Worktree } from '../../core/git/worktree'
 import { extractIssueKey, parseAheadBehind } from '../../core/git/taskJira'
 import { fetchIssue, loadJiraConfig } from './taskJiraClient'
 import type { BackupStatus, PrStatus, RebaseStatus, UpstreamStatus } from '../../core/git/gitTypes'
@@ -8,7 +9,7 @@ import { taskT } from './i18n'
 import { taskGit } from './taskGitClient'
 import type { IsolateResult } from './TaskDockerView'
 import { loadTaskData } from './TaskDataLoader'
-import { isRunning, parseContainers } from '../../core/docker/containers'
+import { loadContainers, runningTaskPaths } from '../../core/docker/containers'
 import type { TasksPanelCtx } from './tasksPanelContext'
 import { baseFor, prepareTaskDevcontainer, repositoryFor, selectRow, selectWorktree } from './tasksPanelContext'
 import { note, showDetail } from './tasksPanelHelpers'
@@ -19,12 +20,12 @@ import { showRebasePaused } from './tasksRebaseView'
 // ---- mutations ----
 export async function createTask(ctx: TasksPanelCtx, name: string, repository = ctx.repoPath): Promise<void> {
   if (!name || !repository) return
-  const branch = taskBranch(name)
-  const path = taskPath(repository, branch.slice('feat/'.length))
   ctx.listWrap.replaceChildren(note(taskT('creatingTask'), 'db-detail-loading'))
   try {
-    const base = await invoke<string>('git_default_branch', { repo: repository })
-    await invoke('git_worktree_add', { repo: repository, path, branch, base })
+    // The daemon makes it as every client does: its branch and folder named,
+    // the worktree made, its Docker stack isolated.
+    const made = await invoke<{ path: string; isolate: IsolateResult | null; noCompose: boolean; isolateError: string | null }>('task_new', { repo: repository, name })
+    const path = made.path
     await load(ctx)
     const wt = ctx.worktrees.find(w => w.path === path)
     const row = [...ctx.listWrap.querySelectorAll<HTMLElement>('.tasks-row')].find(item => item.dataset.path === path)
@@ -32,16 +33,15 @@ export async function createTask(ctx: TasksPanelCtx, name: string, repository = 
       selectWorktree(ctx, row, wt)
       row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
-    try {
-      const result = await invoke<IsolateResult>('docker_compose_isolate', { worktreePath: path })
-      if (wt) ctx.dockerView.show(result, wt)
-    } catch (e) {
-      // No root docker-compose.yml → maybe a devcontainer project (compose under .devcontainer/).
-      if (String(e) !== 'no-compose') { showDetail(ctx, note(String(e), 'db-detail-error')); return }
-      if (wt) {
-        const prepared = await prepareTaskDevcontainer(ctx, wt)
-        if (!prepared) void showChanges(ctx, wt)
-      }
+    if (made.isolate) {
+      if (wt) ctx.dockerView.show(made.isolate, wt)
+      return
+    }
+    if (made.isolateError) { showDetail(ctx, note(made.isolateError, 'db-detail-error')); return }
+    // No root docker-compose.yml → maybe a devcontainer project (compose under .devcontainer/).
+    if (made.noCompose && wt) {
+      const prepared = await prepareTaskDevcontainer(ctx, wt)
+      if (!prepared) void showChanges(ctx, wt)
     }
   } catch (e) { ctx.listWrap.replaceChildren(note(String(e), 'db-detail-error')) }
 }
@@ -54,13 +54,12 @@ export async function deleteWorktree(ctx: TasksPanelCtx, wt: Worktree): Promise<
   )
   if (!ok) return
   try {
-    await invoke('docker_compose_down', { worktreePath: wt.path }).catch(() => {})
-    await invoke('git_worktree_remove', { repo: repositoryFor(ctx, wt), path: wt.path, force: total > 0, branch: wt.branch ?? null })
-    // Tear down the worktree's live agents hub (its worktree is gone) and drop
-    // its persisted agents + scrollback so nothing is left orphaned.
+    // The daemon deletes it as every client does: stack stopped, worktree and
+    // branch gone, its terminals closed, its agents' history dropped.
+    await invoke('task_delete', { repo: repositoryFor(ctx, wt), path: wt.path, force: total > 0, branch: wt.branch ?? null })
+    // What only this window holds: the worktree's agents hub and its list.
     ctx.forgetTerminal(wt.path)
     try { localStorage.removeItem(`bento.agents.wt:${wt.path}.sessions`) } catch { /* ignore */ }
-    void invoke('agent_history_clear', { scope: `bento.agents.wt:${wt.path}` }).catch(() => {})
     showDetail(ctx, note(taskT('selectTask'), 'db-detail-hint'))
     await load(ctx)
   } catch (e) { await askConfirm(String(e), { title: taskT('genericError'), kind: 'error' }) }
@@ -80,7 +79,7 @@ export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promis
         base: await invoke<string>('git_default_branch', { repo }).catch(() => 'main'),
         worktrees: await taskGit.worktrees(repo),
       }))),
-      invoke<string>('docker_list').catch(() => '').then(parseContainers),
+      loadContainers(),
       loadJiraConfig(),
     ])
     ctx.jiraCfg = config
@@ -112,17 +111,15 @@ export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promis
       ctx.rebaseStatusMap.set(wt.path, rebase)
       if (upstream) ctx.upstreamStatusMap.set(wt.path, upstream)
     }))
-    const runningPaths = new Set(ctx.worktrees.filter(wt => {
-      const directory = wt.path.replace(/\/$/, '').split('/').pop()!
-      return containers.some(container => isRunning(container) && container.name.startsWith(`${directory}-`))
-    }).map(wt => wt.path))
-    renderList(ctx, statuses, runningPaths)
+    const runningPaths = await runningTaskPaths(ctx.worktrees.map(wt => wt.path), containers)
+    await renderList(ctx, statuses, runningPaths)
   } catch (error) {
     ctx.listWrap.replaceChildren(note(String(error), 'db-detail-error'))
   }
 }
 
 export async function load(ctx: TasksPanelCtx): Promise<void> {
+  await loadTaskRepos()
   const repos = ctx.panelStore.repositories()
   if (repos.length === 0) {
     ctx.baseSelect.disabled = true

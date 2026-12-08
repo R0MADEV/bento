@@ -14,11 +14,20 @@ type Deferred<T> = ReturnType<typeof deferred<T>>
 const mocks = vi.hoisted(() => ({
   deleteFailures: new Set<string>(),
   invoke: vi.fn(async (command: string, args?: Record<string, unknown>) => {
-    if (command === 'notes_list') {
+    // The core's answers (`bento_notes::note`), as the Tauri commands give them.
+    if (command === 'notes_listed') {
       return [
-        { name: 'a.md', content: '---\ntitle: A\n---\nalpha' },
-        { name: 'b.md', content: '---\ntitle: B\n---\nbeta' },
+        { name: 'a.md', note: { title: 'A', category: '', tags: [], body: 'alpha' } },
+        { name: 'b.md', note: { title: 'B', category: '', tags: [], body: 'beta' } },
       ]
+    }
+    if (command === 'notes_group') {
+      const notes = (args?.notes ?? []) as Array<{ title: string }>
+      return [{ category: '', notes: notes.map((note, index) => ({ index, title: note.title })) }]
+    }
+    if (command === 'notes_serialize') {
+      const note = args?.note as { title: string; body: string }
+      return `---\ntitle: ${note.title}\n---\n${note.body}`
     }
     if (command === 'notes_write') {
       const name = String(args?.name ?? '')

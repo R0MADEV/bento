@@ -1,31 +1,61 @@
 //! Rendering for the Review tab: the split-pane browser and the three
 
-use ratatui::layout::{Constraint, Layout};
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph};
 use serde_json::Value;
 
 use super::format::{checkpoint_row, short_path};
-use super::super::drawer::{Drawer, History};
+use super::super::drawer::{Ask, Drawer, History};
 use super::super::pane::Pane;
 use super::super::sidebar::{ItemStatus, Sidebar, SidebarItem};
 use super::rows::{filter_bar, pane_row_item};
 use super::{Focus, InputPurpose, ReviewState, SidebarTab};
 
-pub(crate) fn draw(frame: &mut ratatui::Frame, review: &ReviewState, sidebar_width: u16, resizing: bool) {
-    draw_browse(frame, review, sidebar_width, resizing);
+pub(crate) fn draw(frame: &mut ratatui::Frame, area: Rect, review: &ReviewState, sidebar_width: u16, resizing: bool) {
+    draw_browse(frame, area, review, sidebar_width, resizing);
+    if let Some(tip) = review.hover {
+        draw_tip(frame, area, tip);
+    }
+}
+
+/// The review's keys, in two columns split between groups when the pane is
+/// wide enough: in one they run past a laptop's screen.
+fn draw_keys(frame: &mut ratatui::Frame, area: Rect) {
+    let mut keys = crate::tui::shortcuts::lines(crate::tui::shortcuts::Place::Review);
+    let half = keys.len() / 2;
+    let split = (0..keys.len()).filter(|&index| keys[index].width() == 0).min_by_key(|&index| index.abs_diff(half));
+    let Some(split) = split.filter(|_| area.width >= 80) else {
+        frame.render_widget(Paragraph::new(keys), area);
+        return;
+    };
+    let right = keys.split_off(split + 1);
+    let [left_area, right_area] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(area);
+    frame.render_widget(Paragraph::new(keys), left_area);
+    frame.render_widget(Paragraph::new(right), right_area);
+}
+
+/// A button's name over whatever is under it, kept inside the panel.
+fn draw_tip(frame: &mut ratatui::Frame, area: Rect, tip: super::rail_header::Tip) {
+    let width = (tip.text.chars().count() as u16 + 2).min(area.width);
+    let x = (area.x + tip.column.saturating_sub(1)).min(area.right().saturating_sub(width));
+    let rect = Rect::new(x, area.y + tip.row, width, 1).intersection(area);
+    frame.render_widget(ratatui::widgets::Clear, rect);
+    frame.render_widget(Paragraph::new(format!(" {} ", tip.text)).style(TIP), rect);
 }
 
 
 const ERROR: Style = Style::new().fg(Color::Red);
+/// Dark on light, as a tooltip, so it reads as over the rail and not in it.
+const TIP: Style = Style::new().fg(Color::Black).bg(Color::Indexed(252));
 /// Same accent the rail and the pane use for focus.
 const FOCUSED: Style = Style::new().fg(Color::Indexed(4));
 /// The extra passes are dimmed while compare is off — that is precisely
 /// when they have no effect.
 const DIM: Style = Style::new().fg(Color::DarkGray);
 
-fn draw_browse(frame: &mut ratatui::Frame, review: &ReviewState, sidebar_width: u16, resizing: bool) {
+fn draw_browse(frame: &mut ratatui::Frame, area: Rect, review: &ReviewState, sidebar_width: u16, resizing: bool) {
     // El cuadro de texto se queda con las tres últimas líneas en vez de
     // pintarse encima: como capa tapaba las últimas filas de la lista y la
     // franja del PR, que es justo lo que estás mirando al comentar.
@@ -33,7 +63,7 @@ fn draw_browse(frame: &mut ratatui::Frame, review: &ReviewState, sidebar_width: 
         Constraint::Min(1),
         Constraint::Length(input_height(review)),
     ])
-    .areas(frame.area());
+    .areas(area);
     // Three columns: what you can pick, what you picked, and the report about
     // it. The drawer only takes width when there is something in it — running
     // a review no longer replaces the panel with a full-screen view.
@@ -62,19 +92,21 @@ fn draw_browse(frame: &mut ratatui::Frame, review: &ReviewState, sidebar_width: 
         .render(frame, cols[2]);
     } else if drawer_width > 0 {
         let title = review.drawer_title();
-        let hint = match (review.running, review.current_pr.is_some()) {
-            (true, _) => "c parar · w plegar",
-            (false, true) => "a comentar · y aprobar · n pedir cambios · w plegar",
-            (false, false) => "↑/↓ scroll · a preguntar · w plegar",
-        };
-        Drawer {
+        let hint = review.drawer_hint();
+        let max = Drawer {
             title: &title,
             hint,
             body: review.drawer_body(),
             scroll: review.scroll,
             focused: matches!(review.focus, Focus::Drawer),
+            // Asking sits with the report, like a chat's box under it.
+            ask: review.asks_review().then(|| {
+                let typing = matches!(review.input_purpose, Some(InputPurpose::Ask));
+                Ask { text: if typing { &review.input } else { "" }, typing }
+            }),
         }
         .render(frame, cols[2]);
+        review.drawer_max.set(max);
     }
 
     // Cualquier cuadro de texto abierto se pinta. Solo se pintaba el del
@@ -114,95 +146,28 @@ fn draw_browse(frame: &mut ratatui::Frame, review: &ReviewState, sidebar_width: 
 }
 
 fn draw_sidebar(frame: &mut ratatui::Frame, review: &ReviewState, area: ratatui::layout::Rect) {
-    let header = sidebar_header(review, area.width);
-    let (title, items, selected) = sidebar_rows(review);
+    // Inside the rail's border.
+    let header = super::rail_header::header(review, area.width.saturating_sub(2));
+    let title = super::rail_header::title(review);
+    let (_, items, selected) = sidebar_rows(review);
+    // Picking a project, the foot says how; elsewhere it is the desktop's
+    // buttons under the files and how many are reviewed.
+    let picking = review.sidebar_tab == SidebarTab::Projects;
+    let footer = if picking { Vec::new() } else { super::rail_header::footer(review, area.width.saturating_sub(2)) };
     Sidebar {
         header: &header,
+        footer: &footer,
         focused: matches!(review.focus, Focus::Sidebar),
         empty_message: "Nada que mostrar.",
-        // The panel's whole point, and the migration to this component had
-        // dropped the only place that said which key runs it.
-        // Navegando carpetas el botón explica ese gesto: es donde se mira
-        // mientras se elige, y en 24 columnas la cabecera no cabe.
-        action: Some(match (review.running, &review.sidebar_tab) {
-            (true, _) => "■ Parar (c)",
-            (false, SidebarTab::Projects) => "Enter entra · espacio elige ●",
-            (false, SidebarTab::Branches) => "Enter revisa la rama · espacio la usa de base",
-            (false, _) => "▶ Correr review (r)",
-        }),
+        action: picking.then_some("Enter entra · espacio elige ●"),
         ..Sidebar::new(&title, &items, selected)
     }
     .render(frame, area);
 }
 
-/// The rail's fixed context, mirroring the desktop panel's controls in its
-/// order: project, base, primary agent, the compare toggle, then the two extra
-/// passes it calls Secundario and Terciario.
-///
-/// Hit-testing counts these same lines through `header_lines`, so both come
-/// from here — a click that assumes a different height selects the wrong row.
-/// En qué línea de la cabecera van las pestañas. El clic las mide por columna
-/// —cada una es su propia zona—, así que necesita saber su fila.
-pub(crate) const TABS_ROW: usize = 11;
-
-pub(crate) fn sidebar_header(review: &ReviewState, width: u16) -> Vec<Line<'static>> {
-    // Dimmed while compare is off, because that is exactly when they do
-    // nothing.
-    let extra_style = if review.compare { Style::default() } else { DIM };
-    let none = "Ninguno";
-    let mut header = vec![
-        // Cada línea con su tecla: sin ellas no hay forma de saber que el
-        // proyecto y la base se cambian, y son lo primero que hay que cambiar.
-        Line::from(format!(
-            "Proyecto: {} (o)",
-            short_path(&review.cwd, width.saturating_sub("Proyecto:  (o)".len() as u16 + 2) as usize),
-        )),
-        // En dos líneas: juntas no caben en las veinticuatro columnas por
-        // defecto del raíl y se comían la tecla del final.
-        Line::from(format!("Base: {} (b)", review.base)),
-        Line::from(format!(
-            "Rama: {} (v)",
-            review.branch.as_deref().unwrap_or("sin commitear"),
-        )),
-        Line::from(format!("Agente: {} (g)", review.agent)),
-        // Casilla en vez de "sí/no", como el checkbox del escritorio: se ve
-        // marcada de un vistazo sin leer la palabra.
-        Line::from(format!("[{}] Comparar agentes (x)", if review.compare { "x" } else { " " })),
-        Line::from(format!("  2º: {} (G)", review.secondary.as_deref().unwrap_or(none))).style(extra_style),
-        Line::from(format!("  3º: {} (t)", review.tertiary.as_deref().unwrap_or(none))).style(extra_style),
-        // One control per line: at the rail's default 24 columns two of them
-        // sharing a line got cut off mid-word, hiding the key that works it.
-        Line::from(format!("Contexto: {} (c)", if review.context.is_empty() { "no" } else { "sí" })),
-        Line::from(format!(
-            "Filtro: {} (F3)",
-            if review.search.is_empty() { "—".to_string() } else { review.search.clone() },
-        )),
-        // El historial no es una pestaña del raíl sino el cajón de la
-        // derecha: marcarlo entre las pestañas decía "Reviews" mientras
-        // estabas mirando los PRs.
-        // Releer sola: el ojo del escritorio.
-        Line::from(format!("Auto: {} (u)", if review.auto_refresh { "sí" } else { "no" })),
-        Line::from(format!(
-            "Reviews: {} (h)",
-            if review.showing_history { "abiertas" } else { "ver" },
-        )),
-        super::rows::tabs_line(review),
-    ];
-    if review.loading {
-        header.push(Line::from("Cargando…").style(FOCUSED));
-    }
-    if !review.status.is_empty() {
-        // Un error de gh no cabe en las veinticuatro columnas del raíl, y
-        // cortado sólo se lee el principio, que es la parte que menos dice.
-        header.extend(wrapped(&review.status, width).into_iter().map(|l| Line::from(l).style(ERROR)));
-    }
-    header.push(Line::raw(""));
-    header
-}
-
 /// El texto partido por palabras en líneas de `width` columnas. Una palabra
 /// más larga que el raíl se parte donde toque: peor es no verla.
-fn wrapped(text: &str, width: u16) -> Vec<String> {
+pub(super) fn wrapped(text: &str, width: u16) -> Vec<String> {
     let width = usize::from(width).max(1);
     let mut lines = vec![String::new()];
     for word in text.split_whitespace() {
@@ -233,7 +198,7 @@ fn wrapped(text: &str, width: u16) -> Vec<String> {
 /// The rail's rows for the active tab. Each entry gets a label and the detail
 /// that identifies it — the same shape every other panel's rail uses.
 pub(crate) fn sidebar_rows(review: &ReviewState) -> (String, Vec<SidebarItem>, usize) {
-    let row = |label: String, detail: String| SidebarItem { label, detail, status: ItemStatus::Idle };
+    let row = |label: String, detail: String| SidebarItem::new(label, detail, ItemStatus::Idle);
     match review.sidebar_tab {
         SidebarTab::Projects => (
             format!("[o] {}", short_path(&review.browse_path.display().to_string(), 18)),
@@ -242,10 +207,11 @@ pub(crate) fn sidebar_rows(review: &ReviewState) -> (String, Vec<SidebarItem>, u
             review.browse_dirs.iter().map(|name| SidebarItem {
                 label: name.clone(),
                 detail: String::new(),
-                status: match crate::tui::review::format::is_repo(&review.browse_path.join(name)) {
+                status: match bento_review::branches::has_git_folder(&review.browse_path.join(name)) {
                     true => ItemStatus::Active,
                     false => ItemStatus::Idle,
                 },
+                badges: Vec::new(),
             }).collect(),
             review.projects_selected,
         ),
@@ -301,12 +267,17 @@ fn draw_file_browser(frame: &mut ratatui::Frame, review: &ReviewState, area: rat
             (true, _) => "MODO TAMAÑO · ←/→ raíl · ↑/↓ informe · s o Esc salir",
             // Sobre un comentario, lo que se puede hacer con él: son los
             // botones que el escritorio pone al lado de la burbuja.
-            (false, true) => "Enter responder · e editar · d borrar · espacio resolver",
-            (false, false) => "Enter despliega · l árbol · 2 columnas · , . comentarios · espacio marcar · A comentar · E editor · f estado · F3 buscar",
+            (false, true) => "? atajos · Enter responder · e editar · d borrar · espacio resolver",
+            (false, false) => crate::tui::shortcuts::hint(crate::tui::shortcuts::Place::Review),
         },
         focused: matches!(review.focus, Focus::Files),
     }
     .render(frame, area);
+    // Every key, where the files were, until `?` or Esc.
+    if review.help {
+        draw_keys(frame, inner);
+        return;
+    }
     // La barra se queda con la primera línea de dentro del marco y, con un PR
     // abierto, su franja con la última: el título y la CI van debajo de los
     // archivos, como en el escritorio, y no en una columna que los tape.
@@ -331,7 +302,7 @@ fn draw_file_browser(frame: &mut ratatui::Frame, review: &ReviewState, area: rat
     // lista necesita saber por dónde empieza lo que se ve.
     review.files_offset.set(first);
     let items: Vec<ListItem> = match rows.is_empty() {
-        true => vec![ListItem::new(format!("Sin archivos ({}) respecto a {}.", review.file_filter.label(), review.base))],
+        true => vec![ListItem::new(format!("Sin archivos ({}) respecto a {}.", super::format::filter_label(review.file_filter), review.base))],
         false => {
             // Una vez por frame, no una por fila: preguntarlo por fila
             // reconstruye las filas cada vez.
@@ -393,7 +364,8 @@ fn browse_input_label(review: &ReviewState) -> Option<&'static str> {
         Some(InputPurpose::Context) => Some("Contexto para la review (Enter guardar, Esc cancelar)"),
         Some(InputPurpose::Search) => Some("Filtrar ramas (Enter aplicar, Esc cancelar)"),
         Some(InputPurpose::FileSearch) => Some("Buscar archivos (Enter aplicar, Esc cancelar)"),
-        Some(InputPurpose::Ask) => Some("Pregunta sobre la review (Enter enviar, Esc cancelar)"),
+        // In the drawer, under the report it asks about.
+        Some(InputPurpose::Ask) => None,
         Some(InputPurpose::PrComment) => Some("Comentario en el PR (Enter enviar, Esc cancelar)"),
         Some(InputPurpose::FileComment) => Some("Comentario al fichero (Enter enviar, Esc cancelar)"),
         Some(InputPurpose::PrReview("APPROVE")) => Some("Aprobar — texto opcional (Enter enviar, Esc cancelar)"),
@@ -418,7 +390,7 @@ pub(super) mod tests {
     /// panel: comprobar contra lo que se pinta es lo único que ve un descuadre.
     pub(in crate::tui::review) fn screen(review: &ReviewState, width: u16, height: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| draw(frame, review, 24, false)).unwrap();
+        terminal.draw(|frame| draw(frame, frame.area(), review, 24, false)).unwrap();
         let buffer = terminal.backend().buffer().clone();
         (0..height)
             .map(|y| (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect::<String>())

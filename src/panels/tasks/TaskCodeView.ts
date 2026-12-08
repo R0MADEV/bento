@@ -1,6 +1,4 @@
-import { fileStateMap } from '../../core/git/fileState'
 
-export { fileStateMap }
 
 import type { CommitFile } from '../../core/git/gitTypes'
 import type { DiffLine, SplitRow } from '../../core/git/splitDiff'

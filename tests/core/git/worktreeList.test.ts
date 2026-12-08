@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(async (_cmd: string, _args?: unknown): Promise<unknown> => []) }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
+
 import { filterWorktrees, groupWorktreesByRepo } from '../../../src/core/git/worktreeList'
 import type { Worktree } from '../../../src/core/git/worktree'
 
@@ -14,32 +18,27 @@ const TREES = [
 ]
 
 describe('filterWorktrees', () => {
-  it('returns everything for an empty query', () => {
-    expect(filterWorktrees(TREES, '')).toEqual(TREES)
-    expect(filterWorktrees(TREES, '   ')).toEqual(TREES)
+  // The rule (branch or path contains the query, ignoring case) is
+  // `bento_review::task_badges::matches_filter`, shared with the CLI.
+  it('asks the shared rule with each branch and path, and keeps the order', async () => {
+    mocks.invoke.mockResolvedValue([2, 0])
+    expect(paths(await filterWorktrees(TREES, 'e'))).toEqual(['/repo/feature-login', '/other/main'])
+    expect(mocks.invoke).toHaveBeenCalledWith('task_filter', {
+      tasks: [['feat/login', '/repo/feature-login'], ['fix/redirect', '/repo/fix-redirect'], ['main', '/other/main']],
+      query: 'e',
+    })
   })
 
-  it('matches the branch name, case-insensitively', () => {
-    expect(paths(filterWorktrees(TREES, 'LOGIN'))).toEqual(['/repo/feature-login'])
-  })
-
-  it('matches the path too', () => {
-    expect(paths(filterWorktrees(TREES, '/other'))).toEqual(['/other/main'])
-  })
-
-  it('keeps a detached worktree out of a branch search instead of throwing', () => {
+  it('sends a detached worktree without a branch', async () => {
+    mocks.invoke.mockResolvedValue([0])
     const detached = [wt({ path: '/repo/detached', branch: undefined })]
-    expect(filterWorktrees(detached, 'main')).toEqual([])
-    expect(paths(filterWorktrees(detached, 'detached'))).toEqual(['/repo/detached'])
+    expect(paths(await filterWorktrees(detached, 'detached'))).toEqual(['/repo/detached'])
+    expect(mocks.invoke).toHaveBeenLastCalledWith('task_filter', { tasks: [[null, '/repo/detached']], query: 'detached' })
   })
 
-  it('can match nothing', () => {
-    expect(filterWorktrees(TREES, 'nothing here')).toEqual([])
-  })
-
-  it('preserves the original order', () => {
-    expect(paths(filterWorktrees(TREES, 'e'))).toEqual(paths(TREES.filter(t =>
-      t.path.includes('e') || (t.branch ?? '').includes('e'))))
+  it('can match nothing', async () => {
+    mocks.invoke.mockResolvedValue([])
+    expect(await filterWorktrees(TREES, 'nothing here')).toEqual([])
   })
 })
 

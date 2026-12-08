@@ -1,12 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
 import { open as pickFolder } from '@tauri-apps/plugin-dialog'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
-import { parseDiffFiles } from '../../core/git/diffStats'
+import { loadPatchFiles } from '../../core/git/diffStats'
 import { diffGit } from '../diff/diffGitClient'
 import { reviewT } from './i18n'
 import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import type { ReviewChangeFile, GhComment, GhPr, SidebarMode, FileTypeFilter } from './reviewFormat'
-import { renderReviewPrStateBadge, describeReviewNoBranchChanges, getFileState, relativeTime } from './reviewFormat'
+import { renderReviewPrStateBadge, describeReviewNoBranchChanges, relativeTime } from './reviewFormat'
 import { prCheckReport } from './prChecks'
 
 export type StatusRollupEntry = { name?: string; workflowName?: string; conclusion?: string | null; state?: string; context?: string; targetUrl?: string }
@@ -91,23 +91,22 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
   const ghBranch = (b: string): string => b.replace(/^[^/]+\//, '')
 
   /// Los comentarios cuyo hilo GitHub da por resuelto.
+  /// The core says which (`bento_review::threads::resolved_comment_ids`).
   const resolvedCommentIds = async (): Promise<Set<number>> => {
-    type Thread = { isResolved: boolean, comments: { nodes: { databaseId: number }[] } }
-    const threads = await invoke<Thread[]>('review_pr_threads', {
+    const ids = await invoke<number[]>('review_resolved_comments', {
       cwd: state.getRepoPath(), pr: state.getCurrentPrNumber(),
-    }).catch(() => [])
-    return new Set(
-      threads
-        .filter(t => t.isResolved)
-        .flatMap(t => t.comments.nodes.map(c => c.databaseId)),
-    )
+    }).catch(() => [] as number[])
+    return new Set(Array.isArray(ids) ? ids : [])
   }
 
   const loadExistingComments = async (): Promise<void> => {
     if (state.getCurrentPrNumber() === null) { state.setExistingComments([]); return }
     try {
       const raw = await invoke<GhComment[]>('gh_pr_list_comments', { path: state.getRepoPath(), prNumber: state.getCurrentPrNumber() })
-      state.setExistingComments(raw.filter(c => c.line != null))
+      // Drawn under the line the core anchors them to: one on code that
+      // changed since keeps the line it was written on.
+      const anchored = raw.map(c => ({ ...c, line: c.anchor ?? c.line }))
+      state.setExistingComments(anchored.filter(c => c.line != null))
       // Cuáles están resueltos lo dice GitHub, por conversación: es su marca y
       // la ve todo el equipo.
       state.setResolvedComments(await resolvedCommentIds())
@@ -136,7 +135,8 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
         diffView.replaceChildren(Object.assign(document.createElement('div'), { className: 'review-no-changes', textContent: describeReviewNoBranchChanges(state.getCurrentPrState(), baseBranch) }))
         return
       }
-      const lastFiles = parseDiffFiles(raw).map(f => ({ ...f, state: getFileState(f.chunk) }))
+      // Cut, counted and stated by the core, as the CLI lists them.
+      const lastFiles = (await loadPatchFiles(raw)) as ReviewChangeFile[]
       state.setLastFiles(lastFiles)
       state.setTotalFiles(lastFiles.length)
       // Antes de pintar: las casillas de "ya revisado" salen de esto, y ahora
@@ -302,8 +302,8 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
     state.setAllBranches(allBranches)
     state.setActiveLocalBranch(currentBranch)
     if (!state.getBaseBranch()) {
-      const originDefault = `origin/${defaultBranch}`
-      const baseBranch = allBranches.includes(originDefault) ? originDefault : defaultBranch
+      // The core's rule, the one the CLI and the phone start from too.
+      const baseBranch = await invoke<string>('review_default_base', { cwd: repoPath }).then(base => base || defaultBranch).catch(() => defaultBranch)
       state.setBaseBranch(baseBranch)
       branchInput.value = baseBranch
       localStorage.setItem(BASE_KEY, baseBranch)

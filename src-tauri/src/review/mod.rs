@@ -68,16 +68,65 @@ pub fn terminal_profiles_set(profiles: Vec<bento_core::profiles::Profile>) -> Re
     bento_core::profiles::save(&profiles)
 }
 
+/// The Tasks panel's repositories, from the store shared with the CLI. None
+/// when it was never written, so the app knows to move its old list in.
+#[tauri::command]
+pub fn task_repos_get() -> Option<Vec<String>> {
+    bento_core::task_repos::list()
+}
+
+#[tauri::command]
+pub fn task_repos_set(repos: Vec<String>) -> Result<(), String> {
+    bento_core::task_repos::save(&repos)
+}
+
+/// The ids of a PR's comments whose thread GitHub marks resolved, by the
+/// rule the CLI and the phone mark them with.
+#[tauri::command]
+pub async fn review_resolved_comments(cwd: String, pr: u64) -> Result<Vec<u64>, String> {
+    tauri::async_runtime::spawn_blocking(move || bento_review::threads::review_threads(&cwd, pr).map(|threads| bento_review::threads::resolved_comment_ids(&threads)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// A patch cut into its files, each with its state and counts, by the rule
+/// every client lists them with (`bento_review::changes::patch_files`).
+#[tauri::command]
+pub fn git_patch_files(patch: String) -> Vec<bento_review::changes::PatchFile> {
+    bento_review::changes::patch_files(&patch)
+}
+
+/// What a review compares against unless told otherwise, as every client
+/// starts (`bento_review::branches::review_base`).
+#[tauri::command]
+pub async fn review_default_base(cwd: String) -> String {
+    tauri::async_runtime::spawn_blocking(move || bento_review::branches::review_base(&cwd)).await.unwrap_or_default()
+}
+
+/// Which of a review's files a filter shows, and every filter's count: the
+/// rule the CLI and the phone filter by too.
+#[tauri::command]
+pub fn review_file_filter(files: Vec<bento_review::file_filter::FilterFile>, filter: bento_review::file_filter::FileFilter) -> bento_review::file_filter::FilteredFiles {
+    bento_review::file_filter::filter(&files, filter)
+}
+
+/// A review's files grouped by folder: the tree the CLI and the phone draw too.
+#[tauri::command]
+pub fn review_file_tree(paths: Vec<String>) -> Vec<bento_review::file_tree::TreeEntry> {
+    bento_review::file_tree::tree(&paths)
+}
+
 /// Los archivos ya revisados de un proyecto y una rama, del almacén que
 /// comparten el daemon y la CLI: marcarlos en un cliente y seguir en otro.
 #[tauri::command]
 pub fn review_viewed_get(cwd: String, base: String) -> Vec<String> {
-    bento_review::viewed::get(&cwd, &base)
+    // `base` is the branch the desktop reviews: the key every client uses.
+    bento_review::viewed::of_review(&cwd, Some(&base), None)
 }
 
 #[tauri::command]
 pub fn review_viewed_set(cwd: String, base: String, paths: Vec<String>) -> Result<(), String> {
-    bento_review::viewed::set(&cwd, &base, &paths)
+    bento_review::viewed::set_of_review(&cwd, Some(&base), None, &paths)
 }
 
 /// Las conversaciones de un PR con su marca de resuelto, la de GitHub: la ve

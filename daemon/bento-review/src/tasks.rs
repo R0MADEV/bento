@@ -33,6 +33,8 @@ pub struct Task {
     pub path: String,
     pub branch: Option<String>,
     pub head: String,
+    /// The repo's own folder (`WorktreeInfo::is_main`).
+    pub is_main: bool,
     pub status: TaskStatus,
     pub upstream: Upstream,
 }
@@ -59,6 +61,15 @@ pub fn parse_status(raw: &str) -> TaskStatus {
         }
     }
     status
+}
+
+/// Commits the task at `cwd` has that its base on origin does not, and the
+/// other way round: the row's ↑/↓. The base defaults to the repo's own. An
+/// error when origin has no such branch to count against.
+pub fn ahead_behind_of(cwd: &str, base: Option<&str>) -> Result<(u32, u32), String> {
+    let base = base.map(str::to_string).unwrap_or_else(|| crate::branches::default_branch(cwd));
+    let raw = crate::sync::ahead_behind(cwd, &base)?;
+    Ok(parse_ahead_behind(&raw))
 }
 
 /// `rev-list --left-right --count @{u}...HEAD` imprime "detrás<TAB>delante".
@@ -112,12 +123,13 @@ fn status_of(cwd: &str) -> TaskStatus {
 pub fn list(cwd: &str) -> Vec<Task> {
     worktrees::list(cwd)
         .into_iter()
-        .map(|WorktreeInfo { path, branch, head, .. }| Task {
+        .map(|WorktreeInfo { path, branch, head, is_main, .. }| Task {
             status: status_of(&path),
             upstream: upstream_of(&path),
             path,
             branch,
             head,
+            is_main,
         })
         .collect()
 }

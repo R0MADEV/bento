@@ -9,7 +9,6 @@ const source = readFileSync('daemon/bento-daemon/src/remote/web/review.js', 'utf
 
 interface ReviewClient {
   fmtRelDate: (iso: string) => string
-  saveReviewCheckpoint: (dir: string, base: string, buf: string) => Promise<void>
   restoreReviewCheckpoint: (dir: string, base: string, runId?: string) => Promise<void>
   reviewRunId: string | null
   reviewSessionId: string | null
@@ -51,33 +50,6 @@ describe('el cliente de review del móvil', () => {
     expect(client.fmtRelDate(minutesAgo(5))).toBe('5m')
     expect(client.fmtRelDate(minutesAgo(120))).toBe('2h')
     expect(client.fmtRelDate(minutesAgo(60 * 24 * 3))).toBe('3d')
-  })
-
-  it('no guarda una review vacía', async () => {
-    const client = load()
-    const fetched = fetchSpy()
-
-    await client.saveReviewCheckpoint('/repo', 'main', '   \n ')
-
-    // Guardarla dejaría al historial una entrada en blanco por delante de la
-    // review de verdad de esa rama.
-    expect(fetched).not.toHaveBeenCalled()
-  })
-
-  it('manda el run al guardar, que es lo que separa dos reviews de la misma rama', async () => {
-    const client = load()
-    const fetched = fetchSpy()
-    client.reviewRunId = 'run-7'
-    client.reviewSessionId = 'sess-7'
-
-    await client.saveReviewCheckpoint('/repo', 'main', 'informe')
-
-    const [url, init] = fetched.mock.calls[0] as [string, RequestInit]
-    expect(url).toBe('/api/review/checkpoint?token=t')
-    expect(init.method).toBe('PUT')
-    expect(JSON.parse(String(init.body))).toMatchObject({
-      cwd: '/repo', base: 'main', content: 'informe', run_id: 'run-7', session_id: 'sess-7',
-    })
   })
 
   it('pide la review que nombras, no la última de la rama', async () => {
@@ -143,19 +115,54 @@ describe('los agentes que corre el móvil', () => {
   })
 })
 
-describe('el documento que manda el motor', () => {
-  it('reconoce la línea del documento y se queda con el markdown', () => {
-    const client = loadRun() as unknown as { reviewDocumentFrom: (data: unknown) => string | null }
+describe('el stream de la review, ya tipado por el daemon', () => {
+  // The daemon sends each line as the core's `StreamLine`: {kind, value}.
+  function startWithStream() {
+    const client = loadRun() as unknown as {
+      startReview: () => void
+      reviewRunId: string | null
+      reviewSessionId: string | null
+      reviewSessionAgent: string | null
+    }
+    document.body.insertAdjacentHTML('beforeend', `
+      <input id="rv-base" value="main"><input id="rv-branch" value=""><textarea id="rv-context"></textarea>
+      <div id="rv-output"></div><div id="rv-progress"></div><div id="rv-progress-status"></div>
+      <div id="rv-progress-meta"></div><div id="rv-progress-stream"></div><div id="rv-progress-toggle"></div>
+      <button id="rv-start"></button><button id="rv-stop"></button>`)
+    vi.stubGlobal('cwd', () => '/repo')
+    vi.stubGlobal('hideChat', vi.fn())
+    vi.stubGlobal('showChat', vi.fn())
+    vi.stubGlobal('mdToHtml', (text: string) => `<p>${text}</p>`)
+    vi.stubGlobal('appendPinned', (_el: HTMLElement, render: () => void) => render())
+    let source: { onmessage: (e: { data: string }) => void } | null = null
+    vi.stubGlobal('EventSource', class { onmessage = () => {}; onerror = () => {}; constructor() { source = this as never } close() {} })
+    client.startReview()
+    const send = (event: object) => source!.onmessage({ data: JSON.stringify(event) })
+    return { client, send }
+  }
 
-    expect(client.reviewDocumentFrom('[DOCUMENT]\n## Revisión: feat/x\nBase: `main`'))
-      .toBe('## Revisión: feat/x\nBase: `main`')
+  it('se queda con la run y la sesión que nombra el daemon', () => {
+    const { client, send } = startWithStream()
+    send({ kind: 'run', value: 'run-7' })
+    send({ kind: 'session', value: { agent: 'claude', id: 's-1' } })
+    expect(client.reviewRunId).toBe('run-7')
+    expect(client.reviewSessionAgent).toBe('claude')
+    expect(client.reviewSessionId).toBe('s-1')
   })
 
-  it('no confunde con el documento un informe que lo menciona', () => {
-    const client = loadRun() as unknown as { reviewDocumentFrom: (data: unknown) => string | null }
+  it('pinta el documento del motor y no el texto suelto', () => {
+    const { send } = startWithStream()
+    send({ kind: 'batch', value: { index: 1, total: 1, label: 'Agente 1/1 (claude)' } })
+    send({ kind: 'text', value: 'parcial' })
+    send({ kind: 'document', value: '# Informe' })
+    send({ kind: 'done' })
+    expect(document.getElementById('rv-output')?.innerHTML).toBe('<p># Informe</p>')
+  })
 
-    expect(client.reviewDocumentFrom('mira el [DOCUMENT] ese')).toBeNull()
-    expect(client.reviewDocumentFrom({ nope: true })).toBeNull()
+  it('enseña el error que manda el daemon', () => {
+    const { send } = startWithStream()
+    send({ kind: 'error', value: 'sin red' })
+    expect(document.getElementById('rv-output')?.textContent).toBe('sin red')
   })
 })
 
@@ -388,23 +395,22 @@ describe('comentar una línea del PR desde el móvil', () => {
 describe('la lista de ficheros del móvil', () => {
   function loadRunWithFiles() {
     return loadRun() as unknown as {
-      matchesFileFilter: (status: string, filter: string) => boolean
+      filterFiles: (files: Array<{ status?: string }>, filter: string) => Promise<unknown>
       isViewed: (path: string) => boolean
       reviewViewed: string[]
     }
   }
 
-  it('filtra por estado con el mismo criterio que los otros dos clientes', () => {
+  it('pide al daemon qué enseña cada filtro, la regla de los otros dos clientes', async () => {
     const client = loadRunWithFiles()
+    const answer = { shown: [1], counts: { all: 2, added: 0, modified: 1, deleted: 1, commented: 0 }, filter: 'M' }
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(answer)))
+    vi.stubGlobal('fetch', fetchMock)
 
-    // A = añadido, D = borrado, todo lo demás cuenta como modificado — R de
-    // renombrado incluido.
-    expect(client.matchesFileFilter('A', 'added')).toBe(true)
-    expect(client.matchesFileFilter('D', 'deleted')).toBe(true)
-    expect(client.matchesFileFilter('R', 'modified')).toBe(true)
-    expect(client.matchesFileFilter('M', 'modified')).toBe(true)
-    expect(client.matchesFileFilter('A', 'modified')).toBe(false)
-    expect(client.matchesFileFilter('D', 'all')).toBe(true)
+    expect(await client.filterFiles([{ status: 'D' }, { status: 'R100' }], 'M')).toEqual(answer)
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toContain('/api/review/file_filter')
+    expect(JSON.parse(String(init.body))).toEqual({ files: [{ status: 'D' }, { status: 'R100' }], filter: 'M' })
   })
 
   it('sabe qué ficheros ya están revisados', () => {

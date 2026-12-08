@@ -31,7 +31,7 @@ export function createTerminalDock(ctx: TasksPanelCtx, panelId: string, containe
     // A concurrent mount may have created it while the module loaded.
     const raced = ctx.worktreeTerminals.get(wt.path)
     if (raced) return raced
-    const hub = createAgentsPanel(wt.path, { storageScope: `bento.agents.wt:${wt.path}`, publishToDock: false })
+    const hub = createAgentsPanel(wt.path, { storageScope: `bento.agents.wt:${wt.path}`, publishToDock: false, task: wt.path })
     ctx.worktreeTerminals.set(wt.path, hub)
     return hub
   }

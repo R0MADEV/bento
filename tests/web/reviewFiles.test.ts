@@ -10,11 +10,10 @@ const SOURCES = [
 ].map(f => readFileSync(f, 'utf8'))
 
 interface Client {
-  groupedFiles: (files: Array<{ path: string }>) => Array<{ dir?: string, file?: { path: string } }>
   fileTree: boolean
   reviewFiles: Array<{ path: string, status?: string }>
   reviewViewed: string[]
-  renderFiles: () => void
+  renderFiles: () => Promise<void>
   toggleFileTree: () => void
   q: string
 }
@@ -31,30 +30,46 @@ function load(): Client {
 describe('la lista de ficheros del móvil', () => {
   beforeEach(() => { document.body.innerHTML = '' })
 
-  it('agrupa por carpeta como hace el cli', () => {
-    const rows = load().groupedFiles([{ path: 'src/a.ts' }, { path: 'README.md' }, { path: 'src/b.ts' }])
-    expect(rows.map(r => r.dir ?? r.file?.path)).toEqual(['README.md', 'src', 'src/a.ts', 'src/b.ts'])
-  })
-
-  it('no pone cabecera a lo que está en la raíz', () => {
-    const rows = load().groupedFiles([{ path: 'README.md' }])
-    expect(rows.filter(r => r.dir !== undefined)).toHaveLength(0)
-  })
-
-  it('en árbol enseña el nombre del fichero sin repetir su carpeta', () => {
+  it('en árbol enseña el nombre del fichero sin repetir su carpeta', async () => {
     const client = load()
     document.body.innerHTML = `
       <input id="rv-files-base" value="main">
       <div id="rv-files-filter"></div>
       <span id="rv-files-count"></span>
       <div id="rv-files-list"></div>`
-    client.reviewFiles = [{ path: 'src/panels/a.ts', status: 'M' }]
+    client.reviewFiles = [{ path: 'src/panels/a.ts', status: 'M' }, { path: 'README.md', status: 'M' }]
     client.reviewViewed = []
     client.fileTree = true
-    client.renderFiles()
+    // The daemon's answers: both files shown, and the tree it groups them in.
+    const answers: Record<string, unknown> = {
+      '/api/review/file_filter': { shown: [0, 1], counts: { all: 2, added: 0, modified: 2, deleted: 0, commented: 0 }, filter: 'all' },
+      '/api/review/file_tree': [{ kind: 'file', index: 1 }, { kind: 'dir', name: 'src/panels' }, { kind: 'file', index: 0 }],
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(answers[url.split('?')[0]]))))
+    await client.renderFiles()
 
     const list = document.getElementById('rv-files-list')!
     expect(list.querySelector('.file-dir')?.textContent).toBe('src/panels')
-    expect(list.querySelector('.file-path')?.textContent).toBe('a.ts')
+    expect([...list.querySelectorAll('.file-path')].map(n => n.textContent)).toEqual(['README.md', 'a.ts'])
+  })
+
+  it('sin respuesta del árbol enseña la lista plana', async () => {
+    const client = load()
+    document.body.innerHTML = `
+      <input id="rv-files-base" value="main">
+      <div id="rv-files-filter"></div>
+      <span id="rv-files-count"></span>
+      <div id="rv-files-list"></div>`
+    client.reviewFiles = [{ path: 'src/a.ts', status: 'M' }]
+    client.reviewViewed = []
+    client.fileTree = true
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.startsWith('/api/review/file_tree')
+      ? new Response('down', { status: 500 })
+      : new Response(JSON.stringify({ shown: [0], counts: { all: 1, added: 0, modified: 1, deleted: 0, commented: 0 }, filter: 'all' }))))
+    await client.renderFiles()
+
+    const list = document.getElementById('rv-files-list')!
+    expect(list.querySelector('.file-dir')).toBeNull()
+    expect(list.querySelector('.file-path')?.textContent).toBe('src/a.ts')
   })
 })

@@ -9,7 +9,7 @@ pub(super) enum Copy {
 
 /// Lo escribe de verdad. Va a la salida a mano y no por ratatui: es una orden
 /// al emulador, no algo que se pinte.
-pub(super) fn copy_to_clipboard(text: &str) -> bool {
+pub(in crate::tui) fn copy_to_clipboard(text: &str) -> bool {
     use std::io::Write;
 
     let mut out = std::io::stdout();

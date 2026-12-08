@@ -12,7 +12,7 @@ import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { buildResumeCmd } from './agentResume'
 import { agentLocation, applyRunningAgent, type RunningAgent } from './runningAgent'
 import { isDefaultAgentName, nextAgentName } from './agentName'
-import { shouldAdoptTerminal } from './terminalAdoption'
+import { scopeOfTask, shouldAdoptTerminal } from './terminalAdoption'
 
 const MAX_AGENTS = 20
 
@@ -23,6 +23,9 @@ export interface AgentsPanelOptions {
   // Whether to broadcast agents to the global dock/status bar. Off for embedded
   // per-worktree panels so they don't pollute the global agent list.
   publishToDock?: boolean
+  // The worktree a task's docked panel belongs to: its terminals are opened
+  // for that task and it takes the task's terminals opened elsewhere (CLI).
+  task?: string
 }
 
 // herdr-style split: the small, critical resume metadata (agent list + session
@@ -60,7 +63,8 @@ export interface AgentSlot {
 // `dispose` closes the panel and leaves its agents running in the daemon
 // (reopening reattaches); `kill` also ends them, for when their folder is gone.
 export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {}): { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void; kill: () => void } {
-  const { storageScope = 'bento.agents', publishToDock = true } = opts
+  const { storageScope = 'bento.agents', publishToDock = true, task } = opts
+  const taskScope = scopeOfTask(task)
   const sessionsKey = `${storageScope}.sessions`   // resume metadata → localStorage
   const store = createAgentStore()
   const slots: AgentSlot[] = []
@@ -365,7 +369,7 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
       undefined,
       store,
       ptyId,
-      savedName || defaultName,
+      savedName || defaultName, task,
     )
 
     slot.appendChild(handle.element)
@@ -564,7 +568,7 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   const adoptDaemonTerminals = async () => {
     if (!initialized) return
     try {
-      const list = await invoke<Array<{ id: string; title: string; cwd: string }>>('pty_list')
+      const list = await invoke<Array<{ id: string; title: string; cwd: string; scope: string | null }>>('pty_list')
       const daemonIds = new Set(list.map(t => t.id))
 
       // Remove slots whose PTY is gone from the daemon:
@@ -576,12 +580,11 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
         if (isGone && (slot.ptyId.startsWith('pty-mobile-') || slot.exited)) removeAgent(i)
       }
 
-      // Adopt new terminals not yet tracked
-      // Only the main hub (the one on the dock) adopts; a worktree hub keeps
-      // to its own agents.
+      // Adopt new terminals not yet tracked: general ones into the main hub,
+      // a task's into that task's hub (see shouldAdoptTerminal).
       const knownIds = new Set(slots.map(s => s.ptyId))
       for (const t of list) {
-        if (!shouldAdoptTerminal(t.id, knownIds, publishToDock)) continue
+        if (!shouldAdoptTerminal(t, knownIds, { adoptsGeneral: publishToDock, scope: taskScope() })) continue
         addAgent(t.title || 'Mobile shell', t.cwd || projectPath, undefined, undefined, undefined, t.id)
       }
     } catch { /* daemon not ready */ }

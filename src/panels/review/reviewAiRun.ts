@@ -177,8 +177,10 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
       askAi('', false, undefined, undefined, { role: 'assistant', content }, reviewRepoPath, followUpAgent, reviewConversationKey, `${reviewProjectName} · ${reviewBranch}`, reviewBranch, reviewCommit, followUpSession.sessionId ?? undefined, sessionAgent ?? undefined, reviewEvidence)
     }
     let reviewCommit = ''
-    // Identifies this run among the project's saved reviews.
-    const reviewRunId = `${Date.now()}`
+    // Identifies this run among the project's saved reviews: the daemon names
+    // it and files the finished document; the saves this panel makes per
+    // stage go to that same entry once the name arrives.
+    let reviewRunId = `${Date.now()}`
     // Declared outside the try so the catch can salvage whatever completed.
     const reviewRuns: MultiAgentReviewRun[] = []
     // In-flight batches of the current agent, used to salvage a crash that
@@ -247,6 +249,7 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
           // Checkpointed per stage, as before: a crash or a reload never costs
           // the findings that were already in.
           onRun: (_run, runs) => { lastBatchRuns = runs; persistReviewCheckpoint() },
+          onRunId: runId => { reviewRunId = runId },
           onStatus: text => { progressStatus.textContent = text },
           // What the agent looked at is both the progress line and the
           // evidence the follow-up chat is given. Redacted, because a tool

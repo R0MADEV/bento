@@ -64,7 +64,8 @@ fn a_checkpoint_saved_without_metadata_gets_the_branch_and_sha_of_its_repo() {
 
     save_checkpoint(&checkpoint(&cwd)).expect("guardar");
 
-    let saved = get_checkpoint(&cwd, "main").expect("la review guardada");
+    // Filed under the branch it reviewed, the checked-out one.
+    let saved = get_checkpoint(&cwd, "feat/desde-el-movil").expect("la review guardada");
     assert_eq!(saved.branch.as_deref(), Some("feat/desde-el-movil"));
     assert_eq!(
         saved.commit,
@@ -83,7 +84,7 @@ fn what_the_client_already_knew_is_not_overwritten() {
     cp.commit = Some("0123456789abcdef0123456789abcdef01234567".into());
     save_checkpoint(&cp).expect("guardar");
 
-    let saved = get_checkpoint(&cwd, "main").expect("la review guardada");
+    let saved = get_checkpoint(&cwd, "feat/lo-que-revisó").expect("la review guardada");
     assert_eq!(saved.branch.as_deref(), Some("feat/lo-que-revisó"));
     assert_eq!(
         saved.commit.as_deref(),

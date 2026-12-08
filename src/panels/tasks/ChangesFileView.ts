@@ -1,9 +1,10 @@
 import { parseFilePatch } from './taskPatch'
 import { taskT } from './i18n'
+import type { WorktreeChange } from '../../core/git/worktreeChanges'
 
 interface ChangesFileOptions {
-  chunk: string
-  state?: string
+  // The file as the shared rule cut and counted it (`loadWorktreeChanges`).
+  file: WorktreeChange
   checkedFiles: Set<string>
   selectedHunks: Map<string, Set<number>>
   // May have to ask the backend (the split rows), hence the promise.
@@ -14,13 +15,16 @@ interface ChangesFileOptions {
 // (unified / split) changes. Hunk selection lives in the maps, so it survives.
 export const RERENDER_DIFF_EVENT = 'tasks:rerender-diff'
 
+
+// The modifier class each change state paints with; plain for the rest.
+const FILE_STATE_CLASS: Record<string, string> = {
+  staged: ' tasks-file-state--staged',
+  untracked: ' tasks-file-state--untracked',
+}
+
 export function buildChangesFileView(options: ChangesFileOptions): HTMLElement {
-  const { chunk, checkedFiles, selectedHunks } = options
-  const firstLine = chunk.split('\n')[0] ?? ''
-  const fileName = firstLine.match(/^diff --git a\/(.+) b\//)?.[1] ?? firstLine
-  const lines = chunk.split('\n')
-  const additions = lines.filter(line => line.startsWith('+') && !line.startsWith('+++')).length
-  const deletions = lines.filter(line => line.startsWith('-') && !line.startsWith('---')).length
+  const { file, checkedFiles, selectedHunks } = options
+  const { patch: chunk, path: fileName, added: additions, removed: deletions } = file
   const details = document.createElement('details')
   details.className = 'tasks-diff-file'
   details.dataset.file = fileName
@@ -39,8 +43,8 @@ export function buildChangesFileView(options: ChangesFileOptions): HTMLElement {
   })
   checkbox.addEventListener('click', event => event.stopPropagation())
   const state = Object.assign(document.createElement('span'), {
-    className: `tasks-file-state${options.state === 'staged' ? ' tasks-file-state--staged' : options.state === 'untracked' ? ' tasks-file-state--untracked' : ''}`,
-    textContent: options.state ?? '',
+    className: `tasks-file-state${FILE_STATE_CLASS[file.state] ?? ''}`,
+    textContent: file.state,
   })
   const stats = document.createElement('span')
   stats.className = 'tasks-diff-stats'

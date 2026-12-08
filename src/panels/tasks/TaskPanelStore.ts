@@ -1,5 +1,6 @@
 import { appendOperation, type GitOperationEntry } from '../../core/git/rebaseWorkflow'
 import { addRepo, removeRepo } from '../../core/git/repoList'
+import { setTaskRepos, taskRepos } from '../../core/git/taskRepos'
 
 export class TaskPanelStore {
   private readonly prefix: string
@@ -21,25 +22,11 @@ export class TaskPanelStore {
     localStorage.removeItem(this.key('devcontainerDir'))
   }
 
-  // Multi-repo list. Migrates from the legacy single `repo` key only when the
-  // `repos` key was never written — once it exists (even as []), it wins, so
-  // removing the last repo doesn't resurrect the legacy value.
-  repositories(): string[] {
-    const stored = localStorage.getItem(this.key('repos'))
-    if (stored !== null) {
-      try {
-        const parsed = JSON.parse(stored)
-        if (Array.isArray(parsed)) return parsed as string[]
-      } catch { /* corrupt — fall through to migration */ }
-    }
-    const legacy = this.repository()
-    return legacy ? [legacy] : []
-  }
-  private setRepositories(list: string[]): void {
-    localStorage.setItem(this.key('repos'), JSON.stringify(list))
-  }
-  addRepository(path: string): void { this.setRepositories(addRepo(this.repositories(), path)) }
-  removeRepository(path: string): void { this.setRepositories(removeRepo(this.repositories(), path)) }
+  // The repositories are shared with the CLI and every Tasks panel
+  // (`core/git/taskRepos`); the rest of this store is this panel's own.
+  repositories(): string[] { return taskRepos() }
+  addRepository(path: string): void { setTaskRepos(addRepo(taskRepos(), path)) }
+  removeRepository(path: string): void { setTaskRepos(removeRepo(taskRepos(), path)) }
 
   projectKey(): string | null { return localStorage.getItem(this.key('projectKey')) }
   setProjectKey(projectKey: string): void {

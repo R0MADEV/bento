@@ -15,6 +15,9 @@ pub struct WorktreeInfo {
     pub branch: Option<String>,
     pub head: String,
     pub bare: bool,
+    /// The repo's own folder, which git lists first: not a task, so it has
+    /// nothing to delete. Every client asks this rather than comparing paths.
+    pub is_main: bool,
 }
 
 
@@ -24,7 +27,8 @@ pub fn parse_worktrees(raw: &str) -> Vec<WorktreeInfo> {
     raw.replace("\r\n", "\n")
         .trim()
         .split("\n\n")
-        .filter_map(|block| {
+        .enumerate()
+        .filter_map(|(index, block)| {
             let mut path = None;
             let mut head = None;
             let mut branch = None;
@@ -51,6 +55,7 @@ pub fn parse_worktrees(raw: &str) -> Vec<WorktreeInfo> {
                 head: head?,
                 branch,
                 bare,
+                is_main: index == 0,
             })
         })
         .collect()
@@ -78,6 +83,12 @@ mod tests {
         assert_eq!(list[0].branch.as_deref(), Some("main"));
         assert_eq!(list[1].path, "/repo/tarea");
         assert_eq!(list[1].branch.as_deref(), Some("feat/x"));
+    }
+
+    #[test]
+    fn the_repo_s_own_folder_is_the_one_git_lists_first() {
+        let list = parse_worktrees(PORCELAIN);
+        assert_eq!(list.iter().map(|wt| wt.is_main).collect::<Vec<_>>(), [true, false]);
     }
 
     #[test]

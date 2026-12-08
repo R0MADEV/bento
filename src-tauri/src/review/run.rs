@@ -111,6 +111,8 @@ async fn stream_review(app: &AppHandle, id: &str, request: serde_json::Value) ->
                 emit(app, id, "session", json!({ "agent": agent, "sessionId": session }))
             }
             StreamLine::Tool(tool) => emit(app, id, "tool", json!({ "tool": tool })),
+            // The id the daemon files this run under.
+            StreamLine::Run(run) => emit(app, id, "run", json!({ "runId": run })),
             StreamLine::Error(message) => emit(app, id, "error", json!({ "message": message })),
             // This panel builds the document itself, stage by stage, because
             // it checkpoints after each one — the engine's arrives at the end.

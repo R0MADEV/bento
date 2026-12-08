@@ -170,9 +170,9 @@
     <div id="rv-files-filter" style="display:none">
       <input id="rv-files-search" type="search" placeholder="Buscar archivos…" oninput="renderFiles()" aria-label="Buscar archivos">
       <button class="chip active" data-filter="all" data-label="Todos" onclick="setFileFilter('all')">Todos</button>
-      <button class="chip" data-filter="added" data-label="Añadidos" onclick="setFileFilter('added')">Añadidos</button>
-      <button class="chip" data-filter="modified" data-label="Modificados" onclick="setFileFilter('modified')">Modificados</button>
-      <button class="chip" data-filter="deleted" data-label="Borrados" onclick="setFileFilter('deleted')">Borrados</button>
+      <button class="chip" data-filter="A" data-label="Añadidos" onclick="setFileFilter('A')">Añadidos</button>
+      <button class="chip" data-filter="M" data-label="Modificados" onclick="setFileFilter('M')">Modificados</button>
+      <button class="chip" data-filter="D" data-label="Borrados" onclick="setFileFilter('D')">Borrados</button>
       <button id="rv-files-tree" class="chip" onclick="toggleFileTree()" title="Agrupar por carpeta">Árbol</button>
       <span id="rv-files-count"></span>
     </div>

@@ -5,8 +5,25 @@ import { describe, expect, it, vi } from 'vitest'
 import { makeLocalStorage } from '../../helpers/localStorage'
 
 const mocks = vi.hoisted(() => ({
-  invoke: vi.fn(async () => undefined as unknown),
+  invoke: vi.fn(async (..._args: unknown[]) => undefined as unknown),
 }))
+
+// The core's answer to `review_file_filter` (`bento_review::file_filter`),
+// what the Tauri command returns for these files.
+function coreFileFilter(args: { files: Array<{ status: string; commented: boolean }>; filter: string }) {
+  const kind = (status: string) => {
+    if (status.startsWith('A')) return 'A'
+    if (status.startsWith('D')) return 'D'
+    return 'M'
+  }
+  const passes = (filter: string, f: { status: string; commented: boolean }) =>
+    filter === 'all' || (filter === 'commented' ? f.commented : kind(f.status) === filter)
+  const count = (filter: string) => args.files.filter(f => passes(filter, f)).length
+  const counts = { all: args.files.length, added: count('A'), modified: count('M'), deleted: count('D'), commented: count('commented') }
+  const filter = args.filter === 'commented' && counts.commented === 0 ? 'all' : args.filter
+  const shown = args.files.flatMap((f, index) => passes(filter, f) ? [index] : [])
+  return { shown, counts, filter }
+}
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 
@@ -17,8 +34,19 @@ function setup() {
   vi.stubGlobal('localStorage', makeLocalStorage())
   localStorage.setItem('bento.locale', 'en')
   mocks.invoke.mockReset()
-  mocks.invoke.mockResolvedValue('')
+  mocks.invoke.mockImplementation(async (...args: unknown[]) => {
+    const [command, payload] = args as [string, unknown]
+    if (command === 'review_file_tree') { if (treeDown) throw new Error('down'); return TREE_ANSWER }
+    return command === 'review_file_filter' ? coreFileFilter(payload as Parameters<typeof coreFileFilter>[0]) : ''
+  })
 }
+
+// The core's answer to `review_file_tree` (`bento_review::file_tree`) for
+// ['src/nested/a.ts', 'root.ts']: the root file first, then the folder.
+const TREE_ANSWER = [{ kind: 'file', index: 1 }, { kind: 'dir', name: 'src/nested' }, { kind: 'file', index: 0 }]
+let treeDown = false
+
+const settle = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
 
 function makeDom() {
   return {
@@ -121,7 +149,7 @@ describe('renderFiles', () => {
     expect(details[1].dataset.filestate).toBe('A')
   })
 
-  it('groups files by directory in tree view with a dir-name header', () => {
+  it('groups files by directory in tree view with a dir-name header', async () => {
     setup()
     const h = makeHarness({
       treeView: true,
@@ -129,9 +157,26 @@ describe('renderFiles', () => {
     })
     const view = buildReviewDiffView(h.dom, h.state)
     view.renderFiles()
-    const dirHeaders = [...h.dom.diffView.querySelectorAll('.review-tree-dir-name')].map(el => el.textContent)
-    expect(dirHeaders).toEqual(['src/nested/'])
+    await settle()
+    expect(mocks.invoke).toHaveBeenCalledWith('review_file_tree', { paths: ['src/nested/a.ts', 'root.ts'] })
+    const order = [...h.dom.diffView.children].map(el => el.classList.contains('review-tree-dir-name')
+      ? el.textContent
+      : (el as HTMLElement).dataset.filename)
+    expect(order).toEqual(['root.ts', 'src/nested/', 'src/nested/a.ts'])
+  })
+
+  it('keeps the files, flat, when the core does not answer the tree', async () => {
+    setup()
+    treeDown = true
+    const h = makeHarness({
+      treeView: true,
+      lastFiles: [makeFile({ file: 'src/nested/a.ts' }), makeFile({ file: 'root.ts' })],
+    })
+    buildReviewDiffView(h.dom, h.state).renderFiles()
+    await settle()
+    expect(h.dom.diffView.querySelectorAll('.review-tree-dir-name')).toHaveLength(0)
     expect(h.dom.diffView.querySelectorAll('.review-file-detail')).toHaveLength(2)
+    treeDown = false
   })
 
   it('does not build the diff of a file nobody has opened', () => {
@@ -315,7 +360,7 @@ describe('renderFiles', () => {
 })
 
 describe('applyVisibility', () => {
-  it('hides files that do not match the active type filter', () => {
+  it('hides files that do not match the active type filter', async () => {
     setup()
     const h = makeHarness({
       lastFiles: [makeFile({ file: 'src/a.ts', state: 'M' }), makeFile({ file: 'src/b.ts', state: 'A' })],
@@ -323,12 +368,13 @@ describe('applyVisibility', () => {
     })
     const view = buildReviewDiffView(h.dom, h.state)
     view.renderFiles()
+    await settle()
     const [a, b] = [...h.dom.diffView.querySelectorAll<HTMLElement>('.review-file-detail')]
     expect(a.classList.contains('hidden')).toBe(true)
     expect(b.classList.contains('hidden')).toBe(false)
   })
 
-  it('hides files without comments when the commented filter is active', () => {
+  it('hides files without comments when the commented filter is active', async () => {
     setup()
     const h = makeHarness({
       lastFiles: [makeFile({ file: 'src/a.ts' }), makeFile({ file: 'src/b.ts' })],
@@ -337,30 +383,33 @@ describe('applyVisibility', () => {
     })
     const view = buildReviewDiffView(h.dom, h.state)
     view.renderFiles()
+    await settle()
     const [a, b] = [...h.dom.diffView.querySelectorAll<HTMLElement>('.review-file-detail')]
     expect(a.classList.contains('hidden')).toBe(true)
     expect(b.classList.contains('hidden')).toBe(false)
   })
 
-  it('hides files that do not match the search text', () => {
+  it('hides files that do not match the search text', async () => {
     setup()
     const h = makeHarness({ lastFiles: [makeFile({ file: 'src/a.ts' }), makeFile({ file: 'src/b.ts' })] })
     const view = buildReviewDiffView(h.dom, h.state)
     view.renderFiles()
     h.dom.diffSearchInput.value = 'b.ts'
     view.applyVisibility()
+    await settle()
     const [a, b] = [...h.dom.diffView.querySelectorAll<HTMLElement>('.review-file-detail')]
     expect(a.classList.contains('hidden')).toBe(true)
     expect(b.classList.contains('hidden')).toBe(false)
   })
 
-  it('re-applies visibility automatically when the search input fires', () => {
+  it('re-applies visibility automatically when the search input fires', async () => {
     setup()
     const h = makeHarness({ lastFiles: [makeFile({ file: 'src/a.ts' }), makeFile({ file: 'src/b.ts' })] })
     const view = buildReviewDiffView(h.dom, h.state)
     view.renderFiles()
     h.dom.diffSearchInput.value = 'a.ts'
     h.dom.diffSearchInput.dispatchEvent(new Event('input'))
+    await settle()
     const [a, b] = [...h.dom.diffView.querySelectorAll<HTMLElement>('.review-file-detail')]
     expect(a.classList.contains('hidden')).toBe(false)
     expect(b.classList.contains('hidden')).toBe(true)
@@ -417,7 +466,7 @@ describe('file comment button', () => {
     const textarea = h.dom.diffView.querySelector<HTMLTextAreaElement>('.review-file-comment-form textarea')!
     textarea.value = 'no pr yet'
     h.dom.diffView.querySelector<HTMLButtonElement>('.review-file-comment-form .review-comment-btn')!.click()
-    expect(mocks.invoke).not.toHaveBeenCalled()
+    expect(mocks.invoke).not.toHaveBeenCalledWith('gh_pr_comment', expect.anything())
   })
 })
 

@@ -44,7 +44,9 @@ function sendAsk(){
   sendBtn.disabled=true;
 
   let buf='';
-  const url='/api/review/ask'+q+'&cwd='+encodeURIComponent(dir)+'&base='+encodeURIComponent(base)
+  // The review on screen, by its run: the daemon files the answer under it.
+  // With none, the checked-out branch's newest, which is what this page reviews.
+  const url='/api/review/ask'+q+'&cwd='+encodeURIComponent(dir)+(reviewRunId?'&run_id='+encodeURIComponent(reviewRunId):'')
     +'&agent='+encodeURIComponent(agent)+'&question='+encodeURIComponent(question);
   askSse=new EventSource(url);
   askSse.onmessage=e=>{

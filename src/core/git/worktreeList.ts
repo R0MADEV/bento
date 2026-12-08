@@ -1,11 +1,15 @@
+import { invoke } from '@tauri-apps/api/core'
 import type { Worktree } from './worktree'
 
-/** The worktrees matching a free-text query against their branch or path. */
-export function filterWorktrees(worktrees: Worktree[], query: string): Worktree[] {
-  const needle = query.trim().toLowerCase()
-  if (!needle) return worktrees
-  return worktrees.filter(wt =>
-    (wt.branch ?? '').toLowerCase().includes(needle) || wt.path.toLowerCase().includes(needle))
+/**
+ * The worktrees matching a free-text query, in their order. Whether one matches
+ * (branch or path contains it, ignoring case) is the shared rule's
+ * (`bento_review::task_badges::matches_filter`), the one the CLI filters with.
+ */
+export async function filterWorktrees(worktrees: Worktree[], query: string): Promise<Worktree[]> {
+  const tasks = worktrees.map(wt => [wt.branch ?? null, wt.path])
+  const matching = new Set(await invoke<number[]>('task_filter', { tasks, query }))
+  return worktrees.filter((_, index) => matching.has(index))
 }
 
 /**

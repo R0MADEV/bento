@@ -9,7 +9,7 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 use super::super::{Auth, RemoteState, authorized};
-use super::checkpoints::{checkpoint_path, Checkpoint};
+use super::checkpoints::Checkpoint;
 
 #[derive(Deserialize)]
 pub struct AskQuery {
@@ -17,6 +17,9 @@ pub struct AskQuery {
     pub base: Option<String>,
     pub agent: Option<String>,
     pub question: Option<String>,
+    /// The review asked about; without it, the newest of the branch `base`
+    /// names (none: the checked-out one).
+    pub run_id: Option<String>,
 }
 
 /// Resolves the saved checkpoint for `(cwd, base)` and either resumes its
@@ -25,19 +28,46 @@ pub struct AskQuery {
 /// chunk by chunk and finishing with a `[DONE]`/`[ERROR] ...` sentinel —
 /// shared by the HTTP `/api/review/ask` handler (SSE) and the daemon's IPC
 /// socket (`review.ask`, plain push events).
-pub(crate) async fn ask(cwd: &str, base: &str, agent: &str, question: &str, tx: tokio::sync::mpsc::Sender<String>) {
-    let Some(path) = checkpoint_path(cwd, base) else {
-        let _ = tx.send("[ERROR] no se pudo resolver la ruta del checkpoint".into()).await;
-        return;
-    };
-    let Some(cp) = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Checkpoint>(&raw).ok())
+pub(crate) async fn ask(cwd: &str, (base, run_id): (Option<&str>, Option<&str>), agent: &str, question: &str, tx: tokio::sync::mpsc::Sender<String>) {
+    // The review on screen, so its own session is the one resumed. It read
+    // the plain `cwd:base` file, which no client writes any more: an old
+    // review's, months old, or none.
+    let Some(cp) = bento_review::checkpoints::for_question(cwd, base, run_id)
         .filter(|c: &Checkpoint| !c.content.trim().is_empty())
     else {
         let _ = tx.send("[ERROR] no hay análisis guardado para esta rama".into()).await;
         return;
     };
+    // The answer goes to the client as it comes and is kept whole, to file
+    // under the review once it is done: every client's conversation is saved
+    // here, the same, instead of by whichever client asked.
+    let (answer_tx, answer_rx) = tokio::sync::mpsc::channel::<String>(64);
+    let kept = tokio::spawn(forward_keeping(answer_rx, tx.clone()));
+    answer_with(&cp, cwd, agent, question, &answer_tx).await;
+    drop(answer_tx);
+    let answer = kept.await.unwrap_or_default();
+    if !answer.trim().is_empty() {
+        if let Err(reason) = bento_review::checkpoints::file_answer(&cp, question, &answer) {
+            let _ = tx.send(format!("\n\n**No se guardó la respuesta:** {reason}\n")).await;
+        }
+    }
+    let _ = tx.send("[DONE]".into()).await;
+}
+
+/// Sends each chunk on to the client and gives back all of them, the answer.
+async fn forward_keeping(mut chunks: tokio::sync::mpsc::Receiver<String>, tx: tokio::sync::mpsc::Sender<String>) -> String {
+    let mut answer = String::new();
+    while let Some(chunk) = chunks.recv().await {
+        answer.push_str(&chunk);
+        let _ = tx.send(chunk).await;
+    }
+    answer
+}
+
+/// The answer, streamed through `tx`: from the review's own session when it
+/// can still be resumed, else from a prompt carrying the saved analysis.
+async fn answer_with(cp: &Checkpoint, cwd: &str, agent: &str, question: &str, tx: &tokio::sync::mpsc::Sender<String>) {
+    let base = cp.branch.as_deref().unwrap_or(&cp.base);
     let review_content = cp.content.clone();
     let session_id = cp.session_id.clone();
     let session_agent = cp.session_agent.clone().unwrap_or_else(|| agent.to_string());
@@ -49,7 +79,7 @@ pub(crate) async fn ask(cwd: &str, base: &str, agent: &str, question: &str, tx: 
     });
     if let Some(sid) = resumable {
         // Resume the actual synthesis session — it already has full review context
-        resume_agent(&session_agent, cwd, &sid, question, &tx).await;
+        resume_agent(&session_agent, cwd, &sid, question, tx).await;
     } else {
         // Fallback: build prompt with review context (no session to resume)
         let project = std::path::Path::new(cwd)
@@ -65,11 +95,10 @@ pub(crate) async fn ask(cwd: &str, base: &str, agent: &str, question: &str, tx: 
         );
         // The reason goes down the same channel as the answer: without it a
         // failed ask showed nothing at all and read as the agent ignoring you.
-        if let Err(reason) = bento_review::agents::run_collecting(agent, cwd, &prompt, None, true, &tx).await {
+        if let Err(reason) = bento_review::agents::run_collecting(agent, cwd, &prompt, None, true, tx).await {
             let _ = tx.send(format!("\n\n**No se pudo responder:** {reason}\n")).await;
         }
     }
-    let _ = tx.send("[DONE]".into()).await;
 }
 
 pub async fn ask_handler(
@@ -88,7 +117,8 @@ pub async fn ask_handler(
         Some(v) => v,
         None => return bad_request("cwd requerido"),
     };
-    let base = q.base.unwrap_or_else(|| "main".into());
+    let base = q.base.filter(|base| !base.is_empty());
+    let run_id = q.run_id.filter(|run| !run.is_empty());
     let question = match q.question.filter(|s| !s.trim().is_empty()) {
         Some(v) => v,
         None => return bad_request("question requerida"),
@@ -101,7 +131,7 @@ pub async fn ask_handler(
 
     let (tx, rx) = tokio::sync::mpsc::channel::<String>(64);
     tokio::spawn(async move {
-        ask(&cwd, &base, &agent, &question, tx).await;
+        ask(&cwd, (base.as_deref(), run_id.as_deref()), &agent, &question, tx).await;
     });
 
     let stream = tokio_stream::wrappers::ReceiverStream::new(rx)
@@ -138,4 +168,23 @@ fn bad_request(msg: &str) -> Response {
         .status(StatusCode::BAD_REQUEST)
         .body(Body::from(msg.to_string()))
         .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_answer_reaches_the_client_as_it_comes_and_is_kept_whole() {
+        let (chunks_tx, chunks_rx) = tokio::sync::mpsc::channel(8);
+        let (client_tx, mut client_rx) = tokio::sync::mpsc::channel(8);
+        let kept = tokio::spawn(forward_keeping(chunks_rx, client_tx));
+        for chunk in ["Porque ", "sí."] {
+            chunks_tx.send(chunk.to_string()).await.unwrap();
+        }
+        drop(chunks_tx);
+        assert_eq!(kept.await.unwrap(), "Porque sí.");
+        assert_eq!(client_rx.recv().await.as_deref(), Some("Porque "));
+        assert_eq!(client_rx.recv().await.as_deref(), Some("sí."));
+    }
 }

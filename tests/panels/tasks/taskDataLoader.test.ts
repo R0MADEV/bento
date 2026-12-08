@@ -81,7 +81,9 @@ describe('loadTaskData', () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === 'git_default_branch') return Promise.resolve('main')
       if (command === 'git_fetch_info') return Promise.resolve({ fetchedAt: 0 })
-      if (command === 'docker_list' || command === 'git_ahead_behind') return Promise.resolve('')
+      if (command === 'docker_list') return Promise.resolve([])
+      if (command === 'docker_running_tasks') return Promise.resolve([false, false])
+      if (command === 'git_ahead_behind') return Promise.resolve('')
       if (command === 'git_backup_status') return Promise.resolve({ available: false, different: null, hash: null, short: null, subject: null })
       if (command === 'git_rebase_status') return Promise.resolve({ active: false })
       return Promise.resolve(null)

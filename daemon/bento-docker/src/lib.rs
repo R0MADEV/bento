@@ -21,7 +21,8 @@ pub mod subnet;
 pub mod test_support;
 
 /// Un contenedor tal y como lo cuenta `docker ps`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
+#[serde(default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
 pub struct Container {
@@ -37,6 +38,79 @@ pub struct Container {
 impl Container {
     pub fn is_running(&self) -> bool {
         self.state == "running"
+    }
+}
+
+/// A Docker Compose project and its containers.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
+pub struct ProjectGroup {
+    /// Empty for the containers of no project.
+    pub project: String,
+    pub containers: Vec<Container>,
+}
+
+/// The containers by their compose project, projects A→Z, the ones of no
+/// project last: how every client lists them.
+pub fn group_by_project(containers: &[Container]) -> Vec<ProjectGroup> {
+    let mut groups: Vec<ProjectGroup> = Vec::new();
+    for container in containers {
+        match groups.iter_mut().find(|group| group.project == container.project) {
+            Some(group) => group.containers.push(container.clone()),
+            None => groups.push(ProjectGroup { project: container.project.clone(), containers: vec![container.clone()] }),
+        }
+    }
+    groups.sort_by(|a, b| (a.project.is_empty(), a.project.to_lowercase()).cmp(&(b.project.is_empty(), b.project.to_lowercase())));
+    groups
+}
+
+/// Whether the task at `path` has its stack up: a running container named
+/// after its folder, as compose names them (`<folder>-<service>-1`). The
+/// rule as the app always had it, prefix quirk included: `deitu` also
+/// matches the containers of a `deitu-1646` folder.
+pub fn task_is_running(path: &str, containers: &[Container]) -> bool {
+    task_containers(path, containers).iter().any(Container::is_running)
+}
+
+/// The containers of the task at `path`: named after its folder.
+pub fn task_containers(path: &str, containers: &[Container]) -> Vec<Container> {
+    let folder = path.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+    let prefix = format!("{folder}-");
+    let is_its = |container: &&Container| !folder.is_empty() && container.name.starts_with(&prefix);
+    containers.iter().filter(is_its).cloned().collect()
+}
+
+/// For each task path, whether it runs.
+pub fn running_tasks(paths: &[String], containers: &[Container]) -> Vec<bool> {
+    paths.iter().map(|path| task_is_running(path, containers)).collect()
+}
+
+#[cfg(test)]
+mod running_tests {
+    use super::*;
+
+    fn container(name: &str, state: &str) -> Container {
+        Container { name: name.into(), state: state.into(), ..Container::default() }
+    }
+
+    #[test]
+    fn containers_go_by_project_a_to_z_with_the_loose_ones_last() {
+        let c = |name: &str, project: &str| Container { name: name.into(), project: project.into(), ..Container::default() };
+        let groups = group_by_project(&[c("a", "zeta"), c("b", ""), c("d", "alpha"), c("e", "zeta")]);
+        let read: Vec<(&str, Vec<&str>)> = groups.iter().map(|g| (g.project.as_str(), g.containers.iter().map(|c| c.name.as_str()).collect())).collect();
+        assert_eq!(read, [("alpha", vec!["d"]), ("zeta", vec!["a", "e"]), ("", vec!["b"])]);
+    }
+
+    #[test]
+    fn a_task_runs_while_a_container_named_after_its_folder_does() {
+        let containers = [container("deitu-1646-app-1", "running"), container("deitu-996-app-1", "exited")];
+        assert!(task_is_running("/r/deitu-1646/", &containers), "the trailing slash does not matter");
+        assert!(!task_is_running("/r/deitu-996", &containers), "stopped");
+        assert!(!task_is_running("/r/otra", &containers));
+        assert!(task_is_running("/r/deitu", &containers), "the app's prefix quirk, kept");
+        assert_eq!(running_tasks(&["/r/deitu-1646".into(), "/r/otra".into()], &containers), [true, false]);
+        assert_eq!(task_containers("/r/deitu-996/", &containers), [container("deitu-996-app-1", "exited")], "stopped ones too");
     }
 }
 

@@ -2,6 +2,8 @@
 //! (se abren con cualquier editor), versionables con git e importables desde
 //! Notion u Obsidian. Sin UI: las usan el desktop, el daemon y el CLI.
 
+pub mod note;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

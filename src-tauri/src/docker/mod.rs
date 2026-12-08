@@ -14,20 +14,36 @@ pub(crate) mod isolate;
 
 
 
-pub use bento_docker::{docker_bin, docker_output, is_safe_container};
+pub use bento_docker::{docker_bin, is_safe_container};
 
 // These shell out to docker, which can take seconds (restart stops + starts the
 // container). They're `async` + run on a blocking pool so the UI thread never
 // freezes while waiting.
 
+/// Every container, read and parsed by `bento_docker`, as the daemon lists
+/// them for the CLI and the phone.
 #[tauri::command]
-pub async fn docker_list() -> String {
-    tauri::async_runtime::spawn_blocking(|| {
-        // El frontend sigue recibiendo el texto crudo, que es lo que ya parsea.
-        docker_output(&["ps", "-a", "--format", "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.Label \"com.docker.compose.project\"}}"]).unwrap_or_default()
-    })
-    .await
-    .unwrap_or_default()
+pub async fn docker_list() -> Vec<bento_docker::Container> {
+    tauri::async_runtime::spawn_blocking(bento_docker::list).await.unwrap_or_default()
+}
+
+/// For each task path, whether its stack is up, by the rule every client
+/// uses (`bento_docker::task_is_running`).
+/// The containers by compose project, as every client lists them.
+#[tauri::command]
+pub fn docker_groups(containers: Vec<bento_docker::Container>) -> Vec<bento_docker::ProjectGroup> {
+    bento_docker::group_by_project(&containers)
+}
+
+/// The containers of the task at `path`, by the same rule.
+#[tauri::command]
+pub fn docker_task_containers(path: String, containers: Vec<bento_docker::Container>) -> Vec<bento_docker::Container> {
+    bento_docker::task_containers(&path, &containers)
+}
+
+#[tauri::command]
+pub fn docker_running_tasks(paths: Vec<String>, containers: Vec<bento_docker::Container>) -> Vec<bool> {
+    bento_docker::running_tasks(&paths, &containers)
 }
 
 async fn run_action(action: &'static str, id: String) -> Result<(), String> {
@@ -168,32 +184,11 @@ pub async fn docker_compose_up(worktree_path: String) -> Result<(), String> {
 /// Silently succeeds if there is no compose file or Docker is not available.
 #[tauri::command]
 pub async fn docker_compose_down(worktree_path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let compose_file = format!("{}/docker-compose.yml", worktree_path);
-        if !std::path::Path::new(&compose_file).exists() {
-            return Ok(()); // no compose project — nothing to do
-        }
-        let bin = match docker_bin() {
-            Some(b) => b,
-            None => return Ok(()), // docker not available
-        };
-        // `docker compose` (v2 plugin) preferred; fall back to `docker-compose` (v1).
-        let out = Command::new(&bin)
-            .args(["compose", "down", "--remove-orphans"])
-            .current_dir(&worktree_path)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            // "no configuration file provided" means nothing was running — not an error.
-            if !err.contains("no configuration file") {
-                return Err(err);
-            }
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    // Shared with the daemon, which stops a task's stack the same way when
+    // the CLI deletes it.
+    tauri::async_runtime::spawn_blocking(move || bento_docker::compose::down_task(&worktree_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 // Stream `docker compose logs -f` for all services; emits to event `docker-compose-logs-<dir>`.

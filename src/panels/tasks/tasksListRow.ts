@@ -9,6 +9,7 @@ import { fetchIssue, fetchTransitions, applyTransition, browseUrl } from './task
 import type { RecipeApplyResult } from './TaskDockerView'
 import type { RewritePreflight } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
+import { badgeSlots, loadTaskBadges, paintBadges } from './taskRowBadges'
 import { taskGit } from './taskGitClient'
 import { taskRowActions } from './TaskRowActions'
 import type { TasksPanelCtx } from './tasksPanelContext'
@@ -79,10 +80,16 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     left.append(branchEl, pathEl)
   }
 
-  const badge = Object.assign(document.createElement('span'), {
-    className: `tasks-badge${changes > 0 ? ' tasks-badge--dirty' : ''}`,
-    textContent: changes > 0 ? taskT('changes', { count: changes }) : taskT('clean'),
-  })
+  // Which badges show is the shared rule's (`taskRowBadges`); the slots are
+  // here so the row's clicks and flashes have something to hold on to.
+  const slots = badgeSlots()
+  const badge = slots.changes
+  const facts = {
+    changes, ahead: ab?.ahead ?? 0, behind: ab?.behind ?? 0, upstreamState: upstream?.state ?? '', upstreamBehind: upstream?.behind ?? 0,
+    pr: pr ?? undefined, rebaseActive: !!rebase?.active, rebaseCurrent: rebase?.current ?? undefined, rebaseTotal: rebase?.total ?? undefined,
+    backupDiffers: !!(backup?.available && backup.different),
+  }
+  void loadTaskBadges(facts).then(list => paintBadges(slots, list, { base: worktreeBase, pr, upstream, backup })).catch(() => {})
   const recipeEl = document.createElement('span')
   if (!isMain) {
     void invoke<RecipeApplyResult | null>('devcontainer_recipe_status', {
@@ -109,72 +116,9 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     setTimeout(() => { badge.textContent = prev; badge.className = prevCls }, ms)
   }
 
-  // Ahead/behind indicator — orange when behind (needs sync)
-  const abEl = document.createElement('span')
-  abEl.className = 'tasks-ahead-behind'
-  if (ab && (ab.ahead > 0 || ab.behind > 0)) {
-    if (ab.behind > 0) abEl.classList.add('tasks-behind')
-    const parts: string[] = []
-    if (ab.ahead > 0) parts.push(`↑${ab.ahead}`)
-    if (ab.behind > 0) parts.push(`↓${ab.behind}`)
-    abEl.textContent = parts.join(' ')
-    abEl.title = taskT('aheadBehindTitle', { ahead: ab.ahead, behind: ab.behind, branch: worktreeBase })
-  }
-
-  // PR status badge
-  const prEl = document.createElement('span')
-  if (pr) {
-    const stateMap: Record<string, string> = { OPEN: 'tasks-pr-open', DRAFT: 'tasks-pr-draft', MERGED: 'tasks-pr-merged', CLOSED: 'tasks-pr-closed' }
-    const labelMap: Record<string, string> = {
-      OPEN: taskT('openPrShort'),
-      DRAFT: taskT('draftPrShort'),
-      MERGED: taskT('mergedPrShort'),
-      CLOSED: taskT('closedPr'),
-    }
-    prEl.className = `tasks-pr-badge ${stateMap[pr.state] ?? ''}`
-    // El recuento lo trae ya el propio PR, calculado en `bento_review::pr`.
-    const checks = pr.checks
-    prEl.textContent = checks.failed ? taskT('failedChecks', { count: checks.failed })
-      : checks.pending ? taskT('pendingChecks', { count: checks.pending })
-        : labelMap[pr.state] ?? taskT('openPrShort')
-    const prSignals = [
-      pr.baseRefName ? `base: ${pr.baseRefName}` : '',
-      pr.mergeable === 'CONFLICTING' ? taskT('baseConflicts') : '',
-      pr.reviewDecision === 'APPROVED' ? taskT('approved') : pr.reviewDecision === 'CHANGES_REQUESTED' ? taskT('changesRequested') : pr.reviewDecision === 'REVIEW_REQUIRED' ? taskT('reviewPending') : '',
-      checks.failed ? taskT('failingChecks', { count: checks.failed }) : checks.pending ? taskT('checksPending', { count: checks.pending }) : checks.total ? taskT('checksPassed') : '',
-    ].filter(Boolean)
-    prEl.title = `${pr.title}${prSignals.length ? ` · ${prSignals.join(' · ')}` : ''}`
-    if (checks.failed || pr.mergeable === 'CONFLICTING') prEl.classList.add('tasks-pr-checks-failed')
-    prEl.addEventListener('click', e => { e.stopPropagation(); openUrl(pr.url).catch(() => {}) })
-  }
-
-  const backupEl = document.createElement('span')
-  if (backup?.available && backup.different) {
-    backupEl.className = 'tasks-backup-badge'
-    backupEl.textContent = taskT('backupBadge')
-    backupEl.title = `${backup.short ?? ''} ${backup.subject ?? ''}`.trim()
-  }
-  const rebaseEl = document.createElement('span')
-  if (rebase?.active) {
-    rebaseEl.className = 'tasks-rebase-badge'
-    rebaseEl.textContent = rebase.total
-      ? taskT('rebaseProgress', { current: rebase.current ?? 0, total: rebase.total })
-      : taskT('pausedRebase')
-    rebaseEl.title = taskT('resumeRebaseHint')
-    rebaseEl.addEventListener('click', e => { e.stopPropagation(); selectRow(ctx, row); showRebasePaused(ctx, wt, rebase) })
-  }
-  const upstreamEl = document.createElement('span')
-  if (upstream?.state === 'diverged') {
-    upstreamEl.className = 'tasks-upstream-badge tasks-upstream-badge--diverged'
-    upstreamEl.textContent = taskT('rewrittenHistory')
-    upstreamEl.title = taskT('localRemoteCommits', { local: upstream.ahead, remote: upstream.behind })
-  } else if (upstream?.state === 'behind') {
-    upstreamEl.className = 'tasks-upstream-badge tasks-upstream-badge--behind'
-    upstreamEl.textContent = taskT('remoteAhead', { count: upstream.behind })
-  } else if (upstream?.state === 'unpublished') {
-    upstreamEl.className = 'tasks-upstream-badge'
-    upstreamEl.textContent = taskT('unpublished')
-  }
+  // The pr and the paused rebase open their own views when clicked.
+  if (pr) slots.pr.addEventListener('click', e => { e.stopPropagation(); openUrl(pr.url).catch(() => {}) })
+  if (rebase?.active) slots.rebase.addEventListener('click', e => { e.stopPropagation(); selectRow(ctx, row); showRebasePaused(ctx, wt, rebase) })
 
   const runSync = async (mode: 'fetch' | 'merge' | 'rebase'): Promise<void> => {
     if (mode === 'rebase') {
@@ -231,7 +175,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
         await applyTransition(issue.key, t.id, ctx.jiraCfg!).catch(() => {})
         const updated = await fetchIssue(issue.key, ctx.jiraCfg!)
         ctx.issueMap.set(wt.path, updated)
-        applyFilter(ctx)
+        void applyFilter(ctx)
       },
     })))
   }
@@ -401,7 +345,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
   // always predominates and never gets crowded out. Empty ones are hidden by CSS.
   const badges = document.createElement('div')
   badges.className = 'tasks-row-badges'
-  badges.append(abEl, prEl, rebaseEl, upstreamEl, backupEl, recipeEl, badge)
+  badges.append(slots.aheadBehind, slots.pr, slots.rebase, slots.upstream, slots.backup, recipeEl, slots.changes)
   left.appendChild(badges)
 
   // Row: status dot · name/path/badges column · always-visible actions menu.

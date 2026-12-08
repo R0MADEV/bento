@@ -408,8 +408,29 @@ pub fn delete_comment(cwd: &str, pr: u64, id: u64) -> Result<(), String> {
 
 // ── Review comments (inline, anchored to a file and line) ─────────────────────
 
+/// Each comment carries `anchor`, the line every client draws it under.
 pub fn list_review_comments(cwd: &str, pr: u64) -> Result<Value, String> {
-    gh_json(cwd, &["api", "--paginate", &format!("repos/{{owner}}/{{repo}}/pulls/{pr}/comments")])
+    gh_json(cwd, &["api", "--paginate", &format!("repos/{{owner}}/{{repo}}/pulls/{pr}/comments")]).map(anchored)
+}
+
+/// The line of the new code a comment sits under: `line`, or for one on code
+/// that changed since, the `original_line` it was written on.
+pub fn comment_line(comment: &Value) -> Option<u64> {
+    comment.get("line").filter(|line| !line.is_null()).or_else(|| comment.get("original_line")).and_then(Value::as_u64)
+}
+
+/// The comments with their `anchor` (`comment_line`) written in.
+pub fn anchored(mut comments: Value) -> Value {
+    for comment in comments.as_array_mut().into_iter().flatten() {
+        comment["anchor"] = comment_line(comment).map_or(Value::Null, Value::from);
+    }
+    comments
+}
+
+/// Who wrote something on GitHub: `user.login` in the REST answers,
+/// `author.login` in `gh pr view`'s.
+pub fn author_login(entry: &Value) -> Option<&str> {
+    ["user", "author"].iter().find_map(|key| entry.get(*key)?.get("login")?.as_str())
 }
 
 /// Posts an inline comment on `file`:`line` (optionally a range starting at
@@ -487,6 +508,28 @@ pub fn reply_review_comment(cwd: &str, pr: u64, id: u64, body: &str) -> Result<S
 /// esto la CLI habría inventado otro formato para lo mismo.
 pub fn file_comment_body(path: &str, body: &str) -> String {
     format!("**{path}**\n\n{}", body.trim())
+}
+
+#[cfg(test)]
+mod comment_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_comment_sits_on_its_line_or_where_it_was_written() {
+        assert_eq!(comment_line(&json!({ "line": 7, "original_line": 3 })), Some(7));
+        assert_eq!(comment_line(&json!({ "line": null, "original_line": 3 })), Some(3), "its code changed since");
+        assert_eq!(comment_line(&json!({})), None);
+        let anchored = anchored(json!([{ "line": null, "original_line": 3 }]));
+        assert_eq!(anchored[0]["anchor"], 3);
+    }
+
+    #[test]
+    fn the_author_is_read_from_either_answer() {
+        assert_eq!(author_login(&json!({ "user": { "login": "ana" } })), Some("ana"));
+        assert_eq!(author_login(&json!({ "author": { "login": "luis" } })), Some("luis"));
+        assert_eq!(author_login(&json!({})), None);
+    }
 }
 
 #[cfg(test)]

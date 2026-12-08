@@ -1,27 +1,63 @@
-import { describe, expect, it } from 'vitest'
-import { shouldAdoptTerminal } from '../../../src/panels/agents/terminalAdoption'
+import { describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(async (_cmd: string, _args?: unknown): Promise<unknown> => 'task:/r/wt') }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
+
+import { scopeOfTask, shouldAdoptTerminal } from '../../../src/panels/agents/terminalAdoption'
 
 describe('shouldAdoptTerminal', () => {
   const known = new Set(['pty-agent-mine'])
+  const main = { adoptsGeneral: true, scope: null }
+  const worktreeHub = { adoptsGeneral: false, scope: 'task:/r/wt' }
+  const general = (id: string) => ({ id, scope: null })
 
   it('adopts a shell opened from the phone', () => {
-    expect(shouldAdoptTerminal('pty-mobile-3', known, true)).toBe(true)
+    expect(shouldAdoptTerminal(general('pty-mobile-3'), known, main)).toBe(true)
   })
 
   it('adopts a terminal opened from the CLI', () => {
-    expect(shouldAdoptTerminal('pty-7', known, true)).toBe(true)
+    expect(shouldAdoptTerminal(general('pty-7'), known, main)).toBe(true)
   })
 
   it('skips a terminal the panel already tracks', () => {
-    expect(shouldAdoptTerminal('pty-agent-mine', known, true)).toBe(false)
+    expect(shouldAdoptTerminal(general('pty-agent-mine'), known, main)).toBe(false)
   })
 
   it('skips an agent another desktop panel owns', () => {
-    expect(shouldAdoptTerminal('pty-agent-other', known, true)).toBe(false)
+    expect(shouldAdoptTerminal(general('pty-agent-other'), known, main)).toBe(false)
   })
 
-  it('adopts nothing in a panel that does not adopt (a worktree hub)', () => {
-    expect(shouldAdoptTerminal('pty-mobile-3', known, false)).toBe(false)
-    expect(shouldAdoptTerminal('pty-7', known, false)).toBe(false)
+  it('leaves a task terminal out of the main hub', () => {
+    expect(shouldAdoptTerminal({ id: 'pty-7', scope: 'task:/r/wt' }, known, main)).toBe(false)
+  })
+
+  it('a worktree hub takes its task terminals, wherever they were opened', () => {
+    expect(shouldAdoptTerminal({ id: 'pty-7', scope: 'task:/r/wt' }, known, worktreeHub)).toBe(true)
+    expect(shouldAdoptTerminal({ id: 'pty-agent-x', scope: 'task:/r/wt' }, known, worktreeHub)).toBe(true)
+  })
+
+  it('a worktree hub takes nothing else', () => {
+    expect(shouldAdoptTerminal({ id: 'pty-8', scope: 'task:/r/other' }, known, worktreeHub)).toBe(false)
+    expect(shouldAdoptTerminal(general('pty-mobile-3'), known, worktreeHub)).toBe(false)
+  })
+
+  it('a hub that does not know its scope yet adopts nothing', () => {
+    expect(shouldAdoptTerminal({ id: 'pty-7', scope: 'task:/r/wt' }, known, { adoptsGeneral: false, scope: null })).toBe(false)
+  })
+})
+
+describe('scopeOfTask', () => {
+  it('asks the daemon how it spells the task scope, once', async () => {
+    const scope = scopeOfTask('/r/wt/')
+    expect(scope()).toBeNull()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(scope()).toBe('task:/r/wt')
+    expect(mocks.invoke).toHaveBeenCalledWith('task_scope', { path: '/r/wt/' })
+  })
+
+  it('a panel with no task has no scope and asks nothing', () => {
+    mocks.invoke.mockClear()
+    expect(scopeOfTask()()).toBeNull()
+    expect(mocks.invoke).not.toHaveBeenCalled()
   })
 })

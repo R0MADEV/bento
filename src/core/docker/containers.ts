@@ -1,25 +1,29 @@
+import { invoke } from '@tauri-apps/api/core'
 // La forma la define `bento_docker::Container`, que es quien la produce.
 export type { Container } from '../../generated/bindings/Container'
 import type { Container } from '../../generated/bindings/Container' 
 
-export interface ProjectGroup {
-  project: string
-  containers: Container[]
+export type { ProjectGroup } from '../../generated/bindings/ProjectGroup'
+import type { ProjectGroup } from '../../generated/bindings/ProjectGroup'
+
+// Every container, read and parsed in Rust (`bento_docker::list`), as the
+// daemon lists them for the CLI and the phone. None when docker cannot answer.
+export function loadContainers(): Promise<Container[]> {
+  return invoke<Container[]>('docker_list').then(list => Array.isArray(list) ? list : []).catch(() => [])
 }
 
-// Parse docker ps with the compose project label appended as the 7th field.
-export function parseContainers(raw: string): Container[] {
-  return raw
-    .split('\n')
-    .map(l => l.trim())
-    .filter(Boolean)
-    .map(line => {
-      const [id = '', name = '', image = '', state = '', status = '', ports = '', project = ''] = line.split('|')
-      return {
-        id: id.trim(), name: name.trim(), image: image.trim(), state: state.trim(),
-        status: status.trim(), ports: ports.trim(), project: project.trim(),
-      }
-    })
+// The containers of the task at `path` (`bento_docker::task_containers`).
+export async function taskContainers(path: string): Promise<Container[]> {
+  const containers = await loadContainers()
+  const mine = await invoke<Container[]>('docker_task_containers', { path, containers }).catch(() => [])
+  return Array.isArray(mine) ? mine : []
+}
+
+// Which of `paths` (tasks) have their stack up, by the rule every client uses
+// (`bento_docker::task_is_running`).
+export async function runningTaskPaths(paths: string[], containers: Container[]): Promise<Set<string>> {
+  const running = await invoke<boolean[]>('docker_running_tasks', { paths, containers }).catch(() => [] as boolean[])
+  return new Set(Array.isArray(running) ? paths.filter((_, index) => running[index]) : [])
 }
 
 export function isRunning(c: Container): boolean {
@@ -30,19 +34,9 @@ export function runningCount(containers: Container[]): number {
   return containers.filter(isRunning).length
 }
 
-// Group containers by their Docker Compose project, projects sorted A→Z, with
-// standalone containers (no project) collected last under the empty key.
-export function groupByProject(containers: Container[]): ProjectGroup[] {
-  const map = new Map<string, Container[]>()
-  for (const c of containers) {
-    const key = c.project || ''
-    if (!map.has(key)) map.set(key, [])
-    map.get(key)!.push(c)
-  }
-  const named = [...map.entries()]
-    .filter(([k]) => k !== '')
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([project, containers]) => ({ project, containers }))
-  const orphans = map.get('')
-  return orphans ? [...named, { project: '', containers: orphans }] : named
+// The containers by compose project, A→Z, loose ones last
+// (`bento_docker::group_by_project`), as every client lists them.
+export async function groupByProject(containers: Container[]): Promise<ProjectGroup[]> {
+  const groups = await invoke<ProjectGroup[]>('docker_groups', { containers }).catch(() => [] as ProjectGroup[])
+  return Array.isArray(groups) ? groups : []
 }

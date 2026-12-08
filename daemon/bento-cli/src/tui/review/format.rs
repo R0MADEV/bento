@@ -2,42 +2,23 @@
 use serde_json::Value;
 
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) enum FileFilter {
-    All,
-    Added,
-    Modified,
-    Deleted,
+/// What each filter lets through is `bento_review::file_filter`'s, the rule
+/// every client filters a review's files by; here only how they read.
+pub(super) use bento_review::file_filter::FileFilter;
+
+/// `f` goes to the next filter of those `offered`, round to the first.
+pub(super) fn next_filter(current: FileFilter, offered: &[FileFilter]) -> FileFilter {
+    let next = offered.iter().position(|filter| *filter == current).and_then(|at| offered.get(at + 1));
+    next.or(offered.first()).copied().unwrap_or_default()
 }
 
-impl FileFilter {
-    pub(super) fn next(self) -> Self {
-        match self {
-            FileFilter::All => FileFilter::Added,
-            FileFilter::Added => FileFilter::Modified,
-            FileFilter::Modified => FileFilter::Deleted,
-            FileFilter::Deleted => FileFilter::All,
-        }
-    }
-
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            FileFilter::All => "All",
-            FileFilter::Added => "Added",
-            FileFilter::Modified => "Modified",
-            FileFilter::Deleted => "Deleted",
-        }
-    }
-}
-
-/// Matches the desktop panel's filter chips: Added = `A`, Deleted = `D`,
-/// everything else (M, R, ...) counts as Modified.
-pub(super) fn file_matches_filter(status: &str, filter: FileFilter) -> bool {
+pub(super) fn filter_label(filter: FileFilter) -> &'static str {
     match filter {
-        FileFilter::All => true,
-        FileFilter::Added => status == "A",
-        FileFilter::Deleted => status == "D",
-        FileFilter::Modified => status != "A" && status != "D",
+        FileFilter::All => "All",
+        FileFilter::Added => "Added",
+        FileFilter::Modified => "Modified",
+        FileFilter::Deleted => "Deleted",
+        FileFilter::Commented => "Comentados",
     }
 }
 
@@ -61,12 +42,14 @@ pub(super) fn next_optional_agent(current: Option<&str>) -> Option<String> {
 
 /// El estado de los checks de CI, en una línea por check. Sin esto había que
 /// salir a GitHub para saber si el PR pasaba.
-/// Cómo va la CI en una palabra, contando sobre los checks ya formateados:
-/// el escritorio pone un `× CI` al lado del título y el detalle a un clic.
-pub(super) fn checks_badge(checks: &str) -> String {
-    let failed = checks.lines().filter(|l| l.contains('✗')).count();
-    match failed {
-        0 if checks.trim().is_empty() => "sin CI".to_string(),
+/// Cómo va la CI en una palabra (`review.pr_checks`), por el informe del core
+/// (`bento_review::pr::checks_report`), el que usa el escritorio: el
+/// escritorio pone un `× CI` al lado del título y el detalle a un clic.
+pub(super) fn checks_badge(data: &Value) -> String {
+    let checks: Vec<bento_review::pr::PrCheck> = serde_json::from_value(data.clone()).unwrap_or_default();
+    let report = bento_review::pr::checks_report(&checks);
+    match report.failed {
+        0 if report.total == 0 => "sin CI".to_string(),
         0 => "✓ CI".to_string(),
         n => format!("✗ CI ({n} fallan)"),
     }
@@ -117,7 +100,7 @@ pub(super) fn format_review_comments(data: &Value) -> String {
     let mut out = String::from("\n## Comentarios en línea\n\n");
     for c in comments {
         let path = c.get("path").and_then(Value::as_str).unwrap_or("?");
-        let line = c.get("line").or_else(|| c.get("original_line")).and_then(Value::as_u64);
+        let line = bento_review::pr::comment_line(c);
         let body = c.get("body").and_then(Value::as_str).unwrap_or("");
         let location = match line {
             Some(line) => format!("{path}:{line}"),
@@ -131,7 +114,7 @@ pub(super) fn format_review_comments(data: &Value) -> String {
 /// The GitHub REST payload for a comment/review author. Both endpoints nest
 /// it under `user`, unlike `gh pr view --json`, which nests it under `author`.
 fn author_of(entry: &Value) -> &str {
-    entry.get("user").and_then(|u| u.get("login")).and_then(Value::as_str).unwrap_or("?")
+    bento_review::pr::author_login(entry).unwrap_or("?")
 }
 
 /// Renders `{"comments": [...], "reviews": [...]}` (as returned by
@@ -184,22 +167,6 @@ pub(super) fn diff_rows(diff: &str) -> Vec<DiffRow> {
         .collect()
 }
 
-/// La tecla que una línea de la cabecera del raíl anuncia entre paréntesis al
-/// final: "Agente: claude (g)". Se lee de lo que está pintado, así que un clic
-/// hace exactamente lo mismo que la tecla y no hay una segunda tabla que se
-/// desincronice del dibujo. Una línea que no anuncia ninguna no es un botón.
-pub(super) fn key_in(line: &str) -> Option<crossterm::event::KeyCode> {
-    use crossterm::event::KeyCode;
-
-    let inside = line.trim_end().strip_suffix(')')?.rsplit_once('(')?.1.to_string();
-    if let Some(number) = inside.strip_prefix('F') {
-        return number.parse().ok().map(KeyCode::F);
-    }
-    let mut chars = inside.chars();
-    let key = chars.next()?;
-    chars.next().is_none().then_some(KeyCode::Char(key))
-}
-
 /// Las carpetas que hay dentro de `path`, con ".." delante cuando hay dónde
 /// subir. Las ocultas fuera: elegir `.git` como proyecto no es lo que nadie
 /// quiere, y ensucian la lista.
@@ -219,13 +186,6 @@ pub(super) fn subdirs(path: &std::path::Path) -> Vec<String> {
         true => std::iter::once("..".to_string()).chain(rows).collect(),
         false => rows,
     }
-}
-
-/// Si una carpeta es un repositorio. Se mira su `.git` en vez de preguntarle a
-/// git: esto se llama una vez por fila de la lista, y arrancar un proceso por
-/// carpeta para pintar un punto no sale a cuenta.
-pub(super) fn is_repo(path: &std::path::Path) -> bool {
-    path.join(".git").exists()
 }
 
 /// One saved review, in a line: when it was made, what it is about, and
@@ -268,11 +228,15 @@ mod tests {
     fn the_ci_badge_counts_what_failed() {
         // El detalle no cabe en una franja de una línea; lo que hay que ver de
         // un vistazo es si se puede aprobar o no.
-        let checks = "\n## Checks\n\n- ✗ jenkins (ERROR)\n- ✗ cypress (FAILURE)\n- ✓ build (SUCCESS)\n";
+        let checks = serde_json::json!([
+            { "name": "jenkins", "state": "ERROR" },
+            { "name": "cypress", "conclusion": "FAILURE" },
+            { "name": "build", "conclusion": "SUCCESS" },
+        ]);
 
-        assert_eq!(super::checks_badge(checks), "✗ CI (2 fallan)");
-        assert_eq!(super::checks_badge("- ✓ build (SUCCESS)"), "✓ CI");
-        assert_eq!(super::checks_badge(""), "sin CI", "un PR sin CI no es un PR roto");
+        assert_eq!(super::checks_badge(&checks), "✗ CI (2 fallan)");
+        assert_eq!(super::checks_badge(&serde_json::json!([{ "name": "build", "conclusion": "SUCCESS" }])), "✓ CI");
+        assert_eq!(super::checks_badge(&Value::Null), "sin CI", "un PR sin CI no es un PR roto");
     }
 
     #[test]
@@ -363,25 +327,13 @@ mod tests {
     }
 
     #[test]
-    fn file_filter_cycles_all_added_modified_deleted() {
-        assert_eq!(FileFilter::All.next(), FileFilter::Added);
-        assert_eq!(FileFilter::Added.next(), FileFilter::Modified);
-        assert_eq!(FileFilter::Modified.next(), FileFilter::Deleted);
-        assert_eq!(FileFilter::Deleted.next(), FileFilter::All);
-    }
-
-    #[test]
-    fn file_matches_filter_buckets_renamed_as_modified() {
-        assert!(file_matches_filter("R", FileFilter::Modified));
-        assert!(!file_matches_filter("R", FileFilter::Added));
-        assert!(!file_matches_filter("R", FileFilter::Deleted));
-    }
-
-    #[test]
-    fn file_matches_filter_all_accepts_everything() {
-        for status in ["A", "M", "D", "R", "?"] {
-            assert!(file_matches_filter(status, FileFilter::All));
-        }
+    fn f_walks_the_filters_offered_round_to_the_first() {
+        let four = [FileFilter::All, FileFilter::Added, FileFilter::Modified, FileFilter::Deleted];
+        assert_eq!(next_filter(FileFilter::All, &four), FileFilter::Added);
+        assert_eq!(next_filter(FileFilter::Deleted, &four), FileFilter::All);
+        let five = [four.as_slice(), &[FileFilter::Commented]].concat();
+        assert_eq!(next_filter(FileFilter::Deleted, &five), FileFilter::Commented);
+        assert_eq!(next_filter(FileFilter::Commented, &four), FileFilter::All, "one no longer offered starts over");
     }
 
     #[test]

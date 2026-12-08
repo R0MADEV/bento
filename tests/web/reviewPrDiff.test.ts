@@ -10,7 +10,7 @@ const SOURCES = [
 
 interface Client {
   paintPRDiff: (text: string) => Promise<void>
-  prLineComments: Array<{ path: string, line: number, body: string, user?: { login: string } }>
+  prLineComments: Array<{ path: string, line: number, anchor?: number, body: string, user?: { login: string } }>
   prThreads: unknown[]
   splitView: boolean
   q: string
@@ -66,7 +66,8 @@ describe('el diff de un PR en el móvil', () => {
 
   it('pone los comentarios de una línea bajo ella en las dos vistas', async () => {
     const client = load()
-    client.prLineComments = [{ path: 'src/a.ts', line: 2, body: 'esto sobra', user: { login: 'yo' } }]
+    // As the daemon answers: with the line it anchors to (`anchor`).
+    client.prLineComments = [{ path: 'src/a.ts', line: 2, anchor: 2, body: 'esto sobra', user: { login: 'yo' } }]
     for (const split of [false, true]) {
       document.body.innerHTML = '<div id="rv-pr-diff-content"></div>'
       client.splitView = split

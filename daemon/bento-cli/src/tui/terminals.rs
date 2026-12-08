@@ -46,15 +46,8 @@ pub(super) fn cwd_for_new(items: &[TerminalInfo], selected: usize, fallback: &st
         .unwrap_or_else(|| fallback.to_string())
 }
 
-pub(super) fn draw_list(
-    frame: &mut ratatui::Frame,
-    items: &[TerminalInfo],
-    selected: usize,
-    sidebar_width: u16,
-    status: &str,
-    list: ListState,
-) {
-    draw_chrome(frame, items, selected, sidebar_width, status, None, list);
+pub(super) fn draw_list(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], selected: usize, sidebar_width: u16, status: &str, list: ListState) {
+    draw_chrome(frame, area, items, selected, sidebar_width, status, None, list);
 }
 
 /// Everything around the right column's contents: the rail, the status line
@@ -78,19 +71,12 @@ struct Attachment<'a> {
     searching: Option<&'a str>,
 }
 
-fn draw_chrome(
-    frame: &mut ratatui::Frame,
-    items: &[TerminalInfo],
-    selected: usize,
-    sidebar_width: u16,
-    status: &str,
-    attached: Option<Attachment>,
-    list: ListState,
-) {
+#[allow(clippy::too_many_arguments)]
+fn draw_chrome(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], selected: usize, sidebar_width: u16, status: &str, attached: Option<Attachment>, list: ListState) {
     // The status line only takes room when it has something to say, so a
     // working panel is not permanently one row shorter for nothing.
     let status_height = u16::from(!status.is_empty());
-    let body = Layout::vertical([Constraint::Min(1), Constraint::Length(status_height)]).split(frame.area());
+    let body = Layout::vertical([Constraint::Min(1), Constraint::Length(status_height)]).split(area);
     if status_height > 0 {
         let line = Line::from(Span::styled(status, Style::new().fg(Color::Red)));
         frame.render_widget(Paragraph::new(line), body[1]);
@@ -107,7 +93,7 @@ fn draw_chrome(
                 false => t.title.clone(),
             },
             detail: location(&t.cwd, t.branch.as_deref(), sidebar_width),
-            status: ItemStatus::Active,
+            status: ItemStatus::Active, badges: Vec::new(),
         })
         .collect();
     Sidebar {
@@ -152,18 +138,11 @@ pub(super) fn terminal_area(frame: Rect, sidebar_width: u16, status: &str) -> Re
 
 /// The panel while a terminal is attached: the rail stays put on the left and
 /// the emulated screen is drawn into the right column.
-pub(super) fn draw_attached(
-    frame: &mut ratatui::Frame,
-    items: &[TerminalInfo],
-    selected: usize,
-    sidebar_width: u16,
-    status: &str,
-    screen: &super::screen::Screen,
-    searching: Option<&str>,
-) {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_attached(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], selected: usize, sidebar_width: u16, status: &str, screen: &super::screen::Screen, searching: Option<&str>) {
     let attachment = Attachment { looking_back: screen.is_scrolled_back(), searching };
-    draw_chrome(frame, items, selected, sidebar_width, status, Some(attachment), ListState { profile: None, resizing: false, renaming: None, preview: None });
-    let area = terminal_area(frame.area(), sidebar_width, status);
+    draw_chrome(frame, area, items, selected, sidebar_width, status, Some(attachment), ListState { profile: None, resizing: false, renaming: None, preview: None });
+    let area = terminal_area(area, sidebar_width, status);
     screen.render(frame, area);
     if let Some((x, y)) = screen.cursor_in(area) {
         frame.set_cursor_position((x, y));
@@ -228,12 +207,22 @@ fn location(cwd: &str, branch: Option<&str>, sidebar_width: u16) -> String {
     format!("{} · {branch}", short_cwd(cwd, sidebar_width.saturating_sub(branch_width)))
 }
 
+/// What a paste sends: newlines as the Enter a terminal sends, inside the
+/// brackets when the program asked for them.
+pub(super) fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
+    let body = text.replace("\x1b[201~", "").replace("\r\n", "\r").replace('\n', "\r");
+    match bracketed {
+        true => format!("\x1b[200~{body}\x1b[201~").into_bytes(),
+        false => body.into_bytes(),
+    }
+}
+
 /// Whether a mouse event belongs to the program in the terminal rather than
 /// to the panel: it asked for the mouse and the pointer is on its screen. The
 /// rail stays the panel's, or no other terminal could be chosen with a click
-/// while an agent that tracks the mouse is open.
-pub(super) fn is_for_program(wants_mouse: bool, mouse: crossterm::event::MouseEvent, terminal: Rect) -> bool {
-    wants_mouse && terminal.contains(ratatui::layout::Position::new(mouse.column, mouse.row))
+/// while an agent that tracks the mouse is open; nor is a held rail edge's.
+pub(super) fn is_for_program((wants_mouse, rail_held): (bool, bool), mouse: crossterm::event::MouseEvent, terminal: Rect) -> bool {
+    wants_mouse && !rail_held && terminal.contains(ratatui::layout::Position::new(mouse.column, mouse.row))
 }
 
 /// Whether a terminal of `size` (rows, cols) is too big to be seen whole in
@@ -275,6 +264,7 @@ pub(super) async fn rail_click(
     let (cwd, shell) = open;
     let index = match rail.handle(mouse)? {
         super::rail::RailClick::Select(index) => index,
+        super::rail::RailClick::Group(_) => return None,
         super::rail::RailClick::Action => {
             let where_to = cwd_for_new(items, *selected, cwd);
             match new_agent(&where_to, shell).await {
@@ -342,6 +332,7 @@ pub(super) async fn fetch_terminals() -> std::io::Result<Vec<TerminalInfo>> {
         .cloned()
         .unwrap_or_default()
         .into_iter()
+        .filter(super::dock::is_general)
         .map(|v| TerminalInfo {
             pty_id: v.get("pty_id").and_then(Value::as_str).unwrap_or_default().to_string(),
             title: v.get("title").and_then(Value::as_str).unwrap_or_default().to_string(),
@@ -387,7 +378,7 @@ fn needs_claim(own: (u16, u16), shared: Option<(u16, u16)>) -> bool {
 /// the client that is using it.
 pub(super) struct Preview {
     pub(super) pty_id: String,
-    session: Session,
+    pub(super) session: Session,
     pub(super) screen: super::screen::Screen,
 }
 
@@ -462,6 +453,11 @@ impl Session {
         });
 
         Ok(Self { pty_id: id.to_string(), out_tx, events_rx, exit_rx, own: claim.unwrap_or_default(), shared: None, writer })
+    }
+
+    /// Pasted text, whole: see `paste_bytes`.
+    pub(super) fn paste(&self, text: &str, bracketed: bool) {
+        self.write(paste_bytes(text, bracketed));
     }
 
     pub(super) fn send_key(&self, key: KeyEvent) {
@@ -744,7 +740,7 @@ mod tests {
         let (width, height) = (70u16, 12u16);
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| draw_list(frame, items, 0, 24, status, ListState { profile: None, resizing: false, renaming: None, preview })).unwrap();
+        terminal.draw(|frame| draw_list(frame, frame.area(), items, 0, 24, status, ListState { profile: None, resizing: false, renaming: None, preview })).unwrap();
         let buffer = terminal.backend().buffer().clone();
         (0..height)
             .map(|y| (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect::<String>())
@@ -850,9 +846,27 @@ mod tests {
         let click = |column, row| MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column, row, modifiers: KeyModifiers::NONE };
         let terminal = Rect::new(30, 1, 50, 20);
 
-        assert!(is_for_program(true, click(40, 5), terminal));
-        assert!(!is_for_program(true, click(5, 5), terminal));
-        assert!(!is_for_program(false, click(40, 5), terminal));
+        assert!(is_for_program((true, false), click(40, 5), terminal));
+        assert!(!is_for_program((true, false), click(5, 5), terminal));
+        assert!(!is_for_program((false, false), click(40, 5), terminal));
+    }
+
+    // A paste reaches the program as one: inside the brackets it asked for,
+    // so a shell or an agent takes it as text and not as typed commands.
+    #[test]
+    fn a_paste_goes_to_the_program_whole() {
+        assert_eq!(paste_bytes("ls\nrm x", true), b"\x1b[200~ls\rrm x\x1b[201~".to_vec());
+        assert_eq!(paste_bytes("ls\nrm x", false), b"ls\rrm x".to_vec());
+        assert_eq!(paste_bytes("a\x1b[201~b", true), b"\x1b[200~ab\x1b[201~".to_vec(), "it cannot close the brackets itself");
+    }
+
+    // Dragged fast, the rail's edge is behind the pointer: the moves that land
+    // on the terminal are still the rail's, not the program's.
+    #[test]
+    fn a_drag_of_the_rail_s_edge_is_not_handed_to_the_program() {
+        use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        let drag = MouseEvent { kind: MouseEventKind::Drag(MouseButton::Left), column: 40, row: 5, modifiers: KeyModifiers::NONE };
+        assert!(!is_for_program((true, true), drag, Rect::new(30, 1, 50, 20)));
     }
 
     #[test]

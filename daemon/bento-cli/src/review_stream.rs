@@ -13,7 +13,9 @@ use tokio::sync::mpsc;
 
 pub(crate) enum ReviewEvent {
     Content(String),
-    Progress(String),
+    /// A marker of the stream (a stage, the run, its session, a tool, an
+    /// error), as the shared crate reads it: never re-encoded here.
+    Marker(StreamLine),
     /// The finished review, assembled by the engine. It replaces whatever the
     /// chunks had built up: one review reads the same wherever it was run.
     Document(String),
@@ -34,7 +36,7 @@ pub(crate) fn spawn_review_stream(body: Value) -> (mpsc::UnboundedReceiver<Revie
 
 async fn run(body: Value, tx: mpsc::UnboundedSender<ReviewEvent>) {
     let Ok(mut stream) = TcpStream::connect(crate::addr()).await else {
-        let _ = tx.send(ReviewEvent::Progress("error: no se pudo conectar al daemon".into()));
+        let _ = tx.send(ReviewEvent::Marker(StreamLine::Error("no se pudo conectar al daemon".into())));
         let _ = tx.send(ReviewEvent::Done);
         return;
     };
@@ -51,7 +53,7 @@ async fn run(body: Value, tx: mpsc::UnboundedSender<ReviewEvent>) {
     if let Ok(ack) = serde_json::from_str::<Value>(&ack) {
         if ack.get("ok").and_then(Value::as_bool) == Some(false) {
             let msg = ack.get("error").and_then(Value::as_str).unwrap_or("daemon error");
-            let _ = tx.send(ReviewEvent::Progress(format!("error: {msg}")));
+            let _ = tx.send(ReviewEvent::Marker(StreamLine::Error(msg.to_string())));
             let _ = tx.send(ReviewEvent::Done);
             return;
         }
@@ -64,20 +66,13 @@ async fn run(body: Value, tx: mpsc::UnboundedSender<ReviewEvent>) {
                 if let Some(chunk) = value.get("data").and_then(Value::as_str) {
                     // Parsed by the shared crate, so the CLI, the phone client
                     // and the desktop app cannot drift on the wire format.
-                    match parse_stream_line(chunk) {
-                        StreamLine::Text(text) => { let _ = tx.send(ReviewEvent::Content(text)); }
-                        StreamLine::Batch { index, total, label } => {
-                            let _ = tx.send(ReviewEvent::Progress(format!("BATCH:{index}/{total}:{label}")));
-                        }
-                        StreamLine::Synthesis => { let _ = tx.send(ReviewEvent::Progress("SYNTHESIS".into())); }
-                        StreamLine::Session { agent, id } => {
-                            let _ = tx.send(ReviewEvent::Progress(format!("SESSION:{agent}:{id}")));
-                        }
-                        StreamLine::Tool(tool) => { let _ = tx.send(ReviewEvent::Progress(tool)); }
-                        StreamLine::Error(message) => { let _ = tx.send(ReviewEvent::Progress(format!("error: {message}"))); }
-                        StreamLine::Document(document) => { let _ = tx.send(ReviewEvent::Document(document)); }
-                        StreamLine::Done => {}
-                    }
+                    let event = match parse_stream_line(chunk) {
+                        StreamLine::Text(text) => ReviewEvent::Content(text),
+                        StreamLine::Document(document) => ReviewEvent::Document(document),
+                        StreamLine::Done => continue,
+                        marker => ReviewEvent::Marker(marker),
+                    };
+                    let _ = tx.send(event);
                 }
             }
             Some("review.done") => break,

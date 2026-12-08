@@ -1,9 +1,7 @@
 import { t as i18nT } from '../../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { askAi } from '../../ui/askAi'
-import { parseNote, serializeNote, type ParsedNote } from '../../core/notes/noteFile'
-import { groupNoteEntries, type NoteGroup } from '../../core/notes/noteGroups'
-import { noteTitle } from '../../core/notes/noteTitle'
+import { groupNotes, loadNotes, newNoteName, serializeNote, type Note, type NoteGroup } from '../../core/notes/notes'
 import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import { initUndo, commit, undo, redo, current, type UndoState } from '../../core/notes/undoStack'
 import { showContextMenu } from '../../ui/contextMenu'
@@ -13,7 +11,7 @@ import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 type ViewMode = 'edit' | 'preview' | 'split-h' | 'split-v'
 const VIEW_KEY = 'bento.notes.view'
 
-interface Entry { name: string; note: ParsedNote }
+interface Entry { name: string; note: Note }
 
 export function createNotesPanel() {
   const root = document.createElement('div')
@@ -167,6 +165,23 @@ export function createNotesPanel() {
     return next
   }
 
+  // The note as its file (the core writes the format), then queued like any
+  // write. A save overtaken by a newer one of the same note is dropped; one
+  // that cannot be put into words shows as not saved, as a failed write does.
+  const serializeTurns = new Map<string, number>()
+  const saveNote = async (name: string, note: Note): Promise<void> => {
+    const turn = (serializeTurns.get(name) ?? 0) + 1
+    serializeTurns.set(name, turn)
+    try {
+      const content = await serializeNote(note)
+      if (serializeTurns.get(name) !== turn) return
+      await writeNote(name, content)
+    } catch {
+      saveErrorNotes.add(name)
+      if (selectedName === name) syncSaveStatus()
+    }
+  }
+
   const previewVisible = (): boolean => viewMode !== 'edit'
 
   const applyPreview = (): void => {
@@ -191,24 +206,30 @@ export function createNotesPanel() {
     ])
   })
 
-  const displayTitle = (n: ParsedNote): string => n.title.trim() || noteTitle(n.body)
-
-  const groups = (): NoteGroup[] => groupNoteEntries(entries, search.value, i18nT('notes.uncategorized'))
-
-  const renderList = (): void => {
+  // The groups, titles and search are the core's (`bento_notes::note`); a
+  // list asked for while an older answer is on its way wins over it.
+  let listTurn = 0
+  const renderList = async (): Promise<void> => {
+    const turn = ++listTurn
+    const shown = entries
+    const gs = await groupNotes(shown.map(e => e.note), search.value).catch((): NoteGroup[] => [])
+    if (turn !== listTurn) return
+    const rows = (g: NoteGroup) => g.notes.flatMap(row => {
+      const entry = shown[row.index]
+      return entry ? [{ entry, title: row.title }] : []
+    })
     list.innerHTML = ''
-    const gs = groups()
     gs.forEach(g => {
       const header = document.createElement('div')
       header.className = 'notes-group'
-      header.textContent = g.category
+      header.textContent = g.category || i18nT('notes.uncategorized')
       list.appendChild(header)
-      g.items.forEach(e => {
+      rows(g).forEach(({ entry: e, title }) => {
         const item = document.createElement('button')
         item.className = e.name === selectedName ? 'notes-item active' : 'notes-item'
         const label = document.createElement('span')
         label.className = 'notes-item-title'
-        label.textContent = displayTitle(e.note)
+        label.textContent = title
         const del = document.createElement('span')
         del.className = 'notes-item-del'
         del.innerHTML = icon('x')
@@ -218,8 +239,8 @@ export function createNotesPanel() {
         list.appendChild(item)
       })
     })
-    cs.setMiniItems(gs.flatMap(g => g.items).map(e => ({
-      label: displayTitle(e.note),
+    cs.setMiniItems(gs.flatMap(rows).map(({ entry: e, title }) => ({
+      label: title,
       active: e.name === selectedName,
       onClick: () => select(e.name),
     })))
@@ -240,11 +261,11 @@ export function createNotesPanel() {
   const select = (name: string): void => {
     selectedName = name
     fillEditor()
-    renderList()
+    void renderList()
     body.focus()
   }
 
-  const currentNote = (): ParsedNote => ({
+  const currentNote = (): Note => ({
     title: titleInput.value,
     category: categoryInput.value,
     tags: tagsInput.value.split(',').map(t => t.trim()).filter(Boolean),
@@ -264,13 +285,13 @@ export function createNotesPanel() {
     if (existingTimer) clearTimeout(existingTimer)
     saveTimers.set(name, setTimeout(() => {
       saveTimers.delete(name)
-      void writeNote(name, serializeNote(note))
+      void saveNote(name, note)
     }, 300))
   }
 
   const refreshUi = (): void => {
     if (previewVisible()) preview.innerHTML = renderMarkdown(body.value)
-    renderList()
+    void renderList()
   }
   metaFields.forEach(el => { el.addEventListener('input', persist); el.addEventListener('blur', refreshUi) })
 
@@ -353,16 +374,16 @@ export function createNotesPanel() {
       saveTimers.delete(name)
       if (selectedName === name) selectedName = entries[0]?.name ?? null
       fillEditor()
-      renderList()
+      void renderList()
     }).catch(() => {
       deletedNotes.delete(name)
       deleteErrorNotes.add(name)
       if (!entries.some(e => e.name === name)) entries = [...entries.slice(0, index), removed, ...entries.slice(index)]
       if (selectedName !== name) selectedName = name
-      const pendingContent = pendingWriteContents.get(name) ?? serializeNote(removed.note)
+      const pendingContent = pendingWriteContents.get(name)
       fillEditor()
-      renderList()
-      void writeNote(name, pendingContent)
+      void renderList()
+      void (pendingContent === undefined ? saveNote(name, removed.note) : writeNote(name, pendingContent))
     }).finally(() => {
       if (writeQueues.get(name) === deleteNoteNow) writeQueues.delete(name)
       writeGenerations.delete(name)
@@ -372,27 +393,26 @@ export function createNotesPanel() {
   }
 
   addBtn.addEventListener('click', () => {
-    const name = `${Date.now().toString(36)}.md`
-    const note: ParsedNote = { title: '', category: '', tags: [], body: '' }
-    entries = [{ name, note }, ...entries]
-    void writeNote(name, serializeNote(note))
-    select(name)
-    titleInput.focus()
+    void newNoteName().then(name => {
+      const note: Note = { title: '', category: '', tags: [], body: '' }
+      entries = [{ name, note }, ...entries]
+      void saveNote(name, note)
+      select(name)
+      titleInput.focus()
+    }).catch(console.error)
   })
 
-  search.addEventListener('input', renderList)
+  search.addEventListener('input', () => void renderList())
   search.addEventListener('keydown', e => e.stopPropagation())
 
-  invoke<{ name: string; content: string }[]>('notes_list')
-    .then(files => {
-      entries = files
-        .map(f => ({ name: f.name, note: parseNote(f.content) }))
-        .sort((a, b) => displayTitle(a.note).localeCompare(displayTitle(b.note)))
+  loadNotes()
+    .then(notes => {
+      entries = notes.map(({ name, note }) => ({ name, note }))
       selectedName = entries[0]?.name ?? null
       fillEditor()
-      renderList()
+      void renderList()
     })
-    .catch(() => { fillEditor(); renderList() })
+    .catch(() => { fillEditor(); void renderList() })
 
   return {
     element: root,
@@ -404,7 +424,7 @@ export function createNotesPanel() {
       if (commitTimer) clearTimeout(commitTimer)
       pendingNames.forEach(name => {
         const entry = entries.find(e => e.name === name)
-        if (entry) void writeNote(name, serializeNote(entry.note))
+        if (entry) void saveNote(name, entry.note)
       })
     },
   }

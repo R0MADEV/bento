@@ -200,14 +200,20 @@ impl PtyManager {
     }
 
     /// Send a command and await its reply. Auto-reconnects if the daemon died.
-    pub(super) async fn request(&self, mut command: Value) -> Result<Value, String> {
+    pub(super) async fn request(&self, command: Value) -> Result<Value, String> {
+        self.request_within(command, Duration::from_secs(5)).await
+    }
+
+    /// The same, for a command that takes longer than a reply does: deleting
+    /// a task stops its Docker stack first.
+    pub(crate) async fn request_within(&self, mut command: Value, wait: Duration) -> Result<Value, String> {
         self.ensure_connected().await?;
         let id = format!("r{}", self.counter.fetch_add(1, Ordering::SeqCst));
         command["id"] = json!(id);
         let (send, recv) = oneshot::channel();
         self.pending.lock().unwrap().insert(id.clone(), send);
         self.send(command.to_string())?;
-        match tokio::time::timeout(Duration::from_secs(5), recv).await {
+        match tokio::time::timeout(wait, recv).await {
             Ok(Ok(value)) => {
                 if value.get("ok").and_then(Value::as_bool) == Some(true) {
                     Ok(value.get("data").cloned().unwrap_or(Value::Null))

@@ -23,6 +23,22 @@ pub struct OpenOptions {
     pub rows: u16,
     pub cols: u16,
     pub title: Option<String>,
+    /// What the terminal belongs to, when it is not a general one: a task's
+    /// docked terminal is `task_scope(<worktree>)`. Clients list a terminal
+    /// with a scope only where it belongs, never in their general lists.
+    pub scope: Option<String>,
+}
+
+/// The scope of the terminal docked to a task: one string for every client,
+/// whatever trailing slash the path came with.
+pub fn task_scope(path: &str) -> String {
+    format!("task:{}", path.trim_end_matches('/'))
+}
+
+/// Whether a terminal of `scope` is the task's at `task`; with no task,
+/// whether it is a general one, opened for nothing in particular.
+pub fn belongs(scope: Option<&str>, task: Option<&str>) -> bool {
+    scope == task.map(task_scope).as_deref()
 }
 
 /// A moment in a terminal's life: a chunk of output, or the process exiting.
@@ -41,6 +57,7 @@ pub struct PtyInfo {
     pub id: String,
     pub title: String,
     pub cwd: String,
+    pub scope: Option<String>,
 }
 
 /// The process a terminal is running in the foreground.
@@ -62,10 +79,13 @@ struct Instance {
     /// The modes the program has on (mouse, alternate screen…): the replay alone
     /// rarely still holds the switch, so a late client is told separately.
     modes: Arc<Mutex<crate::modes::Modes>>,
+    /// The screen as it is, for a late client of a full-screen program.
+    screen: Arc<Mutex<crate::screen_state::ScreenState>>,
     /// Clients that ack what they paint; the reader waits on the slowest.
     flow: Arc<crate::flow::FlowControl>,
     title: String,
     cwd: String,
+    scope: Option<String>,
     /// (rows, cols). One size for every client: the last one to ask sets it.
     size: (u16, u16),
 }
@@ -217,6 +237,7 @@ impl PtyManager {
         let (tx, _rx) = broadcast::channel(OUTPUT_BUFFER);
         let scrollback = Arc::new(Mutex::new(Vec::<u8>::new()));
         let modes = Arc::new(Mutex::new(crate::modes::Modes::default()));
+        let screen = Arc::new(Mutex::new(crate::screen_state::ScreenState::new(rows, cols)));
         let flow = Arc::new(crate::flow::FlowControl::default());
         let cwd = start_dir.unwrap_or_default();
         let title = default_title(opts.title, &cwd, &id);
@@ -240,9 +261,11 @@ impl PtyManager {
                     tx: tx.clone(),
                     scrollback: scrollback.clone(),
                     modes: modes.clone(),
+                    screen: screen.clone(),
                     flow: flow.clone(),
                     title,
                     cwd,
+                    scope: opts.scope,
                     size: (rows, cols),
                 },
             );
@@ -263,6 +286,7 @@ impl PtyManager {
                         if !text.is_empty() {
                             push_scrollback(&scrollback, text.as_bytes());
                             modes.lock().unwrap().feed(text.as_bytes());
+                            screen.lock().unwrap().feed(text.as_bytes());
                             let _ = tx.send(PtyEvent::Output(text));
                             flow.wait_for_clients();
                         }
@@ -285,7 +309,7 @@ impl PtyManager {
             .map(|instance| {
                 let modes = instance.modes.lock().unwrap().restore();
                 let recent = instance.scrollback.lock().unwrap();
-                format!("{modes}{}", String::from_utf8_lossy(&recent))
+                format!("{modes}{}", instance.screen.lock().unwrap().replay(&recent))
             })
     }
 
@@ -316,6 +340,7 @@ impl PtyManager {
             })
             .map_err(|e| e.to_string())?;
         instance.size = (rows, cols);
+        instance.screen.lock().unwrap().resize(rows, cols);
         let _ = instance.tx.send(PtyEvent::Resized { rows, cols });
         Ok(())
     }
@@ -335,6 +360,13 @@ impl PtyManager {
         }
     }
 
+    /// Closes every terminal opened for `scope` (a task's, `task_scope`):
+    /// deleting the task leaves them with no folder. The ids closed.
+    pub fn close_scope(&self, scope: &str) -> Vec<String> {
+        let ids: Vec<String> = self.list().into_iter().filter(|info| info.scope.as_deref() == Some(scope)).map(|info| info.id).collect();
+        ids.into_iter().filter(|id| self.close(id).is_ok()).collect()
+    }
+
     pub fn list(&self) -> Vec<PtyInfo> {
         self.instances
             .lock()
@@ -344,6 +376,7 @@ impl PtyManager {
                 id: id.clone(),
                 title: instance.title.clone(),
                 cwd: instance.cwd.clone(),
+                scope: instance.scope.clone(),
             })
             .collect()
     }
@@ -460,6 +493,54 @@ mod tests {
     // A restored agent keeps the id it had ("pty-1"), and the counter starts
     // over with the daemon: handing that id out again made the new terminal
     // silently become the restored one.
+    #[test]
+    fn a_task_s_scope_ignores_the_trailing_slash() {
+        assert_eq!(task_scope("/r/deitu-1646/"), "task:/r/deitu-1646");
+        assert_eq!(task_scope("/r/deitu-1646"), "task:/r/deitu-1646");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_terminal_keeps_the_scope_it_was_opened_with() {
+        let manager = PtyManager::new();
+        let sleeper = || Some(vec!["/bin/sh".to_string(), "-c".into(), "sleep 2".into()]);
+        let scope = Some(task_scope("/r/wt"));
+        let (scoped, _) = manager.open(OpenOptions { command: sleeper(), scope: scope.clone(), ..Default::default() }).unwrap();
+        let (general, _) = manager.open(OpenOptions { command: sleeper(), ..Default::default() }).unwrap();
+        let scope_of = |id: &str| manager.list().into_iter().find(|info| info.id == id).map(|info| info.scope);
+        assert_eq!(scope_of(&scoped), Some(scope));
+        assert_eq!(scope_of(&general), Some(None));
+        let _ = manager.close(&scoped);
+        let _ = manager.close(&general);
+    }
+
+    #[test]
+    fn a_terminal_is_a_task_s_or_a_general_one() {
+        let mine = task_scope("/r/wt");
+        assert!(belongs(Some(&mine), Some("/r/wt/")), "whatever slash the path came with");
+        assert!(!belongs(Some(&mine), Some("/r/otra")));
+        assert!(!belongs(Some(&mine), None), "a task's is not general");
+        assert!(belongs(None, None));
+        assert!(!belongs(None, Some("/r/wt")), "a general one is no task's, even in its folder");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn closing_a_scope_closes_its_terminals_and_no_other() {
+        let manager = PtyManager::new();
+        let sleeper = || Some(vec!["/bin/sh".to_string(), "-c".into(), "sleep 2".into()]);
+        let scope = Some(task_scope("/x/deitu-login"));
+        let (mine, _) = manager.open(OpenOptions { command: sleeper(), scope: scope.clone(), ..Default::default() }).unwrap();
+        let (other, _) = manager.open(OpenOptions { command: sleeper(), scope: Some(task_scope("/x/otra")), ..Default::default() }).unwrap();
+        let (general, _) = manager.open(OpenOptions { command: sleeper(), ..Default::default() }).unwrap();
+
+        assert_eq!(manager.close_scope(scope.as_deref().unwrap()), vec![mine]);
+        let left: Vec<String> = manager.list().into_iter().map(|info| info.id).collect();
+        assert!(left.contains(&other) && left.contains(&general), "{left:?}");
+        let _ = manager.close(&other);
+        let _ = manager.close(&general);
+    }
+
     #[test]
     fn a_generated_id_skips_the_ones_already_taken() {
         let counter = AtomicU64::new(0);

@@ -5,8 +5,7 @@ use ratatui::layout::Rect;
 
 use crossterm::event::{Event, MouseButton, MouseEvent, MouseEventKind};
 
-use super::format::key_in;
-use super::{FileFilter, ReviewState};
+use super::ReviewState;
 
 /// Dónde cayó un clic dentro del panel de archivos.
 #[derive(Debug, PartialEq, Eq)]
@@ -38,14 +37,6 @@ fn chip_at(review: &ReviewState, column: u16) -> Option<usize> {
     super::rows::chip_ranges(review)
         .into_iter()
         .position(|(start, end)| column >= start && column < end)
-}
-
-/// Qué pestaña pide un clic en esa columna de su fila.
-fn tab_key_at(column: u16) -> Option<char> {
-    super::rows::tab_ranges()
-        .into_iter()
-        .find(|(start, end, _)| column >= *start && column < *end)
-        .map(|(_, _, key)| key)
 }
 
 /// El alto de la lista dentro del panel: menos los dos bordes del marco, la
@@ -119,14 +110,48 @@ impl ReviewState {
         if collapsed || crate::tui::sidebar::grabs_divider(mouse.column, sidebar_width) {
             return None;
         }
-        // La fila 0 es el borde del marco; la cabecera va justo debajo.
+        // Row 0 and column 0 are the frame's border; the header starts inside.
         let line = usize::from(mouse.row.checked_sub(1)?);
-        if line == super::draw::TABS_ROW {
-            // La columna 0 es el borde del marco, igual que la fila 0.
-            return tab_key_at(mouse.column.checked_sub(1)?).map(crossterm::event::KeyCode::Char);
+        let column = mouse.column.checked_sub(1)?;
+        super::rail_header::key_at(self, line, column, sidebar_width.saturating_sub(2))
+    }
+
+    /// The name of the rail's button the pointer rests on, under the head's
+    /// buttons or over the foot's; none once it moves off, or clicks.
+    pub(in crate::tui) fn hover(&mut self, mouse: MouseEvent, sidebar_width: u16, height: u16) {
+        let is_rest = mouse.kind == MouseEventKind::Moved;
+        self.hover = self.tip_at(mouse, sidebar_width, height).filter(|_| is_rest);
+    }
+
+    fn tip_at(&self, mouse: MouseEvent, sidebar_width: u16, height: u16) -> Option<super::rail_header::Tip> {
+        use super::rail_header::{footer_tip_at, tip_at, Tip, BUTTON_LINES};
+        let is_drawn = sidebar_width > crate::tui::sidebar::COLLAPSED_WIDTH;
+        let is_on_rail = mouse.column < sidebar_width && !crate::tui::sidebar::grabs_divider(mouse.column, sidebar_width);
+        if !(is_drawn && is_on_rail) {
+            return None;
         }
-        let header = super::draw::sidebar_header(self, sidebar_width);
-        key_in(&header.get(line)?.to_string())
+        let (column, inner) = (mouse.column.checked_sub(1)?, sidebar_width.saturating_sub(2));
+        let head = tip_at(self, usize::from(mouse.row.checked_sub(1)?), column, inner).map(|text| (text, 1 + BUTTON_LINES as u16));
+        let foot_top = height.checked_sub(5)?;
+        let has_foot = self.sidebar_tab != super::SidebarTab::Projects;
+        let foot = || footer_tip_at(usize::from(mouse.row.checked_sub(foot_top)?), column, inner).filter(|_| has_foot).map(|text| (text, foot_top - 1));
+        let (text, row) = head.or_else(foot)?;
+        Some(Tip { text, column: mouse.column, row })
+    }
+
+    /// The key a click on the foot's buttons presses: they sit on the lines
+    /// over the count, which is over the rail's bottom border. None picking
+    /// a project, when the foot is not drawn.
+    pub(in crate::tui) fn footer_key_at(&self, mouse: MouseEvent, sidebar_width: u16, height: u16) -> Option<crossterm::event::KeyCode> {
+        let is_click = matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left));
+        let is_drawn = self.sidebar_tab != super::SidebarTab::Projects && sidebar_width > crate::tui::sidebar::COLLAPSED_WIDTH;
+        let is_on_rail = mouse.column < sidebar_width && !crate::tui::sidebar::grabs_divider(mouse.column, sidebar_width);
+        if !(is_click && is_drawn && is_on_rail) {
+            return None;
+        }
+        // The foot's four lines sit over the rail's bottom border.
+        let line = usize::from(mouse.row.checked_sub(height.checked_sub(5)?)?);
+        super::rail_header::footer_key_at(line, mouse.column.checked_sub(1)?, sidebar_width.saturating_sub(2))
     }
 
     /// Atiende un clic en el panel de archivos: dice si era suyo. El filtro
@@ -188,7 +213,8 @@ impl ReviewState {
         self.focus = super::Focus::Files;
         match click {
             FileClick::Chip(index) => {
-                self.file_filter = [FileFilter::All, FileFilter::Added, FileFilter::Modified, FileFilter::Deleted][index];
+                let Some((filter, _)) = self.filter_counts().get(index).copied() else { return };
+                self.file_filter = filter;
                 self.files_selected = 0;
                 self.drag_anchor = None;
             }
@@ -229,18 +255,33 @@ pub(in crate::tui) struct ReviewMouse<'a> {
 
 impl ReviewMouse<'_> {
     pub(in crate::tui) async fn handle(mut self, review: &mut ReviewState, mouse: MouseEvent) {
+        review.hover(mouse, *self.width, self.height);
         // La rueda no llega aquí: el bucle junta la ráfaga entera antes de
         // repintar, que si no un gesto de trackpad son treinta repintados.
         if self.drawer(review, mouse) {
             return;
         }
+        // While the rail's edge is held, every move is the rail's: dragged
+        // fast, the pointer is over the files before the edge catches up, and
+        // they took the move as a code selection.
+        if *self.dragging_rail {
+            return self.rail(review, mouse);
+        }
         if let Some(key) = review.button_key_at(mouse, self.total, self.height) {
-            review.handle_event(Event::Key(crossterm::event::KeyCode::Char(key).into())).await;
+            // "Enviar comentario" is the PR's, even while the drawer shows a
+            // review, where its key `a` asks the review instead.
+            match key {
+                'a' => review.start_pr_comment(),
+                key => {
+                    review.handle_event(Event::Key(crossterm::event::KeyCode::Char(key).into())).await;
+                }
+            }
             return;
         }
         // Las opciones del raíl llevan su tecla escrita ("Agente: claude (g)"):
         // un clic manda esa misma tecla, así que hacen lo mismo por las dos vías.
-        if let Some(key) = review.header_key_at(mouse, *self.width) {
+        let pressed = review.header_key_at(mouse, *self.width).or_else(|| review.footer_key_at(mouse, *self.width, self.height));
+        if let Some(key) = pressed {
             // Tocar el raíl es mirar el raíl: si no, una `c` pulsada ahí
             // comentaría la línea del diff que quedara marcada en el panel.
             review.focus = super::Focus::Sidebar;
@@ -251,6 +292,13 @@ impl ReviewMouse<'_> {
         if review.handle_files_mouse(mouse, files).await {
             return;
         }
+        self.rail(review, mouse);
+    }
+
+    /// The rail: its edge, its chevron and its rows.
+    fn rail(self, review: &mut ReviewState, mouse: MouseEvent) {
+        let (_, items, _) = super::draw::sidebar_rows(review);
+        let layout = crate::tui::sidebar::slots(&items, &[]);
         let rail = crate::tui::rail::RailMouse {
             width: self.width,
             restored: self.restored,
@@ -259,12 +307,22 @@ impl ReviewMouse<'_> {
             height: self.height,
             rows: review.sidebar_len(),
             header_lines: review.header_lines(),
+            // Branches take one line each, PRs two: the rows laid out as drawn.
+            layout: Some(&layout),
+            window: crate::tui::sidebar::painted(),
         };
         match rail.handle(mouse) {
             Some(crate::tui::rail::RailClick::Select(index)) => review.select_sidebar(index),
             Some(crate::tui::rail::RailClick::Action) => review.toggle_run(),
-            None => {}
+            Some(crate::tui::rail::RailClick::Group(_)) | None => {}
         }
+    }
+
+    /// Whether the pointer is on the drawer's ask box.
+    fn on_ask_box(&self, review: &ReviewState, mouse: MouseEvent, (left, width): (u16, u16)) -> bool {
+        let height = self.height.saturating_sub(super::draw::input_height(review));
+        let area = crate::tui::drawer::ask_area(Rect::new(left, 0, width, height));
+        area.contains(ratatui::layout::Position::new(mouse.column, mouse.row))
     }
 
     /// El borde y el galón del informe, mirados antes que nada: están a la
@@ -285,6 +343,10 @@ impl ReviewMouse<'_> {
         }
         let left = self.total.saturating_sub(width);
         match mouse.kind {
+            MouseEventKind::Down(MouseButton::Left) if review.asks_review() && self.on_ask_box(review, mouse, (left, width)) => {
+                review.start_asking();
+                true
+            }
             MouseEventKind::Down(MouseButton::Left) if drawer::grabs_chevron(mouse.column, mouse.row, left) => {
                 review.toggle_drawer();
                 true

@@ -84,7 +84,7 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
     type: 'search',
     placeholder: taskT('filter'),
   })
-  filterInput.addEventListener('input', () => { ctx.filterText = filterInput.value; applyFilter(ctx) })
+  filterInput.addEventListener('input', () => { ctx.filterText = filterInput.value; void applyFilter(ctx) })
 
   const listWrap = document.createElement('div')
   listWrap.className = 'tasks-list-wrap'

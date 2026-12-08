@@ -5,8 +5,11 @@
 //! lived in the CLI, so the desktop app would have had to copy it — and a
 //! second copy of a wire format is how the two stop agreeing on it.
 
-/// One line of the daemon's review stream, told apart from report text.
-#[derive(Debug, PartialEq, Eq)]
+/// One line of the daemon's review stream, told apart from report text. A
+/// client that takes JSON (the phone's event stream) gets it already typed,
+/// `{"kind": "...", "value": ...}`, instead of parsing the markers again.
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum StreamLine {
     /// Stage `index` of `total` starting, with the stage's own label.
     Batch { index: usize, total: usize, label: String },
@@ -14,6 +17,8 @@ pub enum StreamLine {
     Synthesis,
     /// The session that can be resumed to ask follow-up questions.
     Session { agent: String, id: String },
+    /// Which run this is: the id the daemon files the review under.
+    Run(String),
     /// What the agent is doing right now.
     Tool(String),
     Error(String),
@@ -52,6 +57,9 @@ pub fn parse_stream_line(line: &str) -> StreamLine {
         }
         return StreamLine::Text(line.to_string());
     }
+    if let Some(id) = bracketed(line, "[RUN:") {
+        return StreamLine::Run(id.to_string());
+    }
     if let Some(rest) = bracketed(line, "[SESSION:") {
         if let Some((agent, id)) = rest.split_once(':') {
             return StreamLine::Session { agent: agent.to_string(), id: id.to_string() };
@@ -69,6 +77,27 @@ pub fn parse_stream_line(line: &str) -> StreamLine {
     StreamLine::Text(line.to_string())
 }
 
+/// An engine event as a line of the stream: the writing half of the format
+/// `parse_stream_line` reads, kept beside it so the two cannot disagree.
+pub fn line_of(event: &crate::engine::ReviewEvent) -> String {
+    use crate::engine::ReviewEvent;
+    match event {
+        ReviewEvent::Content(text) => text.clone(),
+        ReviewEvent::Tool(tool) => format!("[TOOL] {tool}"),
+        ReviewEvent::Batch { index, total, label } => format!("[BATCH:{index}/{total}:{label}]"),
+        ReviewEvent::Synthesis => "[SYNTHESIS]".to_string(),
+        ReviewEvent::Session { agent, id } => format!("[SESSION:{agent}:{id}]"),
+        ReviewEvent::Error(message) => format!("[ERROR] {message}"),
+        ReviewEvent::Document(document) => format!("[DOCUMENT]\n{document}"),
+        ReviewEvent::Done => "[DONE]".to_string(),
+    }
+}
+
+/// The line that names the run, first of its stream.
+pub fn run_line(id: &str) -> String {
+    format!("[RUN:{id}]")
+}
+
 /// The body of a `[PREFIX…]` marker, if the line is one.
 fn bracketed<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
     line.strip_prefix(prefix)?.strip_suffix(']')
@@ -77,6 +106,25 @@ fn bracketed<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_written_reads_back_the_same() {
+        use crate::engine::ReviewEvent;
+        let events = [
+            ReviewEvent::Batch { index: 1, total: 2, label: "Agente 1/2 (claude)".into() },
+            ReviewEvent::Session { agent: "claude".into(), id: "s-1".into() },
+            ReviewEvent::Error("sin red".into()),
+            ReviewEvent::Document("# Informe\nuno".into()),
+        ];
+        let read: Vec<StreamLine> = events.iter().map(|event| parse_stream_line(&line_of(event))).collect();
+        assert_eq!(read, [
+            StreamLine::Batch { index: 1, total: 2, label: "Agente 1/2 (claude)".into() },
+            StreamLine::Session { agent: "claude".into(), id: "s-1".into() },
+            StreamLine::Error("sin red".into()),
+            StreamLine::Document("# Informe\nuno".into()),
+        ]);
+        assert_eq!(parse_stream_line(&run_line("123")), StreamLine::Run("123".into()));
+    }
 
     #[test]
     fn a_batch_marker_carries_its_counts_and_label() {
@@ -141,5 +189,15 @@ mod tests {
             parse_stream_line("mira el [DOCUMENT] ese"),
             StreamLine::Text("mira el [DOCUMENT] ese".into())
         );
+    }
+
+    #[test]
+    fn a_line_travels_as_a_typed_event() {
+        let batch = serde_json::to_value(parse_stream_line("[BATCH:1/2:Agente 1/2 (claude)]")).expect("json");
+        assert_eq!(batch, serde_json::json!({ "kind": "batch", "value": { "index": 1, "total": 2, "label": "Agente 1/2 (claude)" } }));
+        let text = serde_json::to_value(parse_stream_line("## Informe")).expect("json");
+        assert_eq!(text, serde_json::json!({ "kind": "text", "value": "## Informe" }));
+        let done = serde_json::to_value(parse_stream_line("[DONE]")).expect("json");
+        assert_eq!(done, serde_json::json!({ "kind": "done" }));
     }
 }

@@ -84,18 +84,18 @@ fn deleting_without_a_run_id_still_removes_the_old_entry() {
 fn a_review_run_from_the_cli_is_found_by_the_desktop_asking_for_that_branch() {
     home();
     let cwd = "/repo-cross-client";
-    // The CLI and the phone file a review under the base it was compared
-    // against, naming the branch reviewed; the desktop files it under the
-    // branch itself and asks for it by that name.
+    // A client names the base it compared against and the branch reviewed;
+    // it is filed, and found, by the branch, as the desktop always did.
     let mut from_the_cli = checkpoint(cwd, "main", Some("run-cli"), "2026-08-27T09:00:00Z");
     from_the_cli.branch = Some("feat/y".into());
     save_checkpoint(&from_the_cli).unwrap();
 
     let found = get_checkpoint(cwd, "feat/y").expect("the desktop has to see it too");
-    assert_eq!(found.run_id.as_deref(), Some("run-cli"));
+    assert_eq!((found.run_id.as_deref(), found.base.as_str()), (Some("run-cli"), "feat/y"));
+    assert_eq!(get_checkpoint(cwd, "origin/feat/y").and_then(|cp| cp.run_id).as_deref(), Some("run-cli"), "as a PR names it");
 
-    // And the base it was filed under still reaches it.
-    assert_eq!(get_checkpoint(cwd, "main").unwrap().run_id.as_deref(), Some("run-cli"));
+    // It is not a review of the branch it was compared with.
+    assert!(get_checkpoint(cwd, "main").is_none());
 }
 
 #[test]

@@ -1,13 +1,6 @@
 // Elegir agentes, correr y parar la review, y la lista de archivos cambiados.
 let reviewTimer=null;
 
-// El documento que manda el motor, si esta línea es esa. El marcador solo
-// cuenta al principio del trozo: el informe puede mencionarlo.
-function reviewDocumentFrom(data){
-  const marker='[DOCUMENT]\n';
-  return (typeof data==='string'&&data.startsWith(marker))?data.slice(marker.length):null;
-}
-
 function toggleProgressStream(){
   const s=document.getElementById('rv-progress-stream');
   const t=document.getElementById('rv-progress-toggle');
@@ -123,7 +116,8 @@ function startReview(){
 
   hideChat();
   reviewSessionId=null;
-  reviewRunId=String(Date.now());
+  // The daemon names the run and files it (a `run` event); until then, none.
+  reviewRunId=null;
   reviewSessionAgent=null;
   out.className='empty-state';
   out.innerHTML='<div class="rv-placeholder">Esperando síntesis&#8230;</div>';
@@ -166,94 +160,63 @@ function startReview(){
   if(context)url+='&context='+encodeURIComponent(context);
   reviewSse=new EventSource(url);
 
-  reviewSse.onmessage=e=>{
-    let data;try{data=JSON.parse(e.data);}catch(_){data=e.data;}
-
-    // El documento entero, montado por el motor: cabecera, el informe de cada
-    // agente y la verificación. Sustituye a lo que fuéramos acumulando aquí,
-    // que era la versión de este cliente de la misma review.
-    const document_=reviewDocumentFrom(data);
-    if(document_!==null){
-      finalBuf=document_;
-      hasDocument=true;
-      out.className='rv-md';
-      out.innerHTML=mdToHtml(finalBuf);
-      // Se guarda aquí y no en [DONE]: una review que se cayó también trae
-      // documento, y para esa no hay [DONE].
-      saveReviewCheckpoint(dir,base,finalBuf);
-      return;
-    }
-
-    if(data==='[DONE]'){
-      reviewSse.close();reviewSse=null;
-      if(batchBuf.trim())agentReports.push(batchBuf);
-      if(!hasSynthesis&&!hasDocument){
-        finalBuf=agentReports[agentReports.length-1]||batchBuf;
-        out.className='rv-md';
-        out.innerHTML=mdToHtml(finalBuf);
-      }
-      if(!hasDocument)saveReviewCheckpoint(dir,base,finalBuf);
+  // Cada línea llega ya tipada por el daemon (`bento_review::stream::StreamLine`,
+  // {kind, value}): aquí solo se pinta, sin volver a leer los [MARCADORES].
+  const closeStream=()=>{reviewSse.close();reviewSse=null;};
+  const keepBatch=()=>{if(batchBuf.trim())agentReports.push(batchBuf);batchBuf='';};
+  const paintFinal=()=>{out.className='rv-md';out.innerHTML=mdToHtml(finalBuf);};
+  const stageLabel=({index,total})=>{
+    if(agents.length<=1)return 'Batch '+index+'/'+total;
+    return agentLabel(agents[index-1]||agents[0])+' · '+index+'/'+total;
+  };
+  const onEvent={
+    // El documento entero, montado por el motor: sustituye a lo acumulado aquí.
+    // Lo guarda el daemon, para todos los clientes.
+    document:value=>{finalBuf=value;hasDocument=true;paintFinal();},
+    done:()=>{
+      closeStream();
+      keepBatch();
+      // Sin documento (un daemon viejo), lo último que escribió un agente.
+      if(!hasSynthesis&&!hasDocument){finalBuf=agentReports[agentReports.length-1]||'';paintFinal();}
       showChat();
       endReview();
-      return;
-    }
-
-    if(data.startsWith('[ERROR]')){
+    },
+    error:value=>{
       out.className='rv-md';
-      out.innerHTML='<p class="err-msg">'+esc(data.slice(7).trim())+'</p>';
-      reviewSse.close();reviewSse=null;
+      out.innerHTML='<p class="err-msg">'+esc(value)+'</p>';
+      closeStream();
       endReview();
-      return;
-    }
-
-    const sessionMatch=data.match(/^\[SESSION:([^:]+):(.+)\]$/);
-    if(sessionMatch){
-      reviewSessionAgent=sessionMatch[1];
-      reviewSessionId=sessionMatch[2];
-      return;
-    }
-
+    },
+    run:value=>{reviewRunId=value;},
+    session:({agent,id})=>{reviewSessionAgent=agent;reviewSessionId=id;},
     // Las herramientas son progreso: se ven en la cabecera, no en el informe.
-    if(data.startsWith('[TOOL] ')){
-      progressStatus.textContent=data.slice(7).slice(0,120);
-      return;
-    }
-
-    const batchMatch=data.match(/^\[BATCH:(\d+)\/(\d+)(?::([^\]]+))?\]$/);
-    if(batchMatch){
-      const n=parseInt(batchMatch[1]),total=parseInt(batchMatch[2]);
-      if(batchBuf.trim()){agentReports.push(batchBuf);saveReviewCheckpoint(dir,base,batchBuf);}
-      batchBuf='';
+    tool:value=>{progressStatus.textContent=value.slice(0,120);},
+    batch:value=>{
+      keepBatch();
       startedAt=Date.now();
-      const isMulti=agents.length>1;
-      const label=isMulti
-        ?(agentLabel(agents[n-1]||agents[0])+' · '+n+'/'+total)
-        :('Batch '+n+'/'+total);
-      progressStatus.textContent=label;
+      progressStatus.textContent=stageLabel(value);
       progressStream.textContent='';
-      return;
-    }
-
-    if(data==='[SYNTHESIS]'){
-      if(batchBuf.trim()){agentReports.push(batchBuf);saveReviewCheckpoint(dir,base,batchBuf);}
-      batchBuf='';
+    },
+    synthesis:()=>{
+      keepBatch();
       hasSynthesis=true;
       startedAt=Date.now();
-      progressStatus.textContent='Síntesis final&#8230;';
+      progressStatus.textContent='Síntesis final…';
       out.className='rv-md';
       out.innerHTML='';
-      return;
-    }
-
-    if(hasSynthesis){
-      // Synthesis streams into the main output
-      finalBuf+=data;
-      appendPinned(out,()=>{out.innerHTML=mdToHtml(finalBuf);});
-    } else {
-      // Batch streams into the progress area (live detail)
-      batchBuf+=data;
+    },
+    text:value=>{
+      // La síntesis va al informe; cada agente, al detalle del progreso.
+      if(hasSynthesis){finalBuf+=value;appendPinned(out,paintFinal);return}
+      batchBuf+=value;
       appendPinned(progressStream,()=>{progressStream.textContent=batchBuf;});
-    }
+    },
+  };
+
+  reviewSse.onmessage=e=>{
+    let event;try{event=JSON.parse(e.data);}catch(_){return}
+    const handle=event&&onEvent[event.kind];
+    if(handle)handle(event.value);
   };
 
   reviewSse.onerror=()=>{
@@ -275,14 +238,19 @@ let reviewFiles=[];
 
 function isViewed(path){return reviewViewed.includes(path)}
 
-// Mismo criterio que `FileFilter` en la TUI y que los chips del escritorio:
-// A añadido, D borrado, y todo lo demás (M, R…) modificado.
-function matchesFileFilter(status,filter){
-  if(filter==='all')return true;
-  if(filter==='added')return status==='A';
-  if(filter==='deleted')return status==='D';
-  return status!=='A'&&status!=='D';
+// Qué enseña cada filtro y cuántos tiene lo decide el daemon
+// (`bento_review::file_filter`), la misma regla que el escritorio y el cli.
+const FILTER_COUNT={all:'all',A:'added',M:'modified',D:'deleted'};
+async function filterFiles(files,filter){
+  const res=await fetch('/api/review/file_filter'+q,{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({files:files.map(f=>({status:f.status||'M'})),filter}),
+  });
+  if(!res.ok)throw new Error('file_filter '+res.status);
+  return res.json();
 }
+let filesTurn=0;
 
 function setFileFilter(filter){
   fileFilter=filter;
@@ -303,20 +271,17 @@ function searchedFiles(){
 // Por carpetas, con la misma regla que el árbol del cli: la carpeta es todo
 // lo que va antes de la última barra, ordenadas por nombre, y lo que está en
 // la raíz no lleva cabecera —sería una línea en blanco.
-function groupedFiles(files){
-  const dirs=[];
-  for(const file of files){
-    const path=file.path||'';
-    const cut=path.lastIndexOf('/');
-    const dir=cut<0?'':path.slice(0,cut);
-    const found=dirs.find(d=>d.dir===dir);
-    if(found)found.files.push(file);else dirs.push({dir,files:[file]});
-  }
-  dirs.sort((a,b)=>a.dir<b.dir?-1:a.dir>b.dir?1:0);
-  return dirs.flatMap(({dir,files})=>[
-    ...(dir?[{dir}]:[]),
-    ...files.map(file=>({file})),
-  ]);
+// El árbol por carpetas lo arma el daemon (`bento_review::file_tree`), la
+// misma regla que el escritorio y el cli; filas {kind:'dir',name} o
+// {kind:'file',index}.
+async function treeOf(files){
+  const res=await fetch('/api/review/file_tree'+q,{
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({paths:files.map(f=>f.path||'')}),
+  });
+  if(!res.ok)throw new Error('file_tree '+res.status);
+  return res.json();
 }
 
 // El nombre sin la carpeta, que ya está en su cabecera.
@@ -328,41 +293,51 @@ function toggleFileTree(){
   renderFiles();
 }
 
-function renderFiles(){
+async function renderFiles(){
+  const turn=++filesTurn;
   const el=document.getElementById('rv-files-list');
   const base=document.getElementById('rv-files-base').value.trim()||'main';
   const searched=searchedFiles();
+  // Sin respuesta del daemon no se filtra: se ve todo antes que nada.
+  const filtered=await filterFiles(searched,fileFilter).catch(()=>null);
+  if(turn!==filesTurn)return;
   // Cuántos hay de cada tipo, como el escritorio: cambiar de chip a ciegas no
   // dice si no hay nada de ese estado o si el filtro se comió la lista.
   for(const btn of document.querySelectorAll('#rv-files-filter .chip')){
-    const count=searched.filter(f=>matchesFileFilter(f.status||'M',btn.dataset.filter)).length;
+    const count=filtered?filtered.counts[FILTER_COUNT[btn.dataset.filter]]:'';
     btn.textContent=btn.dataset.label+' '+count;
   }
   document.getElementById('rv-files-count').textContent=
     searched.filter(f=>isViewed(f.path)).length+'/'+reviewFiles.length;
   if(!reviewFiles.length){el.innerHTML='<div class="empty">Sin cambios respecto a <strong>'+esc(base)+'</strong>.</div>';return}
 
-  const shown=searched.filter(f=>matchesFileFilter(f.status||'M',fileFilter));
+  const shown=filtered?filtered.shown.map(i=>searched[i]):searched;
   if(!shown.length){el.innerHTML='<div class="empty">Ningún fichero con ese estado.</div>';return}
+  // Sin respuesta del daemon se ve la lista plana antes que nada.
+  const tree=fileTree?await treeOf(shown).catch(()=>null):null;
+  if(turn!==filesTurn)return;
   const fileRow=f=>{
     const badge=f.status||'M';
     const add=f.added>0?`<span class="stat-add">+${f.added}</span>`:'';
     const del=f.deleted>0?`<span class="stat-del"> -${f.deleted}</span>`:'';
     const path=esc(JSON.stringify(f.path));
     const mark=isViewed(f.path)?'✓':'○';
-    const name=fileTree?leafName(f.path||''):(f.path||'');
-    return `<div class="file-item${isViewed(f.path)?' file-viewed':''}${fileTree?' file-in-tree':''}" onclick="openFileDiff(${path},${esc(JSON.stringify(base))})">
+    const name=tree?leafName(f.path||''):(f.path||'');
+    return `<div class="file-item${isViewed(f.path)?' file-viewed':''}${tree?' file-in-tree':''}" onclick="openFileDiff(${path},${esc(JSON.stringify(base))})">
       <span class="file-viewed-mark" onclick="toggleViewed(${path},event)">${mark}</span>
       <span class="file-badge badge-${badge}">${esc(badge)}</span>
       <span class="file-path">${esc(name)}</span>
       <span class="file-stat">${add}${del}</span>
     </div>`;
   };
-  el.innerHTML=fileTree
-    ? groupedFiles(shown).map(row=>row.dir!==undefined
-        ? `<div class="file-dir">${esc(row.dir)}</div>`
-        : fileRow(row.file)).join('')
-    : shown.map(fileRow).join('');
+  const treeRow=row=>{
+    if(row.kind==='dir')return `<div class="file-dir">${esc(row.name)}</div>`;
+    const file=shown[row.index];
+    if(!file)return '';
+    return fileRow(file);
+  };
+  if(!tree){el.innerHTML=shown.map(fileRow).join('');return}
+  el.innerHTML=tree.map(treeRow).join('');
 }
 
 async function toggleViewed(path,event){

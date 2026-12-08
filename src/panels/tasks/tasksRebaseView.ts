@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { loadWorktreeChanges } from '../../core/git/worktreeChanges'
 import { confirm as askConfirm } from '@tauri-apps/plugin-dialog'
 import type { Worktree } from '../../core/git/worktree'
 import type { CommitEntry, RebaseStatus } from '../../core/git/gitTypes'
@@ -263,9 +264,11 @@ export function showRebasePaused(ctx: TasksPanelCtx, wt: Worktree, st: RebaseSta
     const diffWrap = document.createElement('div')
     diffWrap.className = 'tasks-rebase-diff'
     const refreshDiff = (): void => {
-      invoke<string>('git_diff', { path: wt.path }).then(raw => {
-        diffWrap.replaceChildren(buildDiffView(ctx, raw, wt, { initAmend: true, initMessage: st.subject ?? '' }))
-      }).catch(() => {})
+      invoke<string>('git_diff', { path: wt.path })
+        .then(raw => loadWorktreeChanges(raw).then(files => ({ raw, files })))
+        .then(({ raw, files }) => {
+          diffWrap.replaceChildren(buildDiffView(ctx, raw, wt, { files, initAmend: true, initMessage: st.subject ?? '' }))
+        }).catch(() => {})
     }
     refreshDiff()
     const startPolling = (): void => {

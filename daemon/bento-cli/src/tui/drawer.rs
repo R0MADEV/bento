@@ -5,10 +5,16 @@
 //! It folds like the rail, because it is worth the width only while you are
 //! reading it.
 
+pub(super) mod markdown;
+
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph, Wrap};
+
+/// A scroll that means "the end": the drawer follows what is added under it,
+/// as a chat does, until it is scrolled up.
+pub(crate) const FOLLOW: u16 = u16::MAX;
 
 /// Default width: wide enough for a report's prose without starving the pane
 /// it sits next to.
@@ -28,6 +34,51 @@ pub(crate) struct Drawer<'a> {
     /// Lines scrolled past, so a long report can be read to the end.
     pub(crate) scroll: u16,
     pub(crate) focused: bool,
+    /// The box to ask about what is shown, at the drawer's foot like a chat's.
+    pub(crate) ask: Option<Ask<'a>>,
+}
+
+/// What is being asked, and whether the keys are going into it.
+pub(crate) struct Ask<'a> {
+    pub(crate) text: &'a str,
+    pub(crate) typing: bool,
+}
+
+/// Where the ask box sits inside a drawer drawn at `area`: over the hint.
+pub(crate) fn ask_area(area: Rect) -> Rect {
+    let [_, ask, _] = rows(chrome("", false, false).inner(area), true);
+    ask
+}
+
+/// The body, the ask box (none without one) and the hint, inside the border.
+fn rows(inner: Rect, asks: bool) -> [Rect; 3] {
+    let ask = if asks { ASK_HEIGHT } else { 0 };
+    Layout::vertical([Constraint::Min(0), Constraint::Length(ask), Constraint::Length(1)]).areas(inner)
+}
+
+/// The ask box's height: its text between two borders.
+const ASK_HEIGHT: u16 = 3;
+
+impl Ask<'_> {
+    fn render(&self, frame: &mut ratatui::Frame, area: Rect) {
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(if self.typing { FOCUSED } else { DIM });
+        if !self.typing {
+            let placeholder = Line::from(Span::styled("Pregunta sobre la review… (a)", DIM));
+            frame.render_widget(Paragraph::new(placeholder).block(block), area);
+            return;
+        }
+        // The end of it, where the cursor is: a long question would push it
+        // past the box's edge.
+        let room = usize::from(area.width.saturating_sub(3));
+        let count = self.text.chars().count();
+        let shown: String = self.text.chars().skip(count.saturating_sub(room)).collect();
+        let x = area.x + 1 + shown.chars().count() as u16;
+        frame.render_widget(Paragraph::new(shown).block(block), area);
+        frame.set_cursor_position((x, area.y + 1));
+    }
 }
 
 /// The drawer's frame: chevron on its left edge, title next to it. Shared with
@@ -55,22 +106,28 @@ fn chrome(title: &str, focused: bool, collapsed: bool) -> Block<'static> {
 }
 
 impl Drawer<'_> {
-    pub(crate) fn render(&self, frame: &mut ratatui::Frame, area: Rect) {
+    /// Draws it and answers how far its body can be scrolled: the end is
+    /// only known at the width it is wrapped to.
+    pub(crate) fn render(&self, frame: &mut ratatui::Frame, area: Rect) -> u16 {
         let collapsed = area.width <= COLLAPSED_WIDTH;
         let block = chrome(self.title, self.focused, collapsed);
         let inner = block.inner(area);
         frame.render_widget(block, area);
         if collapsed {
-            return;
+            return 0;
         }
-        let rows = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).split(inner);
-        frame.render_widget(
-            Paragraph::new(self.body).wrap(Wrap { trim: false }).scroll((self.scroll, 0)),
-            rows[0],
-        );
+        let [body, ask, hint] = rows(inner, self.ask.is_some());
+        let text = Paragraph::new(markdown::lines(self.body)).wrap(Wrap { trim: false });
+        let past_the_box = text.line_count(body.width).saturating_sub(usize::from(body.height));
+        let max = u16::try_from(past_the_box).unwrap_or(FOLLOW - 1);
+        frame.render_widget(text.scroll((self.scroll.min(max), 0)), body);
+        if let Some(asking) = &self.ask {
+            asking.render(frame, ask);
+        }
         if !self.hint.is_empty() {
-            frame.render_widget(Paragraph::new(Line::from(Span::styled(self.hint, DIM))), rows[1]);
+            frame.render_widget(Paragraph::new(Line::from(Span::styled(self.hint, DIM))), hint);
         }
+        max
     }
 }
 
@@ -155,7 +212,7 @@ mod tests {
 
     fn render(drawer: &Drawer, width: u16, height: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| drawer.render(frame, frame.area())).unwrap();
+        terminal.draw(|frame| { drawer.render(frame, frame.area()); }).unwrap();
         let buffer = terminal.backend().buffer().clone();
         (0..height)
             .map(|y| (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect())
@@ -163,7 +220,47 @@ mod tests {
     }
 
     fn drawer<'a>(body: &'a str, scroll: u16) -> Drawer<'a> {
-        Drawer { title: "REVIEW", hint: "Esc cerrar", body, scroll, focused: false }
+        Drawer { title: "REVIEW", hint: "Esc cerrar", body, scroll, focused: false, ask: None }
+    }
+
+    /// What `render` answers: how far the body can be scrolled.
+    fn max_scroll(drawer: &Drawer, width: u16, height: u16) -> u16 {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut max = 0;
+        terminal.draw(|frame| max = drawer.render(frame, frame.area())).unwrap();
+        max
+    }
+
+    #[test]
+    fn it_cannot_be_scrolled_past_its_end_and_follow_shows_the_end() {
+        // It scrolled on past the last line into blank rows, with no end.
+        let body: String = (1..=20).map(|n| format!("línea {n}\n")).collect();
+        // 12 rows: two borders and the hint leave nine for the body.
+        assert_eq!(max_scroll(&drawer(&body, 0), 40, 12), 11);
+        let end = render(&drawer(&body, FOLLOW), 40, 12);
+        assert!(end[9].contains("línea 20"), "the last line, at the bottom: {end:?}");
+        assert!(end[1].contains("línea 12"), "{end:?}");
+        assert_eq!(max_scroll(&drawer("corto", 0), 40, 12), 0, "a short one does not scroll");
+    }
+
+    #[test]
+    fn the_ask_box_sits_at_the_foot_inside_the_drawer() {
+        let asking = Drawer { ask: Some(Ask { text: "", typing: false }), ..drawer("veredicto: fail", 0) };
+        let screen = render(&asking, 40, 12);
+        assert!(screen[1].contains("veredicto: fail"), "the report above it: {screen:?}");
+        let placeholder = screen.iter().position(|line| line.contains("Pregunta sobre la review")).expect("its placeholder");
+        assert_eq!(placeholder, 12 - 4, "over the hint and the drawer's border: {screen:?}");
+        assert!(screen[12 - 2].contains("Esc cerrar"), "the hint stays under it");
+        assert_eq!(ask_area(Rect::new(0, 0, 40, 12)), Rect::new(1, 7, 38, 3), "the box itself, for clicks");
+    }
+
+    #[test]
+    fn typing_shows_the_tail_of_what_is_typed() {
+        let long = "una pregunta muy larga que no cabe entera en la caja del cajón";
+        let asking = Drawer { ask: Some(Ask { text: long, typing: true }), ..drawer("informe", 0) };
+        let screen = render(&asking, 30, 12);
+        assert!(screen[12 - 4].contains("la caja del cajón"), "the end, where the cursor is: {screen:?}");
+        assert!(!screen.iter().any(|line| line.contains("Pregunta sobre la review")), "no placeholder over the text");
     }
 
     #[test]

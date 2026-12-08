@@ -6,7 +6,8 @@ import { parseAheadBehind } from '../../core/git/taskJira'
 import type { RebaseStatus, RewritePreflight } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
 import { buildChangesFileView, RERENDER_DIFF_EVENT } from './ChangesFileView'
-import { buildCommitFileList, fileStateMap, renderPatchHtml, renderSplitRowsHtml } from './TaskCodeView'
+import { buildCommitFileList, renderPatchHtml, renderSplitRowsHtml } from './TaskCodeView'
+import { loadWorktreeChanges, type WorktreeChange } from '../../core/git/worktreeChanges'
 import { loadSplitRows } from '../../core/git/splitDiff'
 import { taskGit } from './taskGitClient'
 import { buildIncomingChangesView } from './IncomingChangesView'
@@ -36,7 +37,9 @@ export async function showChanges(ctx: TasksPanelCtx, wt: Worktree): Promise<voi
     ])
     if (requestVersion !== ctx.detailVersion) return
     const rebaseActive = rebaseStatus.active
-    showDetail(ctx, buildDiffView(ctx, raw, wt, { statusRaw: statusRaw.raw, rebaseActive }))
+    const files = await loadWorktreeChanges(raw, statusRaw.raw)
+    if (requestVersion !== ctx.detailVersion) return
+    showDetail(ctx, buildDiffView(ctx, raw, wt, { files, rebaseActive }))
     // Auto-refresh: re-fetch diff every 5 s and update if content changed
     let lastSnapshot = `${statusRaw.raw}\0${raw}`
     const refreshChanges = async (): Promise<void> => {
@@ -55,7 +58,9 @@ export async function showChanges(ctx: TasksPanelCtx, wt: Worktree): Promise<voi
         // intentionally retried on the next interval.
         if (draft && (draft.value.length > 0 || document.activeElement === draft)) return
         lastSnapshot = snapshot
-        showDetail(ctx, buildDiffView(ctx, newRaw, wt, { statusRaw: newStatus.raw, rebaseActive }))
+        const files = await loadWorktreeChanges(newRaw, newStatus.raw).catch(() => null)
+        if (!files || requestVersion !== ctx.detailVersion) return
+        showDetail(ctx, buildDiffView(ctx, newRaw, wt, { files, rebaseActive }))
       }
     }
     const startDiffRefresh = (): void => {
@@ -100,14 +105,13 @@ function buildLayoutToggle(wrap: HTMLElement): HTMLElement {
   return bar
 }
 
-export function buildDiffView(ctx: TasksPanelCtx, raw: string, wt: Worktree, opts: { initMessage?: string; initAmend?: boolean; statusRaw?: string; rebaseActive?: boolean } = {}): HTMLElement {
+export function buildDiffView(ctx: TasksPanelCtx, raw: string, wt: Worktree, opts: { initMessage?: string; initAmend?: boolean; files?: WorktreeChange[]; rebaseActive?: boolean } = {}): HTMLElement {
   const wrap = document.createElement('div')
   wrap.className = 'tasks-diff'
 
   // Track which files are checked for partial staging
   const checkedFiles = new Set<string>()
   const selectedHunks = new Map<string, Set<number>>()
-  const fileStates = fileStateMap(opts.statusRaw ?? '')
 
   // ---- commit bar ----
   const commitBar = document.createElement('div')
@@ -181,13 +185,14 @@ export function buildDiffView(ctx: TasksPanelCtx, raw: string, wt: Worktree, opt
         invoke<string>('git_diff', { path: wt.path }),
         taskGit.safeStatus(wt.path),
       ])
-      showDetail(ctx, buildDiffView(ctx, newRaw, wt, { statusRaw: newStatus.raw, rebaseActive: opts.rebaseActive }))
+      const files = await loadWorktreeChanges(newRaw, newStatus.raw)
+      showDetail(ctx, buildDiffView(ctx, newRaw, wt, { files, rebaseActive: opts.rebaseActive }))
       showCommitStatus(wasAmend ? taskT('commitAmended') : taskT('commitCreated'))
       // Update sidebar badge and ahead/behind
       ctx.lastStatuses.set(wt.path, (await taskGit.safeStatus(wt.path)).total)
       const abRaw = await invoke<string>('git_ahead_behind', { path: wt.path, base: baseFor(ctx, wt) }).catch(() => '')
       ctx.aheadBehindMap.set(wt.path, parseAheadBehind(abRaw))
-      applyFilter(ctx)
+      void applyFilter(ctx)
     } catch (e) {
       recordOperation(ctx, wt, doAmend ? 'commit --amend' : 'commit', 'error', String(e))
       commitBtn.textContent = doAmend ? taskT('amendCommit') : taskT('commit')
@@ -210,15 +215,10 @@ export function buildDiffView(ctx: TasksPanelCtx, raw: string, wt: Worktree, opt
     return wrap
   }
 
-  const chunks = raw.split(/(?=^diff --git )/m).filter(Boolean)
   wrap.appendChild(buildLayoutToggle(wrap))
 
-  for (const chunk of chunks) {
-    const firstLine = chunk.split('\n')[0] ?? ''
-    const fileName = firstLine.match(/^diff --git a\/(.+) b\//)?.[1] ?? firstLine
-    wrap.appendChild(buildChangesFileView({
-      chunk, state: fileStates.get(fileName), checkedFiles, selectedHunks, renderPatch: renderLayoutPatch,
-    }))
+  for (const file of opts.files ?? []) {
+    wrap.appendChild(buildChangesFileView({ file, checkedFiles, selectedHunks, renderPatch: renderLayoutPatch }))
   }
 
   wrap.appendChild(commitBar)

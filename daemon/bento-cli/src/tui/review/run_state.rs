@@ -3,11 +3,14 @@
 
 use serde_json::{json, Value};
 
-use super::{batch_heading, new_run_id, ReviewEvent, ReviewState};
+use bento_review::stream::StreamLine;
+
+use super::{ReviewEvent, ReviewState};
 use crate::review_stream;
 
 impl ReviewState {
     pub(super) fn start_run(&mut self) {
+        self.filed = Some((self.base.clone(), self.branch.clone()));
         self.output.clear();
         self.has_document = false;
         self.session_id = None;
@@ -23,13 +26,21 @@ impl ReviewState {
         self.begin_stream(body, true);
     }
 
+    /// What a question about the review on screen sends: its run, and the
+    /// branch it reviewed. The daemon files the answer under it.
+    pub(super) fn ask_body(&self, question: &str) -> Value {
+        let reviewed = self.filed.as_ref().and_then(|(_, branch)| branch.clone()).or_else(|| self.branch.clone());
+        json!({
+            "id": "1", "cmd": "review.ask", "cwd": self.cwd, "base": reviewed,
+            "agent": self.agent, "question": question, "run_id": self.run_id,
+        })
+    }
+
     pub(super) fn start_ask(&mut self) {
         let question = std::mem::take(&mut self.input);
-        self.output.push_str(&format!("\n\n---\n\n**Pregunta:** {question}\n\n"));
-        let body = json!({
-            "id": "1", "cmd": "review.ask", "cwd": self.cwd, "base": self.base,
-            "agent": self.agent, "question": question,
-        });
+        // Shown as the daemon keeps it, the answer streaming in after it.
+        self.output = bento_review::checkpoints::with_answer(&self.output, &question, "");
+        let body = self.ask_body(&question);
         self.begin_stream(body, false);
     }
 
@@ -38,12 +49,18 @@ impl ReviewState {
         self.stream_rx = Some(rx);
         self.stream_task = Some(task);
         self.running = true;
+        self.shows_review = true;
         self.is_run_stream = is_run;
         self.last_progress.clear();
-        self.scroll = 0;
-        // New for every run: the saves this one makes share it, and the next
-        // review gets its own so both survive.
-        self.run_id = Some(new_run_id());
+        // A question shows the end, where it and its answer go; a run starts
+        // a report, read from its top.
+        self.scroll = if is_run { 0 } else { crate::tui::drawer::FOLLOW };
+        // A run is named by the daemon, which files it (`[RUN:…]`); a
+        // question keeps its review's, which is how it names the review it
+        // is about.
+        if is_run {
+            self.run_id = None;
+        }
         // Stays in Browse: the report goes to the drawer beside the files
         // rather than replacing the panel, so the rail and the file list are
         // still there while it runs.
@@ -53,71 +70,69 @@ impl ReviewState {
     pub(in crate::tui) fn handle_stream_event(&mut self, event: ReviewEvent) {
         match event {
             ReviewEvent::Content(text) => self.output.push_str(&text),
-            ReviewEvent::Progress(msg) => {
-                // run_review()'s own "[SESSION:agent:id]" sentinel, already
-                // stripped of its brackets by classify_review_chunk — keep
-                // it so a finished run's checkpoint can resume that session.
-                if let Some((agent, id)) = msg.strip_prefix("SESSION:").and_then(|rest| rest.split_once(':')) {
-                    self.session_agent = Some(agent.to_string());
-                    self.session_id = Some(id.to_string());
-                }
-                // A multi-agent run streams every report into one buffer. The
-                // sentinels are the only place that says where one pass ends
-                // and the next begins, so they become headings instead of
-                // being dropped after the progress line.
-                if let Some(heading) = batch_heading(&msg) {
-                    self.output.push_str(&heading);
-                }
-                // A failure is the answer, not progress: kept in the report
-                // so it is still on screen once the run stops. Everything else
-                // is noise the moment the report exists.
-                if let Some(reason) = msg.strip_prefix("error: ") {
-                    self.output.push_str(&format!("\n\n**La review falló:** {reason}\n"));
-                }
-                self.last_progress = msg;
-            }
+            ReviewEvent::Marker(marker) => self.marker(marker),
             // The engine's own document, header and all. What the chunks
-            // built was this app's version of the same review.
-            //
-            // Filed here rather than on `Done`: a review that fell over still
-            // has a document — its finished reports and why it stopped — and
-            // there is no `Done` for one that did not finish.
+            // built was this app's version of the same review. The daemon
+            // files it; this only shows it.
             ReviewEvent::Document(document) => {
                 self.output = document;
                 self.scroll = 0;
                 self.has_document = true;
-                if self.is_run_stream && !self.output.trim().is_empty() {
-                    self.save_checkpoint();
-                }
             }
             ReviewEvent::Done => {
                 self.running = false;
                 self.stream_rx = None;
                 self.stream_task = None;
-                // Filed already if the document arrived; this is the fallback
-                // for a daemon too old to send one.
-                if self.is_run_stream && !self.has_document && !self.output.trim().is_empty() {
-                    self.save_checkpoint();
-                }
             }
         }
     }
 
-    /// Fire-and-forget: persists the just-finished run as a checkpoint so a
-    /// later `a` (ask) has something to resume — mirrors what the web
-    /// panel's own JS does after each batch, via the same `review.*`
-    /// checkpoint storage (`review.checkpoint_save`, a thin IPC wrapper
-    /// around the same save the web panel's `PUT /api/review/checkpoint`
-    /// uses).
-    fn save_checkpoint(&self) {
-        let body = json!({
-            "id": "1", "cmd": "review.checkpoint_save", "cwd": self.cwd, "base": self.base,
-            "content": self.output, "session_id": self.session_id, "agent": self.session_agent,
-            "run_id": self.run_id, "branch": self.branch,
-        });
-        tokio::spawn(async move {
-            let _ = crate::request_data(body).await;
-        });
+    /// A marker of the stream, typed by the shared crate.
+    fn marker(&mut self, marker: StreamLine) {
+        match &marker {
+            StreamLine::Run(id) => self.run_id = Some(id.clone()),
+            // So asking about the review goes on with the session that made it.
+            StreamLine::Session { agent, id } => {
+                self.session_agent = Some(agent.clone());
+                self.session_id = Some(id.clone());
+            }
+            // A failure is the answer, not progress: kept in the report so it
+            // is still on screen once the run stops.
+            StreamLine::Error(reason) => self.output.push_str(&format!("\n\n**La review falló:** {reason}\n")),
+            _ => {}
+        }
+        // A multi-agent run streams every report into one buffer: where one
+        // pass ends and the next begins is a heading, not a dropped line.
+        if let Some(heading) = stage_heading(&marker) {
+            self.output.push_str(&heading);
+        }
+        if let Some(progress) = progress_of(&marker) {
+            self.last_progress = progress;
+        }
+    }
+}
+
+/// The heading a stage opens with, or none when there is nothing to tell
+/// apart: a single pass has no other report.
+pub(super) fn stage_heading(marker: &StreamLine) -> Option<String> {
+    match marker {
+        // Same wording as the desktop panel's own label.
+        StreamLine::Synthesis => Some("\n\n---\n\n# Síntesis final\n\n".to_string()),
+        // The engine's label already says whether this is an agent's pass or
+        // a slice of the diff, so it is repeated verbatim rather than reworded.
+        StreamLine::Batch { total, label, .. } if *total > 1 => Some(format!("\n\n---\n\n# {label}\n\n")),
+        _ => None,
+    }
+}
+
+/// What the drawer's title says is going on.
+fn progress_of(marker: &StreamLine) -> Option<String> {
+    match marker {
+        StreamLine::Batch { label, .. } => Some(label.clone()),
+        StreamLine::Synthesis => Some("Síntesis final".into()),
+        StreamLine::Tool(tool) => Some(tool.clone()),
+        StreamLine::Error(reason) => Some(format!("error: {reason}")),
+        _ => None,
     }
 }
 

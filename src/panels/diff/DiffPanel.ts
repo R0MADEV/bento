@@ -3,7 +3,7 @@ import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { renderPatchHtml, buildCommitFileList } from '../tasks/TaskCodeView'
 import { icon } from '../../ui/helpers/icons'
 import type { CommitEntry } from '../../core/git/gitTypes'
-import { parseDiffFiles } from '../../core/git/diffStats'
+import { loadPatchFiles } from '../../core/git/diffStats'
 import { diffGit } from './diffGitClient'
 import { diffT } from './i18n'
 
@@ -204,7 +204,7 @@ export function createDiffPanel(sessionPath?: string, panelId?: string): { eleme
     if (mode === 'worktree') {
       try {
         const raw = await diffGit.diff(repoPath)
-        const files = parseDiffFiles(raw)
+        const files = await loadPatchFiles(raw)
         if (!files.length) {
           setItems([])
           detail.replaceChildren(hint(diffT('noChanges')))

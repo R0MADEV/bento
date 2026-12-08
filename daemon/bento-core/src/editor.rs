@@ -6,6 +6,17 @@
 
 use std::process::Command;
 
+/// The editor a terminal client edits in, in the terminal: `$VISUAL`, then
+/// `$EDITOR`, each maybe with arguments (`code -w`), else `nano`, which
+/// anyone can leave. The program and its arguments.
+pub fn in_terminal(visual: Option<String>, editor: Option<String>) -> (String, Vec<String>) {
+    let chosen = [visual, editor].into_iter().flatten().find(|value| !value.trim().is_empty());
+    let chosen = chosen.unwrap_or_else(|| "nano".to_string());
+    let mut words = chosen.split_whitespace().map(str::to_string);
+    let program = words.next().unwrap_or_else(|| "nano".to_string());
+    (program, words.collect())
+}
+
 /// Abre el fichero en el primer editor que encuentre, y si no hay ninguno, con
 /// lo que el sistema use para ese tipo de fichero.
 pub fn open(path: &str) -> Result<(), String> {
@@ -53,6 +64,15 @@ fn which(binary: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_terminal_editor_is_visual_then_editor_then_nano() {
+        use super::in_terminal;
+        assert_eq!(in_terminal(Some("vim".into()), Some("code".into())), ("vim".to_string(), vec![]));
+        assert_eq!(in_terminal(None, Some("code -w".into())), ("code".to_string(), vec!["-w".to_string()]));
+        assert_eq!(in_terminal(Some("  ".into()), None), ("nano".to_string(), vec![]), "a blank one is none");
+        assert_eq!(in_terminal(None, None), ("nano".to_string(), vec![]));
+    }
+
     #[test]
     fn every_system_has_something_to_open_with() {
         // Sin editor instalado se abre con lo del sistema; quedarse sin nada

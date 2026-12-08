@@ -2,6 +2,7 @@
 //! (later) the Tauri app. No Tauri dependencies: output is delivered over a
 //! broadcast channel instead of window events.
 
+pub mod atomic;
 pub mod daemon_process;
 pub mod editor;
 mod flow;
@@ -9,7 +10,9 @@ mod modes;
 mod output;
 mod process_tree;
 pub mod profiles;
+pub mod task_repos;
 mod pty;
+mod screen_state;
 
 pub use flow::FlowClient;
-pub use pty::{ForegroundProcess, OpenOptions, PtyEvent, PtyInfo, PtyManager};
+pub use pty::{belongs, task_scope, ForegroundProcess, OpenOptions, PtyEvent, PtyInfo, PtyManager};

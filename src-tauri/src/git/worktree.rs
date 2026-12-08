@@ -26,6 +26,30 @@ pub async fn git_worktree_add(
     blocking(move || bento_review::tasks::create_at(&repo, &path, &branch, &base)).await
 }
 
+/// Makes a task from its name as every client does, by asking the daemon
+/// (`tasks.new`): its branch and folder named, the worktree made, its Docker
+/// stack isolated. `{ path, isolate, noCompose, isolateError }`.
+#[tauri::command]
+pub async fn task_new(repo: String, name: String, daemon: tauri::State<'_, std::sync::Arc<crate::pty::PtyManager>>) -> Result<serde_json::Value, String> {
+    let request = serde_json::json!({ "cmd": "tasks.new", "cwd": repo, "data": name });
+    daemon.request_within(request, std::time::Duration::from_secs(180)).await
+}
+
+/// Deletes a task as every client does, by asking the daemon (`tasks.delete`):
+/// its stack stopped, worktree and branch gone, its terminals closed, its
+/// agents' history dropped. Composed once there instead of here as well.
+#[tauri::command]
+pub async fn task_delete(
+    repo: String,
+    path: String,
+    force: bool,
+    branch: Option<String>,
+    daemon: tauri::State<'_, std::sync::Arc<crate::pty::PtyManager>>,
+) -> Result<(), String> {
+    let request = serde_json::json!({ "cmd": "tasks.delete", "cwd": repo, "path": path, "force": force, "data": branch });
+    daemon.request_within(request, std::time::Duration::from_secs(180)).await.map(|_| ())
+}
+
 #[tauri::command]
 pub async fn git_worktree_remove(
     repo: String,

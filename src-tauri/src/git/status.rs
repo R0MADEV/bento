@@ -26,6 +26,40 @@ pub async fn git_diff(path: String) -> Result<String, String> {
     blocking(move || bento_review::status::worktree_diff(&path)).await
 }
 
+/// A worktree's patch and `git status` as its changed files: each one's part
+/// of the patch, its state and its counts (`bento_review::changes`, the rule
+/// the CLI lists them with too).
+#[tauri::command]
+pub fn git_changed_files_of(patch: String, porcelain: String) -> Vec<bento_review::changes::WorktreeChange> {
+    bento_review::changes::changed_files(&patch, &porcelain)
+}
+
+/// Which badges a task's row carries, by the rule the CLI applies too
+/// (`bento_review::task_badges`); the app only words and paints them.
+#[tauri::command]
+pub fn task_badges(facts: bento_review::task_badges::TaskFacts) -> Vec<bento_review::task_badges::TaskBadge> {
+    bento_review::task_badges::task_badges(&facts)
+}
+
+/// Which tasks match the list's filter, as indices into `tasks` (each its
+/// branch and path), by the rule the CLI filters with too.
+#[tauri::command]
+pub fn task_filter(tasks: Vec<(Option<String>, String)>, query: String) -> Vec<usize> {
+    tasks
+        .iter()
+        .enumerate()
+        .filter(|(_, (branch, path))| bento_review::task_badges::matches_filter(branch.as_deref(), path, &query))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// The clean / up-to-date bars under the task list. `tasks` is each one's
+/// (changes, commits behind its base).
+#[tauri::command]
+pub fn task_progress(tasks: Vec<(u32, u32)>) -> bento_review::task_badges::TaskProgress {
+    bento_review::task_badges::task_progress(&tasks)
+}
+
 #[tauri::command]
 pub async fn git_branch_diff(path: String, base: String) -> Result<String, String> {
     blocking(move || bento_review::status::branch_diff(&path, &base)).await

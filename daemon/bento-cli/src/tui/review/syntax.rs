@@ -8,6 +8,8 @@
 //! Las sintaxis y el tema se cargan una vez: hacerlo por línea cuesta cientos
 //! de milisegundos, y esto se pinta en cada frame.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use ratatui::style::Color;
@@ -32,9 +34,34 @@ fn syntaxes() -> &'static Syntaxes {
 
 /// El código partido en trozos con su color. Un lenguaje que `syntect` no
 /// conozca sale de una pieza y sin color, que es mejor que pintarlo mal.
-pub(super) fn tokens(code: &str, path: &str) -> Vec<(Option<Color>, String)> {
+pub(in crate::tui) fn tokens(code: &str, path: &str) -> Vec<(Option<Color>, String)> {
+    let extension = closest_known(path.rsplit_once('.').map(|(_, e)| e).unwrap_or(""));
+    let key = (extension.to_string(), code.to_string());
+    if let Some(known) = TOKENS.with(|memo| memo.borrow().get(&key).cloned()) {
+        return known;
+    }
+    let tokens = highlight(code, extension);
+    TOKENS.with(|memo| {
+        let mut memo = memo.borrow_mut();
+        if memo.len() >= MEMO_LINES {
+            memo.clear();
+        }
+        memo.insert(key, tokens.clone());
+    });
+    tokens
+}
+
+/// Lines already highlighted, by extension and text. A diff is painted again
+/// on every frame that shows it, and highlighting a line costs milliseconds.
+type Memo = HashMap<(String, String), Vec<(Option<Color>, String)>>;
+const MEMO_LINES: usize = 50_000;
+
+thread_local! {
+    static TOKENS: RefCell<Memo> = RefCell::new(HashMap::new());
+}
+
+fn highlight(code: &str, extension: &str) -> Vec<(Option<Color>, String)> {
     let Syntaxes { set, theme } = syntaxes();
-    let extension = path.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     let Some(syntax) = set.find_syntax_by_extension(extension) else {
         return vec![(None, code.to_string())];
     };
@@ -48,6 +75,16 @@ pub(super) fn tokens(code: &str, path: &str) -> Vec<(Option<Color>, String)> {
             })
             .collect(),
         Err(_) => vec![(None, code.to_string())],
+    }
+}
+
+/// The extension to read a file with: its own, or for a language `syntect`
+/// does not ship, the closest one it does. TypeScript and JSX are JavaScript
+/// with more on top, and read as it far better than as plain text.
+fn closest_known(extension: &str) -> &str {
+    match extension {
+        "ts" | "tsx" | "mts" | "cts" | "jsx" | "mjs" | "cjs" => "js",
+        other => other,
     }
 }
 
@@ -69,6 +106,15 @@ mod tests {
         let out = super::tokens(r#"{"clave": 1}"#, "paquete.json");
 
         assert!(out.len() > 1, "{out:?}");
+    }
+
+    #[test]
+    fn typescript_and_its_jsx_are_highlighted() {
+        for path in ["a.ts", "A.tsx", "a.mts", "A.jsx"] {
+            let out = super::tokens("const isOpen: boolean = 'yes';", path);
+            let colours: std::collections::HashSet<_> = out.iter().map(|(c, _)| *c).collect();
+            assert!(colours.len() > 2, "{path}: {out:?}");
+        }
     }
 
     #[test]

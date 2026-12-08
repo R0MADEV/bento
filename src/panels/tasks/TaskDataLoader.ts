@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { Worktree } from '../../core/git/worktree'
-import { parseContainers, isRunning } from '../../core/docker/containers'
+import { loadContainers, runningTaskPaths } from '../../core/docker/containers'
 import { extractIssueKey, parseAheadBehind } from '../../core/git/taskJira'
 import { mapWithConcurrency } from '../../core/git/rebaseWorkflow'
 import { loadJiraConfig, fetchIssue, type JiraConfig, type TaskIssue } from './taskJiraClient'
@@ -27,7 +27,7 @@ export async function loadTaskData(options: {
     rebase: Map<string, RebaseStatus>
     upstream: Map<string, UpstreamStatus>
   }
-  renderList: (statuses: Map<string, number>, runningPaths: Set<string>) => void
+  renderList: (statuses: Map<string, number>, runningPaths: Set<string>) => void | Promise<void>
   shouldRestoreSelection: () => boolean
   selectRow: (row: HTMLElement) => void
   showChanges: (wt: Worktree) => void
@@ -58,7 +58,7 @@ export async function loadTaskData(options: {
     // Render it immediately: optional integrations such as Docker, Jira and
     // GitHub CLI can be slow (or wait for a daemon/login) on CI and Windows,
     // but must never leave the whole panel stuck on “Loading…”.
-    renderList(new Map(worktrees.map(wt => [wt.path, 0])), new Set())
+    void renderList(new Map(worktrees.map(wt => [wt.path, 0])), new Set())
     const fetchedAt = worktrees[0] ? (await invoke<{ fetchedAt: number }>('git_fetch_info', { path: worktrees[0].path }).catch(() => ({ fetchedAt: 0 }))).fetchedAt : 0
     if (fetchedAt) {
       const ageMinutes = Math.max(0, Math.floor((Date.now() / 1000 - fetchedAt) / 60))
@@ -68,7 +68,7 @@ export async function loadTaskData(options: {
     const jiraCfg = await loadJiraConfig(); setJiraConfig(jiraCfg)
     const [statuses, allContainers] = await Promise.all([
       mapWithConcurrency(worktrees, 6, async wt => [wt.path, (await taskGit.safeStatus(wt.path)).total] as [string, number]).then(entries => new Map(entries)),
-      invoke<string>('docker_list').catch(() => '').then(parseContainers),
+      loadContainers(),
     ])
     await mapWithConcurrency(worktrees, 4, async wt => {
       maps.aheadBehind.set(wt.path, parseAheadBehind(await invoke<string>('git_ahead_behind', { path: wt.path, base: baseBranch }).catch(() => '')))
@@ -80,12 +80,9 @@ export async function loadTaskData(options: {
       const upstream = await invoke<UpstreamStatus | null>('git_upstream_status', { path: wt.path }).catch(() => null)
       if (upstream) maps.upstream.set(wt.path, upstream); else maps.upstream.delete(wt.path)
     })
-    const runningPaths = new Set<string>()
-    worktrees.forEach(wt => {
-      const dir = wt.path.replace(/\/$/, '').split('/').pop()!
-      if (allContainers.some(c => isRunning(c) && c.name.startsWith(`${dir}-`))) runningPaths.add(wt.path)
-    })
-    renderList(statuses, runningPaths)
+    const runningPaths = await runningTaskPaths(worktrees.map(wt => wt.path), allContainers)
+    // The rows must be on screen before the saved one is looked up among them.
+    await renderList(statuses, runningPaths)
     const selectedWt = shouldRestoreSelection()
       ? worktrees.find(w => maps.rebase.get(w.path)?.active) ?? (savedPath ? worktrees.find(w => w.path === savedPath) : undefined)
       : undefined

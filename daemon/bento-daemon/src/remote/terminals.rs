@@ -39,7 +39,7 @@ pub(super) async fn terminals(
                 None if cwd.is_empty() => None,
                 None => git_branch(&cwd),
             };
-            json!({ "id": info.id, "title": info.title, "cwd": cwd, "branch": branch, "agent": agent.map(|agent| agent.agent) })
+            json!({ "id": info.id, "title": info.title, "cwd": cwd, "branch": branch, "agent": agent.map(|agent| agent.agent), "scope": info.scope })
         })
         .collect();
     Json(list).into_response()

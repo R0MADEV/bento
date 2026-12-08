@@ -62,19 +62,38 @@ fn owner_and_repo(cwd: &str) -> Result<(String, String), String> {
 /// clientes: GitHub resuelve hilos, no comentarios sueltos.
 pub fn thread_of(threads: &Value, comment: u64) -> Option<String> {
     threads.as_array()?.iter().find_map(|thread| {
-        let has = thread
-            .get("comments")?
-            .get("nodes")?
-            .as_array()?
-            .iter()
-            .any(|c| c.get("databaseId").and_then(Value::as_u64) == Some(comment));
+        let has = comment_ids(thread).contains(&comment);
         has.then(|| thread.get("id")?.as_str().map(str::to_string))?
     })
+}
+
+/// The comments whose thread GitHub marks resolved, by the id every client
+/// knows them by: the whole team sees it, unlike a mark of each client's.
+pub fn resolved_comment_ids(threads: &Value) -> Vec<u64> {
+    let threads = threads.as_array().map(Vec::as_slice).unwrap_or_default();
+    let is_resolved = |thread: &&Value| thread.get("isResolved").and_then(Value::as_bool) == Some(true);
+    threads.iter().filter(is_resolved).flat_map(comment_ids).collect()
+}
+
+/// The ids of a thread's comments.
+fn comment_ids(thread: &Value) -> Vec<u64> {
+    let nodes = thread.get("comments").and_then(|c| c.get("nodes")).and_then(Value::as_array);
+    nodes.map(Vec::as_slice).unwrap_or_default().iter().filter_map(|c| c.get("databaseId").and_then(Value::as_u64)).collect()
 }
 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_comments_of_a_resolved_thread_are_resolved_and_no_others() {
+        let threads = serde_json::json!([
+            { "id": "T1", "isResolved": true, "comments": { "nodes": [{ "databaseId": 1 }, { "databaseId": 2 }] } },
+            { "id": "T2", "isResolved": false, "comments": { "nodes": [{ "databaseId": 3 }] } },
+        ]);
+        assert_eq!(super::resolved_comment_ids(&threads), [1, 2]);
+        assert!(super::resolved_comment_ids(&serde_json::Value::Null).is_empty());
+    }
+
     #[test]
     fn a_comment_leads_to_the_thread_it_belongs_to() {
         // GitHub resuelve hilos, no comentarios sueltos, y los clientes sólo

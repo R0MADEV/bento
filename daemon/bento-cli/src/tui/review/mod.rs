@@ -12,15 +12,17 @@ mod input;
 mod mouse;
 pub(in crate::tui) use mouse::ReviewMouse;
 mod pr_actions;
+mod pr_review;
+mod rail_header;
 mod rows;
-mod syntax;
+pub(in crate::tui) mod syntax;
 mod run_state;
 mod visible;
-mod clipboard;
+pub(in crate::tui) mod clipboard;
 use clipboard::{copy_to_clipboard, Copy};
 
 pub(super) use draw::draw;
-use format::{file_matches_filter, FileFilter};
+use format::FileFilter;
 
 use serde_json::{json, Value};
 
@@ -95,19 +97,20 @@ pub(super) enum Fetched {
     Branches(Vec<String>),
     Prs(Vec<Value>),
     Checkpoints(Vec<Value>),
-    /// Lo que un PR trae además del diff. Son tres llamadas a `gh` —a la red—
-    /// y se pedían en serie esperando en el bucle: seis segundos con el panel
-    /// congelado antes de ver un solo fichero.
+    /// What a PR brings besides its diff, fetched off the loop (three `gh` calls).
     PrDetail {
         pr: u64,
         checks: String,
+        /// How CI goes in a word, from the core's report of the checks.
+        ci: String,
         inline: String,
         comments: String,
         raw: Vec<Value>,
         threads: Value,
     },
-    /// The daemon said no. Shown in the header rather than rendered as an
-    /// empty list, which is indistinguishable from "there is nothing".
+    /// The PR's saved review and whether its branch moved on, if it has one.
+    PrReview { pr: u64, found: Option<(Value, bool)> },
+    /// The daemon said no: shown, not drawn as an empty list ("there is nothing").
     Failed(String),
 }
 
@@ -182,7 +185,12 @@ pub(super) struct ReviewState {
 
     output: String,
     scroll: u16,
+    drawer_max: std::cell::Cell<u16>,
+    hover: Option<rail_header::Tip>,
+    help: bool,
+    filed: Option<(String, Option<String>)>,
     running: bool,
+    shows_review: bool,
     last_progress: String,
     stream_rx: Option<tokio::sync::mpsc::UnboundedReceiver<ReviewEvent>>,
     stream_task: Option<tokio::task::JoinHandle<()>>,
@@ -280,23 +288,9 @@ pub(super) struct ReviewState {
     current_file: Option<String>,
 }
 
-/// Contra qué se compara al abrir: `origin/<la principal>` si existe, y si no
-/// la principal a secas. Es lo mismo que elige el panel del escritorio; la TUI
-/// tenía "main" escrito a mano, así que en un repo cuya principal es otra —o
-/// estando en la principal, con todo commiteado— no enseñaba ni un fichero.
-fn default_base(cwd: &str) -> String {
-    let branch = bento_review::branches::default_branch(cwd);
-    let remote = format!("origin/{branch}");
-    let branches = bento_review::branches::review_branches(cwd).unwrap_or_default();
-    match branches.contains(&remote) {
-        true => remote,
-        false => branch,
-    }
-}
-
 impl ReviewState {
     pub(super) fn new(cwd: String) -> Self {
-        let base = default_base(&cwd);
+        let base = bento_review::branches::review_base(&cwd);
         let browse_path = std::path::PathBuf::from(&cwd);
         let (work_tx, work_rx) = tokio::sync::mpsc::unbounded_channel();
         Self {
@@ -322,8 +316,13 @@ impl ReviewState {
             file_filter: FileFilter::All,
             reviewed: std::collections::HashSet::new(),
             output: String::new(),
+            drawer_max: std::cell::Cell::new(0),
+            hover: None,
+            help: false,
+            filed: None,
             scroll: 0,
             running: false,
+            shows_review: false,
             last_progress: String::new(),
             stream_rx: None,
             stream_task: None,
@@ -404,7 +403,7 @@ impl ReviewState {
                 self.checkpoints_selected = 0;
                 self.status.clear()
             }
-            Fetched::PrDetail { pr, checks, inline, comments, raw, threads } => {
+            Fetched::PrDetail { pr, checks, ci, inline, comments, raw, threads } => {
                 self.threads = threads;
                 // Lo que acaba de pasar sólo se borra al abrir otro PR:
                 // aprobar refresca al terminar, y al llegar la respuesta el
@@ -412,14 +411,16 @@ impl ReviewState {
                 let same = self.current_pr == Some(pr);
                 let header = self.pr_header(pr);
                 self.pr_detail = format!("{header}{checks}{inline}\n## Comentarios\n\n{comments}");
-                self.pr_summary = self.pr_strip(pr, &checks);
+                self.pr_summary = self.pr_strip(pr, &ci);
                 self.inline_comments = raw;
                 self.current_pr = Some(pr);
                 self.scroll = 0;
                 if !same {
                     self.pr_status.clear();
+                    self.look_for_pr_review(pr);
                 }
             }
+            Fetched::PrReview { pr, found } => self.pr_review_arrived(pr, found),
             Fetched::Failed(message) => self.status = format!("error: {message}"),
         }
     }
@@ -480,7 +481,7 @@ impl ReviewState {
     /// so applying them separately would flash a list with no marks.
     pub(super) fn request_files(&mut self) {
         self.begin_request();
-        let (tx, cwd, base) = (self.work_tx.clone(), self.cwd.clone(), self.base.clone());
+        let (tx, cwd, base, branch) = (self.work_tx.clone(), self.cwd.clone(), self.base.clone(), self.branch.clone());
         // Los diffs abiertos son de la comparación anterior: dejarlos ahí
         // mostraría cambios de otra rama bajo los ficheros de esta.
         self.expanded.clear();
@@ -491,7 +492,7 @@ impl ReviewState {
         }
         tokio::spawn(async move {
             let files = crate::request_data(body);
-            let viewed = crate::request_data(json!({ "id": "1", "cmd": "review.viewed", "cwd": cwd, "base": base }));
+            let viewed = crate::request_data(json!({ "id": "1", "cmd": "review.viewed", "cwd": cwd, "branch": branch, "base": base }));
             let (files, viewed) = tokio::join!(files, viewed);
             let result = match files {
                 Ok(files) => Fetched::Files {
@@ -512,24 +513,12 @@ impl ReviewState {
 
     pub(super) fn save_reviewed(&self) {
         let body = json!({
-            "id": "1", "cmd": "review.viewed_set", "cwd": self.cwd, "base": self.base,
+            "id": "1", "cmd": "review.viewed_set", "cwd": self.cwd, "branch": self.branch, "base": self.base,
             "paths": self.reviewed.iter().cloned().collect::<Vec<_>>(),
         });
         tokio::spawn(async move {
             let _ = crate::request_data(body).await;
         });
-    }
-}
-
-impl ReviewState {
-    /// Vuelve a pedir lo que se ve ahora mismo: los archivos y la pestaña
-    /// activa del sidebar. Sin esto, un commit o un `git add` hechos en otra
-    /// terminal no aparecían hasta salir y volver a entrar.
-    /// Both halves of the panel, asked for at once and off the loop.
-    pub(super) fn request_refresh(&mut self) {
-        self.request_files();
-        let tab = std::mem::replace(&mut self.sidebar_tab, SidebarTab::Branches);
-        self.request_sidebar_tab(tab);
     }
 }
 
@@ -576,35 +565,11 @@ impl ReviewState {
 
 /// Identifies one review run. Only has to be unique among the runs of a
 /// project, which the clock gives with room to spare.
-fn new_run_id() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    format!("{nanos}")
-}
-
-/// The heading for a `BATCH:i/n:agent` or `SYNTHESIS` sentinel, or None when
-/// there is nothing worth announcing — a single-pass run has no other report
-/// to be told apart from.
-fn batch_heading(msg: &str) -> Option<String> {
-    if msg == "SYNTHESIS" {
-        // Same wording as the desktop panel's own label.
-        return Some("\n\n---\n\n# Síntesis final\n\n".to_string());
-    }
-    let rest = msg.strip_prefix("BATCH:")?;
-    let (counts, label) = rest.split_once(':')?;
-    let (_, total) = counts.split_once('/')?;
-    if total == "1" {
-        return None;
-    }
-    // The engine's own label already says whether this is an agent's pass or
-    // a slice of the diff, so it is repeated verbatim rather than reworded.
-    Some(format!("\n\n---\n\n# {label}\n\n"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use super::visible::PaneRow;
+    use bento_review::stream::StreamLine;
     use crossterm::event::KeyCode;
 
     fn state_with(branches: &[&str], search: &str) -> ReviewState {
@@ -759,6 +724,7 @@ mod tests {
         let mut state = state_with_files(&["a.rs"]);
         state.drawer_width = 30;
         state.drawer_open = true;
+        state.drawer_max.set(40); // what the last draw measured
 
         state.scroll_wheel(80, 20, 100, 1);
 
@@ -827,19 +793,6 @@ mod tests {
     }
 
     #[test]
-    fn a_header_line_says_which_key_it_is_and_that_is_what_a_click_sends() {
-        // Cada línea de la cabecera lleva su tecla escrita al final; leerla de
-        // ahí evita una segunda tabla de posiciones que se desincronice del
-        // dibujo.
-        use super::format::key_in;
-
-        assert_eq!(key_in("Agente: claude (g)"), Some(KeyCode::Char('g')));
-        assert_eq!(key_in("Filtro: — (F3)"), Some(KeyCode::F(3)));
-        assert_eq!(key_in("Ver: b ramas · p PRs · h reviews"), None, "esa línea no es un botón");
-        assert_eq!(key_in(""), None);
-    }
-
-    #[test]
     fn clicking_a_chip_puts_that_filter_and_clicking_a_row_picks_it() {
         // El escritorio se maneja a ratón: aquí sólo respondían el raíl y el
         // cajón, y los archivos y sus filtros no hacían nada.
@@ -887,9 +840,43 @@ mod tests {
     fn painted(state: &ReviewState, width: u16, height: u16, row: u16) -> String {
         let backend = ratatui::backend::TestBackend::new(width, height);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal.draw(|f| super::draw::draw(f, state, 24, false)).unwrap();
+        terminal.draw(|f| super::draw::draw(f, f.area(), state, 24, false)).unwrap();
         let buf = terminal.backend().buffer();
         (0..width).map(|c| buf[(c, row)].symbol()).collect()
+    }
+
+    #[tokio::test]
+    async fn question_mark_shows_every_key_in_the_files_pane_until_closed() {
+        let mut state = state_with_files(&["uno.rs"]);
+        assert!(painted(&state, 120, 20, 0).contains("? atajos"), "the way to them on the edge");
+        let key = |code| crossterm::event::Event::Key(KeyCode::Char(code).into());
+        state.handle_event(key('?')).await;
+        let shown: String = (0..30).map(|row| painted(&state, 120, 30, row)).collect();
+        assert!(shown.contains("AI Review") && shown.contains("historial"), "{shown}");
+        state.handle_event(key('l')).await;
+        assert!(!state.tree, "keys wait while it shows");
+        state.handle_event(crossterm::event::Event::Key(KeyCode::Esc.into())).await;
+        let shown: String = (0..30).map(|row| painted(&state, 120, 30, row)).collect();
+        assert!(shown.contains("uno.rs") && !shown.contains("historial"), "{shown}");
+    }
+
+    #[test]
+    fn resting_on_a_rail_button_names_it_by_it_and_a_click_hides_it() {
+        // The desktop's buttons say what they do on hover; a glyph alone
+        // does not.
+        let mut state = ReviewState::new("/x/deitu".to_string());
+        let moved = |column, row| crossterm::event::MouseEvent { kind: crossterm::event::MouseEventKind::Moved, ..click(column, row) };
+        state.hover(moved(2, 2), 24, 30);
+        assert!(painted(&state, 100, 30, 4).contains("Abrir repo… (o)"), "under the head's buttons");
+        state.hover(moved(14, 2), 24, 30);
+        assert!(painted(&state, 100, 30, 4).contains("Historial (h)"));
+        state.hover(moved(2, 26), 24, 30);
+        assert!(painted(&state, 100, 30, 24).contains("Expandir / colapsar todo (z)"), "over the foot's buttons");
+        state.hover(moved(30, 2), 24, 30);
+        assert!(!painted(&state, 100, 30, 4).contains("Abrir repo"), "off the buttons, no name");
+        state.hover(moved(2, 2), 24, 30);
+        state.hover(click(2, 2), 24, 30);
+        assert!(!painted(&state, 100, 30, 4).contains("Abrir repo"), "a click hides it");
     }
 
     #[tokio::test]
@@ -936,7 +923,7 @@ mod tests {
         // La cabecera anuncia la tecla de cada opción; el clic manda esa misma
         // tecla, así que las dos vías no pueden divergir.
         let state = ReviewState::new("/repo".to_string());
-        let header = super::draw::sidebar_header(&state, 24);
+        let header = super::rail_header::header(&state, 22);
         let agent_line = header.iter().position(|l| l.to_string().starts_with("Agente:")).unwrap();
 
         let key = state.header_key_at(click(3, agent_line as u16 + 1), 24);
@@ -947,71 +934,6 @@ mod tests {
             None,
             "esa columna es el divisor: arrastrarlo no cambia de agente",
         );
-    }
-
-    #[test]
-    fn the_tabs_are_a_row_of_tabs_with_the_open_one_marked() {
-        // El escritorio las tiene como pestañas y aquí eran una línea de
-        // ayuda: "Ver: b ramas · p PRs" no dice cuál estás mirando.
-        let mut state = ReviewState::new("/repo".to_string());
-        state.sidebar_tab = SidebarTab::Prs;
-        state.showing_history = true; // el cajón abierto no cambia la pestaña
-
-        let line = super::rows::tabs_line(&state);
-        let marked: Vec<&str> = line
-            .spans
-            .iter()
-            .filter(|s| s.style.add_modifier.contains(ratatui::style::Modifier::REVERSED))
-            .map(|s| s.content.as_ref())
-            .collect();
-
-        assert_eq!(marked, vec![" PRs "]);
-    }
-
-    #[test]
-    fn clicking_a_tab_opens_that_tab() {
-        // Cada pestaña es su propia zona: la línea entera no puede mandar una
-        // sola tecla como el resto de las opciones.
-        let state = ReviewState::new("/repo".to_string());
-        let row = super::draw::TABS_ROW as u16 + 1;
-        // La columna 0 es el borde del marco: la cabecera empieza en la 1.
-        let ranges = super::rows::tab_ranges();
-        let prs = ranges.iter().find(|(_, _, key)| *key == 'p').unwrap().0 + 1;
-        let first = ranges[0];
-
-        assert_eq!(state.header_key_at(click(prs, row), 24), Some(KeyCode::Char('p')));
-        assert_eq!(state.header_key_at(click(1, row), 24), Some(KeyCode::Char(first.2)));
-        assert_eq!(state.header_key_at(click(0, row), 24), None, "el borde no es una pestaña");
-    }
-
-    #[test]
-    fn the_tabs_row_is_where_the_click_expects_it() {
-        // La constante y el dibujo tienen que decir lo mismo: si se añade una
-        // opción encima, el clic señalaría a otra línea.
-        let state = ReviewState::new("/repo".to_string());
-        let header = super::draw::sidebar_header(&state, 24);
-
-        assert!(header[super::draw::TABS_ROW].to_string().contains("Ramas"));
-    }
-
-    #[test]
-    fn a_long_error_is_wrapped_instead_of_cut_off_at_the_rail_edge() {
-        // Un error de gh no cabe en veinticuatro columnas: cortado, lo único
-        // que se lee es el principio, que es la parte que menos dice.
-        let mut state = ReviewState::new("/repo".to_string());
-        state.status = "GitHub no encuentra irontec-comms/deitu: si el remoto no es de GitHub, aquí no hay PRs".into();
-
-        let header = super::draw::sidebar_header(&state, 24);
-        // Las del error: las que son un trozo del mensaje.
-        let lines: Vec<String> = header
-            .iter()
-            .map(|l| l.to_string())
-            .filter(|l| !l.is_empty() && state.status.contains(l.as_str()))
-            .collect();
-
-        assert!(lines.iter().any(|l| l.contains("irontec-comms/deitu")), "el nombre del repo se lee");
-        assert!(lines.iter().any(|l| l.contains("no hay PRs")), "y el final también");
-        assert!(lines.iter().all(|l| l.chars().count() <= 24), "ninguna se sale del raíl");
     }
 
     #[tokio::test]
@@ -1327,6 +1249,40 @@ mod tests {
         assert!(matches!(state.input_purpose, Some(InputPurpose::InlineComment(45))), "y soltar comenta");
     }
 
+    #[tokio::test]
+    async fn a_fast_drag_of_the_rail_s_edge_keeps_resizing_over_the_files() {
+        // Dragged slowly, the edge stays under the pointer. Fast, the pointer
+        // is already over the files when the move arrives, and the files took
+        // it as a code selection: the rail stopped growing.
+        let mut state = state_with_diff();
+        let mut width = 24u16;
+        let mut restored = 24u16;
+        let mut rail_drag = false;
+        let mut drawer_drag = false;
+        macro_rules! send {
+            ($event:expr) => {
+                super::ReviewMouse {
+                    width: &mut width,
+                    restored: &mut restored,
+                    dragging_rail: &mut rail_drag,
+                    dragging_drawer: &mut drawer_drag,
+                    total: 100,
+                    height: 20,
+                }
+                .handle(&mut state, $event)
+                .await
+            };
+        }
+
+        send!(click(23, 4)); // the rail's edge
+        send!(drag(50, 6)); // one jump, landing on the diff
+        send!(release(50, 6));
+
+        assert!(width > 40, "the rail followed the pointer: {width}");
+        assert_eq!(state.comment_range(), None, "and no code got selected on the way");
+        assert!(state.input_purpose.is_none(), "nor a comment opened on release");
+    }
+
     #[test]
     fn a_closed_drawer_does_not_take_the_wheel_that_belongs_to_the_files() {
         // El cajón cerrado no está en pantalla: la rueda sobre la derecha del
@@ -1565,7 +1521,7 @@ mod tests {
 
         let backend = ratatui::backend::TestBackend::new(100, 12);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal.draw(|f| super::draw::draw(f, &state, 24, false)).unwrap();
+        terminal.draw(|f| super::draw::draw(f, f.area(), &state, 24, false)).unwrap();
         let buf = terminal.backend().buffer();
         let row = (0..12)
             .find(|r| (0..100).any(|c| buf[(c, *r)].symbol() == "p" && buf[(c + 1, *r)].symbol() == "u"))
@@ -1817,7 +1773,7 @@ mod tests {
 
         let backend = ratatui::backend::TestBackend::new(92, 8);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal.draw(|f| super::draw::draw(f, &state, 20, false)).unwrap();
+        terminal.draw(|f| super::draw::draw(f, f.area(), &state, 20, false)).unwrap();
         let buf = terminal.backend().buffer();
         let row = (0..8)
             .find(|r| (20..92).map(|c| buf[(c, *r)].symbol()).collect::<String>().contains("toolbar"))
@@ -1940,6 +1896,7 @@ mod tests {
         state.apply_fetched(Fetched::PrDetail {
             pr: 10,
             checks: String::new(),
+            ci: String::new(),
             inline: String::new(),
             comments: String::new(),
             raw: Vec::new(),
@@ -1958,6 +1915,7 @@ mod tests {
         state.apply_fetched(Fetched::PrDetail {
             pr: 11,
             checks: String::new(),
+            ci: String::new(),
             inline: String::new(),
             comments: String::new(),
             raw: Vec::new(),
@@ -2109,16 +2067,6 @@ mod tests {
         assert!(!state.due_for_refresh(), "y la siguiente espera su turno");
     }
 
-    #[test]
-    fn the_rail_says_whether_the_auto_refresh_is_on() {
-        let mut state = state_with_files(&["a.rs"]);
-        state.auto_refresh = true;
-
-        let text = super::draw::tests::screen(&state, 110, 20);
-
-        assert!(text.contains("Auto: sí"), "{text}");
-    }
-
     #[tokio::test]
     async fn a_comments_the_whole_file_when_no_line_fits_the_remark() {
         // Hay cosas que no son de una línea —"este fichero sobra"—; el
@@ -2256,9 +2204,9 @@ mod tests {
         // ran at all.
         let mut state = ReviewState::new("/repo".to_string());
 
-        state.handle_stream_event(ReviewEvent::Progress("BATCH:1/3:Agente 1/3 (claude)".into()));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 1, total: 3, label: "Agente 1/3 (claude)".into() }));
         state.handle_stream_event(ReviewEvent::Content("veredicto uno".into()));
-        state.handle_stream_event(ReviewEvent::Progress("BATCH:2/3:Agente 2/3 (codex)".into()));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 2, total: 3, label: "Agente 2/3 (codex)".into() }));
         state.handle_stream_event(ReviewEvent::Content("veredicto dos".into()));
 
         assert!(state.output.contains("claude"), "falta quién escribió el primero:\n{}", state.output);
@@ -2273,7 +2221,7 @@ mod tests {
         // agents having run — that is exactly the claim that cannot be made
         // from the screen otherwise.
         let mut state = ReviewState::new("/repo".to_string());
-        state.handle_stream_event(ReviewEvent::Progress("BATCH:1/3:Batch 1/3".into()));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 1, total: 3, label: "Batch 1/3".into() }));
 
         assert!(state.output.contains("Batch 1/3"));
         assert!(!state.output.to_lowercase().contains("agente"), "no hubo tres agentes:\n{}", state.output);
@@ -2282,7 +2230,7 @@ mod tests {
     #[test]
     fn the_synthesis_says_it_is_the_synthesis() {
         let mut state = ReviewState::new("/repo".to_string());
-        state.handle_stream_event(ReviewEvent::Progress("SYNTHESIS".into()));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Synthesis));
 
         assert!(state.output.to_lowercase().contains("síntesis") || state.output.to_lowercase().contains("sintesis"));
     }
@@ -2291,7 +2239,7 @@ mod tests {
     fn a_single_pass_run_is_not_cluttered_with_a_heading() {
         // With one agent there is nothing to tell apart.
         let mut state = ReviewState::new("/repo".to_string());
-        state.handle_stream_event(ReviewEvent::Progress("BATCH:1/1:Agente 1/1 (claude)".into()));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 1, total: 1, label: "Agente 1/1 (claude)".into() }));
 
         assert!(state.output.is_empty(), "una sola pasada no necesita cabecera");
     }
@@ -2306,6 +2254,27 @@ mod tests {
 
         assert!(matches!(state.sidebar_tab, SidebarTab::Prs), "la pestaña cambia ya");
         assert!(state.loading, "y dice que está pidiendo");
+    }
+
+    #[tokio::test]
+    async fn opening_another_project_asks_for_its_branches_and_files_again() {
+        // The first entry had already loaded: choosing a project from the
+        // picker changed the title but kept the old repo's files and rail.
+        let mut state = ReviewState::new("/aps".to_string());
+        state.enter();
+        state.apply_fetched(Fetched::Branches(vec!["aps-branch".into()]));
+        state.apply_fetched(Fetched::Files { files: vec![json!({ "path": "app/Aps.php" })], viewed: vec![] });
+        state.branch = Some("aps-branch".into());
+        state.sidebar_tab = SidebarTab::Projects;
+
+        state.open_project("/isbc".to_string());
+
+        assert_eq!(state.cwd, "/isbc");
+        assert_eq!(state.branch, None);
+        assert!(state.files.is_empty(), "no files of the old project under the new title");
+        assert!(state.branches.is_empty(), "no branches of the old project");
+        assert!(matches!(state.sidebar_tab, SidebarTab::Branches));
+        assert!(state.loading, "its files and its branches are asked for");
     }
 
     #[test]
@@ -2362,17 +2331,181 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn each_review_gets_its_own_id_so_the_previous_one_survives() {
-        // Same id would mean the second review overwrote the first's report
-        // and, worse, the verifier session you could still ask.
+    async fn a_finished_review_stays_in_the_drawer_until_a_pr_is_opened_again() {
+        // It used to show while running only: once done, the open PR's
+        // description took the drawer back and the result was nowhere.
         let mut state = ReviewState::new("/repo".to_string());
+        state.pr_detail = "lo del PR".into();
+        state.current_pr = Some(291);
 
         state.start_run();
-        let first = state.run_id.clone();
-        state.start_run();
+        state.handle_stream_event(ReviewEvent::Content("el informe".into()));
+        state.handle_stream_event(ReviewEvent::Done);
 
-        assert!(first.is_some());
-        assert_ne!(first, state.run_id);
+        assert_eq!(state.drawer_body(), "el informe");
+        assert!(state.drawer_title().starts_with("REVIEW"), "{}", state.drawer_title());
+
+        state.request_pr_detail(291);
+        assert_eq!(state.drawer_body(), "lo del PR", "asking for the PR shows it again");
+    }
+
+    #[tokio::test]
+    async fn a_asks_the_review_the_drawer_shows_and_comments_on_the_pr_it_shows() {
+        // With a PR open, `a` always opened a PR comment, so a finished
+        // review could not be asked anything: it acts on what the drawer shows.
+        let mut state = ReviewState::new("/repo".to_string());
+        state.pr_detail = "lo del PR".into();
+        state.current_pr = Some(291);
+        state.start_run();
+        state.handle_stream_event(ReviewEvent::Content("el informe".into()));
+        state.handle_stream_event(ReviewEvent::Done);
+
+        state.handle_event(crossterm::event::Event::Key(KeyCode::Char('a').into())).await;
+        assert!(matches!(state.input_purpose, Some(InputPurpose::Ask)), "{:?}", state.input_purpose);
+
+        state.input_purpose = None;
+        state.request_pr_detail(291);
+        state.handle_event(crossterm::event::Event::Key(KeyCode::Char('a').into())).await;
+        assert!(matches!(state.input_purpose, Some(InputPurpose::PrComment)), "{:?}", state.input_purpose);
+    }
+
+    #[tokio::test]
+    async fn the_send_comment_button_comments_on_the_pr_even_over_a_review() {
+        // The button says what it does; only the key follows the drawer.
+        let mut state = state_with_diff();
+        state.pr_detail = "lo del PR".into();
+        state.current_pr = Some(291);
+        state.output = "el informe".into();
+        state.shows_review = true;
+        let (mut width, mut restored, mut rail_drag, mut drawer_drag) = (24u16, 24u16, false, false);
+        let send = super::rows::button_ranges()[0].0;
+        super::ReviewMouse {
+            width: &mut width,
+            restored: &mut restored,
+            dragging_rail: &mut rail_drag,
+            dragging_drawer: &mut drawer_drag,
+            total: 100,
+            height: 20,
+        }
+        .handle(&mut state, click(send, 19))
+        .await;
+        assert!(matches!(state.input_purpose, Some(InputPurpose::PrComment)), "{:?}", state.input_purpose);
+    }
+
+    #[tokio::test]
+    async fn a_question_names_the_review_on_screen_and_asking_keeps_it() {
+        // Without it the daemon answered from an old review's file, in a new
+        // session, not the one that did this review.
+        let mut state = ReviewState::new("/repo".to_string());
+        state.show_checkpoint(&json!({ "content": "informe", "run_id": "r7", "session_id": "s" }), false);
+        assert_eq!(state.ask_body("¿y esto?")["run_id"], "r7", "a saved review, opened");
+
+        state.start_run();
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Run("r8".into())));
+        let ran = state.run_id.clone().expect("a run has its id");
+        state.input = "¿y esto?".into();
+        state.start_ask();
+        assert_eq!(state.run_id.as_deref(), Some(ran.as_str()), "a question is not a new review");
+        assert_eq!(state.ask_body("¿y lo otro?")["run_id"], json!(ran), "so the next one goes to it too");
+    }
+
+    #[tokio::test]
+    async fn a_paste_goes_into_the_open_box_whole_and_is_not_sent() {
+        let mut state = ReviewState::new("/repo".to_string());
+        state.input_purpose = Some(InputPurpose::Ask);
+        state.input = "mira: ".into();
+        state.handle_event(crossterm::event::Event::Paste("App móvil 1/28\nDescripción".into())).await;
+        assert_eq!(state.input, "mira: App móvil 1/28 Descripción");
+        assert!(matches!(state.input_purpose, Some(InputPurpose::Ask)), "still open: Enter sends it");
+    }
+
+    #[tokio::test]
+    async fn a_paste_with_no_box_open_presses_nothing() {
+        let mut state = ReviewState::new("/repo".to_string());
+        let quit = state.handle_event(crossterm::event::Event::Paste("q r x".into())).await;
+        assert!(!quit && !state.running && !state.compare && state.input_purpose.is_none());
+    }
+
+    #[test]
+    fn a_question_is_typed_in_the_drawer_not_across_the_bottom() {
+        let mut state = ReviewState::new("/repo".to_string());
+        state.output = "el informe".into();
+        state.input_purpose = Some(InputPurpose::Ask);
+        assert_eq!(super::draw::input_height(&state), 0, "no box across the bottom for it");
+    }
+
+    #[tokio::test]
+    async fn a_click_on_the_drawer_s_ask_box_opens_the_question() {
+        let mut state = ReviewState::new("/repo".to_string());
+        state.output = "el informe".into();
+        state.shows_review = true;
+        state.drawer_open = true;
+        state.drawer_width = 30;
+        let (mut width, mut restored, mut rail_drag, mut drawer_drag) = (24u16, 24u16, false, false);
+        // Drawer from column 70 over 20 rows: its box is three rows over the
+        // hint and the bottom border, 15 to 17.
+        super::ReviewMouse {
+            width: &mut width,
+            restored: &mut restored,
+            dragging_rail: &mut rail_drag,
+            dragging_drawer: &mut drawer_drag,
+            total: 100,
+            height: 20,
+        }
+        .handle(&mut state, click(85, 16))
+        .await;
+        assert!(matches!(state.input_purpose, Some(InputPurpose::Ask)), "{:?}", state.input_purpose);
+    }
+
+    #[test]
+    fn the_drawer_scrolls_to_its_end_and_no_further() {
+        let mut state = ReviewState::new("/repo".to_string());
+        state.drawer_max.set(5);
+        state.scroll_drawer(100);
+        assert_eq!(state.scroll, crate::tui::drawer::FOLLOW, "at the end, it follows what comes");
+        state.scroll_drawer(-1);
+        assert_eq!(state.scroll, 4, "one up from the end, not from u16::MAX");
+        state.scroll_drawer(1);
+        assert_eq!(state.scroll, crate::tui::drawer::FOLLOW, "back at the end, following again");
+    }
+
+    #[tokio::test]
+    async fn a_question_shows_the_end_of_the_conversation_not_its_start() {
+        let mut state = ReviewState::new("/repo".to_string());
+        state.output = "un informe largo".into();
+        state.scroll = 3;
+        state.input = "¿y esto?".into();
+        state.start_ask();
+        assert_eq!(state.scroll, crate::tui::drawer::FOLLOW, "the question and its answer as they come");
+    }
+
+    #[tokio::test]
+    async fn a_question_names_its_review_and_the_daemon_files_the_answer() {
+        // The daemon keeps the conversation under the review (`review.ask`),
+        // for every client: the screen only shows it and asks about its run.
+        let mut state = ReviewState::new("/repo".to_string());
+        let saved = json!({ "content": "informe", "run_id": "r7", "base": "feat/a", "branch": "feat/a", "session_id": "s" });
+        state.show_checkpoint(&saved, false);
+        state.base = "origin/main".into(); // what the screen compares against now
+        state.branch = None;
+        let body = state.ask_body("¿y esto?");
+        assert_eq!((body["run_id"].as_str(), body["base"].as_str()), (Some("r7"), Some("feat/a")), "its run, and the branch it reviewed");
+        state.input = "¿y esto?".into();
+        state.start_ask();
+        state.handle_stream_event(ReviewEvent::Content("la respuesta".into()));
+        state.running = false;
+        state.stream_rx = None;
+
+        assert_eq!(state.output, bento_review::checkpoints::with_answer("informe", "¿y esto?", "la respuesta"), "shown as it is kept");
+    }
+
+    #[test]
+    fn a_review_with_a_conversation_opens_on_its_last_answer() {
+        let mut state = ReviewState::new("/repo".to_string());
+        state.show_checkpoint(&json!({ "content": "informe" }), false);
+        assert_eq!(state.scroll, 0, "a report is read from its top");
+        state.show_checkpoint(&json!({ "content": "informe\n\n---\n\n**Pregunta:** ¿y esto?\n\nrespuesta" }), false);
+        assert_eq!(state.scroll, crate::tui::drawer::FOLLOW, "a conversation, from its end");
     }
 
     #[tokio::test]
@@ -2407,7 +2540,7 @@ mod tests {
         let mut state = ReviewState::new("/repo".to_string());
         state.start_run();
 
-        state.handle_stream_event(ReviewEvent::Progress("error: claude no encontrado".into()));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Error("claude no encontrado".into())));
         state.handle_stream_event(ReviewEvent::Done);
 
         assert!(state.output.contains("claude no encontrado"), "el motivo se queda a la vista:\n{}", state.output);
@@ -2419,7 +2552,7 @@ mod tests {
         let mut state = ReviewState::new("/repo".to_string());
         state.start_run();
 
-        state.handle_stream_event(ReviewEvent::Progress("Read engine.rs".into()));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Tool("Read engine.rs".into())));
         state.handle_stream_event(ReviewEvent::Done);
 
         assert!(!state.output.contains("Read engine.rs"));
@@ -2436,6 +2569,17 @@ mod tests {
         state.handle_stream_event(ReviewEvent::Done);
 
         assert!(state.drawer_open, "el cajón se queda hasta que lo cierres tú");
+    }
+
+    #[tokio::test]
+    async fn a_run_is_named_by_the_daemon_that_files_it() {
+        let mut state = ReviewState::new("/repo".to_string());
+        state.run_id = Some("la-anterior".into());
+        state.start_run();
+        assert_eq!(state.run_id, None, "not the previous review's");
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Run("1796".into())));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Session { agent: "claude".into(), id: "s-1".into() }));
+        assert_eq!((state.run_id.as_deref(), state.session_id.as_deref()), (Some("1796"), Some("s-1")));
     }
 
     #[tokio::test]
@@ -2500,6 +2644,7 @@ mod tests {
         state.open_drawer();
         state.focus = Focus::Drawer;
         state.scroll = 5;
+        state.drawer_max.set(40); // what the last draw measured
 
         state.scroll_drawer(3);
         assert_eq!(state.scroll, 8);
@@ -2526,15 +2671,15 @@ mod tests {
         // ten header lines while hit-testing assumed zero, so every click in
         // Review landed on the wrong row.
         let mut state = ReviewState::new("/repo".to_string());
-        assert_eq!(state.header_lines() as usize, draw::sidebar_header(&state, 24).len());
+        assert_eq!(state.header_lines() as usize, super::rail_header::header(&state, 22).len());
 
         // A status line appears and disappears, and the count has to follow.
         state.status = "error: lo que sea".into();
-        assert_eq!(state.header_lines() as usize, draw::sidebar_header(&state, 24).len());
+        assert_eq!(state.header_lines() as usize, super::rail_header::header(&state, 22).len());
 
         // So does the loading line, which is the newest way to shift the rows.
         state.loading = true;
-        assert_eq!(state.header_lines() as usize, draw::sidebar_header(&state, 24).len());
+        assert_eq!(state.header_lines() as usize, super::rail_header::header(&state, 22).len());
     }
 
     #[test]

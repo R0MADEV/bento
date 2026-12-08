@@ -26,11 +26,11 @@ use tokio::task::JoinHandle;
 
 use review::{
     review_pr_line_comments_handler, review_pr_reply_handler, review_pr_resolve_handler,
-    review_pr_threads_handler,
-    ask_handler, diff_split_handler,
+    review_pr_threads_handler, review_pr_resolved_handler,
+    ask_handler, diff_split_handler, file_filter_handler, file_tree_handler,
     delete_checkpoint_handler, get_checkpoint_handler, get_viewed_handler, set_viewed_handler,
     list_checkpoints_handler, put_checkpoint_handler,
-    review_branches_handler, review_files_handler, review_file_handler, review_handler,
+    review_base_handler, review_branches_handler, review_files_handler, review_file_handler, review_handler,
     review_pr_add_comment_handler, review_pr_comments_handler,
     review_pr_delete_comment_handler, review_pr_diff_handler,
     review_pr_submit_handler,
@@ -133,17 +133,21 @@ impl RemoteControl {
             .route("/api/fs/dirs", get(fs_dirs_handler))
             .route("/api/review", get(review_handler))
             .route("/api/review/branches", get(review_branches_handler))
+            .route("/api/review/base", get(review_base_handler))
             .route("/api/review/files", get(review_files_handler))
             .route("/api/review/file", get(review_file_handler))
             .route("/api/review/prs", get(review_prs_handler))
             .route("/api/review/pr/diff", get(review_pr_diff_handler))
             // The page sends a diff it already has; a whole PR can pass axum's 2 MB default.
             .route("/api/review/diff/split", post(diff_split_handler).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
+            .route("/api/review/file_filter", post(file_filter_handler))
+            .route("/api/review/file_tree", post(file_tree_handler))
             .route("/api/review/pr/comments", get(review_pr_comments_handler))
             // Las conversaciones: leerlas bajo su línea, contestar y darlas
             // por zanjadas, como en el escritorio y en la CLI.
             .route("/api/review/pr/line_comments", get(review_pr_line_comments_handler))
             .route("/api/review/pr/threads", get(review_pr_threads_handler))
+            .route("/api/review/pr/resolved", get(review_pr_resolved_handler))
             .route("/api/review/pr/resolve", post(review_pr_resolve_handler))
             .route("/api/review/pr/reply", post(review_pr_reply_handler))
             .route("/api/review/pr/comment", post(review_pr_add_comment_handler))

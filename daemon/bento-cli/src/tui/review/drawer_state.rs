@@ -33,14 +33,25 @@ impl ReviewState {
     /// El diff del PR no va aquí: ese se lee en la lista de archivos, que ya
     /// está puesta en su rama.
     pub(super) fn drawer_body(&self) -> &str {
-        match self.running || self.pr_detail.is_empty() {
-            true => &self.output,
-            false => &self.pr_detail,
+        match self.shows_pr() {
+            true => &self.pr_detail,
+            false => &self.output,
         }
     }
 
+    /// The open PR, unless a review was run or opened after it: the drawer
+    /// keeps the last thing asked for, and a finished review is not undone.
+    fn shows_pr(&self) -> bool {
+        !self.running && !self.shows_review && !self.pr_detail.is_empty()
+    }
+
+    /// Whether the drawer shows a finished review to ask about.
+    pub(super) fn asks_review(&self) -> bool {
+        !self.shows_pr() && !self.running && !self.output.is_empty()
+    }
+
     pub(super) fn drawer_title(&self) -> String {
-        if !self.running && !self.pr_detail.is_empty() {
+        if self.shows_pr() {
             if let Some(pr) = self.current_pr {
                 return format!("PR #{pr}");
             }
@@ -55,7 +66,11 @@ impl ReviewState {
     }
 
     pub(super) fn scroll_drawer(&mut self, delta: i16) {
-        self.scroll = self.scroll.saturating_add_signed(delta);
+        // Up to its end, which the last draw measured; reaching it follows
+        // what is added, as a chat does.
+        let max = self.drawer_max.get();
+        let next = self.scroll.min(max).saturating_add_signed(delta).min(max);
+        self.scroll = if next >= max { crate::tui::drawer::FOLLOW } else { next };
     }
 
     /// Opens the review selected in the history: its report and, with it, the
@@ -74,16 +89,29 @@ impl ReviewState {
             self.status = "no se pudo abrir esa review".into();
             return;
         };
+        let stale = entry.get("stale").and_then(Value::as_bool).unwrap_or(false);
+        self.show_checkpoint(&cp, stale);
+    }
+
+    /// A saved review in the drawer, with the verifier's session so asking it
+    /// goes on where it left off.
+    pub(super) fn show_checkpoint(&mut self, cp: &Value, stale: bool) {
         self.output = cp.get("content").and_then(Value::as_str).unwrap_or_default().to_string();
         self.session_id = cp.get("session_id").and_then(Value::as_str).map(String::from);
         self.session_agent = cp.get("session_agent").and_then(Value::as_str).map(String::from);
-        self.scroll = 0;
+        // Its run, so a question about it reaches it and resumes its session.
+        self.run_id = cp.get("run_id").and_then(Value::as_str).map(String::from);
+        let base = cp.get("base").and_then(Value::as_str).map_or_else(|| self.base.clone(), String::from);
+        self.filed = Some((base, cp.get("branch").and_then(Value::as_str).map(String::from)));
+        // A conversation is read from its last answer, a report from its top.
+        let has_conversation = bento_review::checkpoints::has_conversation(&self.output);
+        self.scroll = if has_conversation { crate::tui::drawer::FOLLOW } else { 0 };
         self.running = false;
+        self.shows_review = true;
         self.last_progress.clear();
         self.showing_history = false;
         // El listado ya dice cuáles dejó atrás la rama; al abrir una, se dice
         // otra vez, que es cuando se va a leer el informe.
-        let stale = entry.get("stale").and_then(Value::as_bool).unwrap_or(false);
         self.status = match stale {
             true => "esta review es de un commit que la rama ya dejó atrás".into(),
             false => String::new(),
