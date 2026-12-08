@@ -9,12 +9,20 @@ export function escapeCodeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+// The modifier a patch line paints with: added, removed or a hunk header; the
+// file headers (+++/---) and context stay plain.
+function patchLineClass(line: string): string {
+  const isAdded = line.startsWith('+') && !line.startsWith('+++')
+  if (isAdded) return ' tasks-diff-line-add'
+  const isRemoved = line.startsWith('-') && !line.startsWith('---')
+  if (isRemoved) return ' tasks-diff-line-del'
+  if (line.startsWith('@@')) return ' tasks-diff-hunk'
+  return ''
+}
+
 export function renderPatchHtml(raw: string): string {
   return raw.split('\n').map((line, index) => {
-    const cls = line.startsWith('+') && !line.startsWith('+++') ? ' tasks-diff-line-add'
-      : line.startsWith('-') && !line.startsWith('---') ? ' tasks-diff-line-del'
-        : line.startsWith('@@') ? ' tasks-diff-hunk' : ''
-    return `<span class="tasks-diff-code-line${cls}"><span class="tasks-diff-line-no">${index + 1}</span>${escapeCodeHtml(line)}</span>`
+    return `<span class="tasks-diff-code-line${patchLineClass(line)}"><span class="tasks-diff-line-no">${index + 1}</span>${escapeCodeHtml(line)}</span>`
   }).join('')
 }
 

@@ -82,6 +82,22 @@ export interface ReviewDataLoader {
   prIdentifier: () => string
 }
 
+type CiState = 'failure' | 'pending' | 'success'
+
+const CI_LABEL: Record<CiState, 'ciFailing' | 'ciRunning' | 'ciPassing'> = {
+  failure: 'ciFailing',
+  pending: 'ciRunning',
+  success: 'ciPassing',
+}
+
+// Which CI badge the core's count paints; none when the PR has no checks.
+function ciStateOf(report: { total: number; failed: number; pending: number }): CiState | null {
+  if (report.total === 0) return null
+  if (report.failed) return 'failure'
+  if (report.pending) return 'pending'
+  return 'success'
+}
+
 const REPO_KEY = 'bento.review.repo'
 const BASE_KEY = 'bento.review.base'
 
@@ -183,13 +199,11 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
         // Cómo van los checks lo decide `bento_review::pr`; aquí solo se elige
         // qué se pinta con ese recuento.
         const report = await prCheckReport(statusRollup)
-        const ci = report.total === 0 ? 'none'
-          : report.failed ? 'failure'
-            : report.pending ? 'pending' : 'success'
-        if (ci !== 'none') {
+        const ci = ciStateOf(report)
+        if (ci) {
           const ciEl = Object.assign(document.createElement('span'), {
             className: `review-ci review-ci--${ci}`,
-            textContent: reviewT(ci === 'success' ? 'ciPassing' : ci === 'failure' ? 'ciFailing' : 'ciRunning'),
+            textContent: reviewT(CI_LABEL[ci]),
           })
           ciEl.style.cursor = 'pointer'
           ciEl.addEventListener('click', e => { e.stopPropagation(); state.showCiPopover(ciEl) })

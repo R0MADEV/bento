@@ -289,6 +289,35 @@ describe('loadPrInfo', () => {
     expect(h.dom.commentBar.classList.contains('hidden')).toBe(false)
   })
 
+  it.each([
+    [{ failed: 1, pending: 1, total: 2 }, 'review-ci--failure'],
+    [{ failed: 0, pending: 1, total: 2 }, 'review-ci--pending'],
+  ])('paints the CI as the core counts it: %o', async (counts, cls) => {
+    setup()
+    const h = makeHarness({ selectedBranch: 'origin/feat' })
+    mockInvoke({
+      gh_pr_view_branch: pr,
+      gh_pr_list_comments: [],
+      gh_pr_list_discussion: { comments: [], reviews: [] },
+      gh_pr_check_report: { verdicts: [], ...counts },
+    })
+    await buildReviewDataLoader(h.dom, h.state).loadPrInfo()
+    expect(h.dom.prMetaEl.querySelector(`.${cls}`)).toBeTruthy()
+  })
+
+  it('paints no CI when the PR has no checks', async () => {
+    setup()
+    const h = makeHarness({ selectedBranch: 'origin/feat' })
+    mockInvoke({
+      gh_pr_view_branch: pr,
+      gh_pr_list_comments: [],
+      gh_pr_list_discussion: { comments: [], reviews: [] },
+      gh_pr_check_report: { verdicts: [], failed: 0, pending: 0, total: 0 },
+    })
+    await buildReviewDataLoader(h.dom, h.state).loadPrInfo()
+    expect(h.dom.prMetaEl.querySelector('.review-ci')).toBeNull()
+  })
+
   it('ignores a stale response when a newer loadPrInfo call has already started', async () => {
     setup()
     const h = makeHarness({ selectedBranch: 'origin/feat' })

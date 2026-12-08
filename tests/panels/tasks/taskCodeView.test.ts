@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { renderSplitRowsHtml } from '../../../src/panels/tasks/TaskCodeView'
+import { renderPatchHtml, renderSplitRowsHtml } from '../../../src/panels/tasks/TaskCodeView'
 
 const parse = (html: string): Document => new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html')
 const line = (kind: string, oldNo: number | null, newNo: number | null, text: string) => ({ kind, file: 'notes.txt', oldNo, newNo, text }) as never
@@ -30,5 +30,20 @@ describe('renderSplitRowsHtml', () => {
 
   it('leaves git\'s own header out, as the panel does', () => {
     expect(renderSplitRowsHtml([same(line('header', null, null, 'diff --git a/x b/x'))], 'x')).toBe('')
+  })
+})
+
+describe('renderPatchHtml', () => {
+  it('marks added, removed and hunk lines, and leaves the file headers and context plain', () => {
+    const doc = parse(renderPatchHtml(['+++ b/a.ts', '--- a/a.ts', '@@ -1 +1 @@', '+new', '-old', ' same'].join('\n')))
+    const classes = [...doc.querySelectorAll('.tasks-diff-code-line')].map(el => el.className)
+    expect(classes).toEqual([
+      'tasks-diff-code-line',
+      'tasks-diff-code-line',
+      'tasks-diff-code-line tasks-diff-hunk',
+      'tasks-diff-code-line tasks-diff-line-add',
+      'tasks-diff-code-line tasks-diff-line-del',
+      'tasks-diff-code-line',
+    ])
   })
 })
