@@ -10,6 +10,7 @@ use bento_review::grep::Found;
 use crossterm::event::KeyCode;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
+use crate::i18n::{t, tf};
 
 /// What a key asked for.
 #[derive(Debug, PartialEq)]
@@ -150,18 +151,18 @@ impl CodeSearch {
 
     /// The box and where the search is, for the pane's top edge.
     pub(super) fn bar(&self) -> String {
-        let keys = "↵↓ siguiente · ↑ anterior · Esc cerrar";
+        let keys = t("↵↓ siguiente · ↑ anterior · Esc cerrar");
         let state = match &self.results {
-            _ if self.query.trim().is_empty() => "escribe para buscar en toda la tarea · Esc cerrar".to_string(),
-            _ if self.searching || self.due.is_some() => "buscando…".to_string(),
-            None => "buscando…".to_string(),
+            _ if self.query.trim().is_empty() => t("escribe para buscar en toda la tarea · Esc cerrar").to_string(),
+            _ if self.searching || self.due.is_some() => t("buscando…").to_string(),
+            None => t("buscando…").to_string(),
             Some(Err(error)) => error.clone(),
-            Some(Ok(found)) if found.is_empty() => "sin resultados · Esc cerrar".to_string(),
+            Some(Ok(found)) if found.is_empty() => t("sin resultados · Esc cerrar").to_string(),
             Some(Ok(found)) => {
-                let cut = if found.len() >= bento_review::grep::MOST { " (los primeros)" } else { "" };
+                let cut = if found.len() >= bento_review::grep::MOST { t(" (los primeros)") } else { "" };
                 match self.chosen {
                     Some(index) => format!("{}/{}{cut} · {keys}", index + 1, found.len()),
-                    None => format!("{} resultados{cut} · {keys}", found.len()),
+                    None => format!("{}{cut} · {keys}", tf("{count} resultados", &[("count", &found.len())])),
                 }
             }
         };
@@ -271,7 +272,7 @@ fn styled(text: String, style: Style, is_hit: bool) -> Span<'static> {
 /// The look at a file filling the pane: where it is, then its lines, the one
 /// found marked in the middle.
 pub(super) fn look_lines(look: &Look, height: usize) -> Vec<Line<'static>> {
-    let title = format!("{}:{} · fuera de los cambios de esta tarea · Esc volver", look.found.path, look.found.line);
+    let title = format!("{}:{} · {}", look.found.path, look.found.line, t("fuera de los cambios de esta tarea · Esc volver"));
     let mut lines = vec![Line::from(Span::styled(title, Style::new().add_modifier(Modifier::BOLD))), Line::raw("")];
     let at = (look.found.line - look.first) as usize;
     // The line found in the middle, what leads to it above.

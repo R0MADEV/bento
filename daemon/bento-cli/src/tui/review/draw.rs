@@ -12,6 +12,7 @@ use super::super::pane::Pane;
 use super::super::sidebar::{ItemStatus, Sidebar, SidebarItem};
 use super::rows::{filter_bar, pane_row_item};
 use super::{Focus, InputPurpose, ReviewState, SidebarTab};
+use crate::i18n::{t, tf};
 
 pub(crate) fn draw(frame: &mut ratatui::Frame, area: Rect, review: &ReviewState, sidebar_width: u16, resizing: bool) {
     draw_browse(frame, area, review, sidebar_width, resizing);
@@ -87,7 +88,7 @@ fn draw_browse(frame: &mut ratatui::Frame, area: Rect, review: &ReviewState, sid
             rows: &rows,
             selected: review.checkpoints_selected,
             focused: matches!(review.focus, Focus::Drawer),
-            empty_message: "Sin reviews guardadas.",
+            empty_message: t("Sin reviews guardadas."),
         }
         .render(frame, cols[2]);
     } else if drawer_width > 0 {
@@ -127,8 +128,8 @@ fn draw_browse(frame: &mut ratatui::Frame, area: Rect, review: &ReviewState, sid
     }
     let Some(label) = browse_input_label(review) else {
         if review.current_pr.is_some() {
-            let waiting = Paragraph::new(Line::from("Deja un comentario de revisión en el PR…").style(DIM))
-                .block(pane_block("Comentario de revisión (m para la review entera)"));
+            let waiting = Paragraph::new(Line::from(t("Deja un comentario de revisión en el PR…")).style(DIM))
+                .block(pane_block(t("Comentario de revisión (m para la review entera)")));
             frame.render_widget(waiting, bottom);
         }
         return;
@@ -158,8 +159,8 @@ fn draw_sidebar(frame: &mut ratatui::Frame, review: &ReviewState, area: ratatui:
         header: &header,
         footer: &footer,
         focused: matches!(review.focus, Focus::Sidebar),
-        empty_message: "Nada que mostrar.",
-        action: picking.then_some("Enter entra · espacio elige ●"),
+        empty_message: t("Nada que mostrar."),
+        action: picking.then_some(t("Enter entra · espacio elige ●")),
         ..Sidebar::new(&title, &items, selected)
     }
     .render(frame, area);
@@ -240,7 +241,8 @@ pub(crate) fn sidebar_rows(review: &ReviewState) -> (String, Vec<SidebarItem>, u
 /// Si lo que dice el estado del PR es que algo ha fallado. El rojo es para
 /// eso: "comentando las líneas 12-20" salía como si hubiera ido mal.
 pub(super) fn status_is_failure(status: &str) -> bool {
-    status.starts_with("no se pudo") || status.starts_with("error")
+    // Said in the user's language: "could not…" in English.
+    status.starts_with(t("no se pudo")) || status.starts_with("error")
 }
 
 fn pane_block(title: &str) -> Block<'static> {
@@ -257,17 +259,14 @@ fn draw_file_browser(frame: &mut ratatui::Frame, review: &ReviewState, area: rat
     let visible = review.visible_files();
     let total = review.pane_rows_len();
     let inner = Pane {
-        title: &format!(
-            "ARCHIVOS {}/{} · {} revisados",
-            visible.len(), review.files.len(), review.reviewed.len(),
-        ),
+        title: &tf("ARCHIVOS {shown}/{total} · {reviewed} revisados", &[("shown", &visible.len()), ("total", &review.files.len()), ("reviewed", &review.reviewed.len())]),
         // En modo tamaño el pie dice qué hacen las flechas, porque dejan de
         // mover la selección.
         hint: match (resizing, review.selected_comment().is_some()) {
-            (true, _) => "MODO TAMAÑO · ←/→ raíl · ↑/↓ informe · s o Esc salir",
+            (true, _) => t("MODO TAMAÑO · ←/→ raíl · ↑/↓ informe · s o Esc salir"),
             // Sobre un comentario, lo que se puede hacer con él: son los
             // botones que el escritorio pone al lado de la burbuja.
-            (false, true) => "? atajos · Enter responder · e editar · d borrar · espacio resolver",
+            (false, true) => t("? atajos · Enter responder · e editar · d borrar · espacio resolver"),
             (false, false) => crate::tui::shortcuts::hint(crate::tui::shortcuts::Place::Review),
         },
         focused: matches!(review.focus, Focus::Files),
@@ -302,7 +301,7 @@ fn draw_file_browser(frame: &mut ratatui::Frame, review: &ReviewState, area: rat
     // lista necesita saber por dónde empieza lo que se ve.
     review.files_offset.set(first);
     let items: Vec<ListItem> = match rows.is_empty() {
-        true => vec![ListItem::new(format!("Sin archivos ({}) respecto a {}.", super::format::filter_label(review.file_filter), review.base))],
+        true => vec![ListItem::new(tf("Sin archivos ({filter}) respecto a {base}.", &[("filter", &super::format::filter_label(review.file_filter)), ("base", &review.base)]))],
         false => {
             // Una vez por frame, no una por fila: preguntarlo por fila
             // reconstruye las filas cada vez.
@@ -361,21 +360,21 @@ pub(super) fn input_height(review: &ReviewState) -> u16 {
 /// invisible y el panel se lee como colgado.
 fn browse_input_label(review: &ReviewState) -> Option<&'static str> {
     match review.input_purpose {
-        Some(InputPurpose::Context) => Some("Contexto para la review (Enter guardar, Esc cancelar)"),
-        Some(InputPurpose::Search) => Some("Filtrar ramas (Enter aplicar, Esc cancelar)"),
-        Some(InputPurpose::FileSearch) => Some("Buscar archivos (Enter aplicar, Esc cancelar)"),
+        Some(InputPurpose::Context) => Some(t("Contexto para la review (Enter guardar, Esc cancelar)")),
+        Some(InputPurpose::Search) => Some(t("Filtrar ramas (Enter aplicar, Esc cancelar)")),
+        Some(InputPurpose::FileSearch) => Some(t("Buscar archivos (Enter aplicar, Esc cancelar)")),
         // In the drawer, under the report it asks about.
         Some(InputPurpose::Ask) => None,
-        Some(InputPurpose::PrComment) => Some("Comentario en el PR (Enter enviar, Esc cancelar)"),
-        Some(InputPurpose::FileComment) => Some("Comentario al fichero (Enter enviar, Esc cancelar)"),
-        Some(InputPurpose::PrReview("APPROVE")) => Some("Aprobar — texto opcional (Enter enviar, Esc cancelar)"),
-        Some(InputPurpose::PrReview("REQUEST_CHANGES")) => Some("Pedir cambios — texto (Enter enviar, Esc cancelar)"),
-        Some(InputPurpose::PrReview(_)) => Some("Comentario de review (Enter enviar, Esc cancelar)"),
+        Some(InputPurpose::PrComment) => Some(t("Comentario en el PR (Enter enviar, Esc cancelar)")),
+        Some(InputPurpose::FileComment) => Some(t("Comentario al fichero (Enter enviar, Esc cancelar)")),
+        Some(InputPurpose::PrReview("APPROVE")) => Some(t("Aprobar — texto opcional (Enter enviar, Esc cancelar)")),
+        Some(InputPurpose::PrReview("REQUEST_CHANGES")) => Some(t("Pedir cambios — texto (Enter enviar, Esc cancelar)")),
+        Some(InputPurpose::PrReview(_)) => Some(t("Comentario de review (Enter enviar, Esc cancelar)")),
         // El comentario de una línea tiene su caja bajo la línea, dentro del
         // diff: aquí abajo saldría por duplicado.
         Some(InputPurpose::InlineComment(_)) => None,
-        Some(InputPurpose::CommentReply(_)) => Some("Responder al comentario (Enter enviar, Esc cancelar)"),
-        Some(InputPurpose::CommentEdit(_)) => Some("Corregir el comentario (Enter guardar, Esc cancelar)"),
+        Some(InputPurpose::CommentReply(_)) => Some(t("Responder al comentario (Enter enviar, Esc cancelar)")),
+        Some(InputPurpose::CommentEdit(_)) => Some(t("Corregir el comentario (Enter guardar, Esc cancelar)")),
         None => None,
     }
 }

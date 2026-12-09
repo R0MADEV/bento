@@ -11,6 +11,7 @@ use ratatui::text::Line;
 use serde_json::Value;
 
 use crate::tui::listing::{self, Entry};
+use crate::i18n::t;
 
 /// A note to open in the editor: one that exists, or a new one.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,7 +65,7 @@ impl NotesState {
 
     /// The search, as the line over the list.
     pub(super) fn header(&self) -> Vec<Line<'static>> {
-        vec![crate::tui::rail_filter::line(&self.filter, self.typing, "⌕ Buscar notas… (/)")]
+        vec![crate::tui::rail_filter::line(&self.filter, self.typing, t("⌕ Buscar notas… (/)"))]
     }
 
     /// Typing the search or answering the delete question: keys are theirs.

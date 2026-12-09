@@ -15,7 +15,8 @@ import { createHomeView } from './createHomeView'
 import { loadProfiles, loadProfilesFromStore, requestProfile } from '../core/terminal/profiles'
 import { getDecorations, setDecorations } from '../ui/state/decorationsPreference'
 import { setActiveProjectPath } from '../ui/state/activeProject'
-import { appT, getAppLocale, setAppLocale } from '../core/i18n'
+import { appT, getAppLocale } from '../core/i18n'
+import { changeLocale } from '../i18n/coreLocale'
 
 // A single workspace: one panel layout, optionally bound to a project folder.
 // (Multi-project work is handled inside it — the Tasks panel is multi-repo.)
@@ -193,8 +194,8 @@ export function createSessionManager(panels: PanelRegistry, stateRepo: Workspace
       },
     })
     commands.push(
-      { id: 'language-es', label: `${getAppLocale() === 'es' ? '✓' : '○'} ${appT('languageSpanish')}`, keywords: ['idioma', 'language', 'español', 'spanish'], run: () => { setAppLocale('es'); location.reload() } },
-      { id: 'language-en', label: `${getAppLocale() === 'en' ? '✓' : '○'} ${appT('languageEnglish')}`, keywords: ['idioma', 'language', 'inglés', 'english'], run: () => { setAppLocale('en'); location.reload() } },
+      { id: 'language-es', label: `${getAppLocale() === 'es' ? '✓' : '○'} ${appT('languageSpanish')}`, keywords: ['idioma', 'language', 'español', 'spanish'], run: () => { void changeLocale('es') } },
+      { id: 'language-en', label: `${getAppLocale() === 'en' ? '✓' : '○'} ${appT('languageEnglish')}`, keywords: ['idioma', 'language', 'inglés', 'english'], run: () => { void changeLocale('en') } },
     )
     return commands
   }

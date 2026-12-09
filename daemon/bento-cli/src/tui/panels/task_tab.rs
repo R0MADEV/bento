@@ -7,6 +7,7 @@ use crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use super::super::dock;
 use super::super::terminals;
 use super::Panel;
+use crate::i18n::t;
 
 impl Panel {
     pub(in crate::tui) fn dock_focused(&self) -> bool {
@@ -84,7 +85,7 @@ impl Panel {
     pub(super) fn focus_dock(&mut self) {
         let Some(tasks) = &mut self.tasks else { return };
         if !tasks.dock.focus() {
-            self.notice = "Esta tarea no tiene terminal · t abre una".into();
+            self.notice = t("Esta tarea no tiene terminal · t abre una").into();
         }
     }
 

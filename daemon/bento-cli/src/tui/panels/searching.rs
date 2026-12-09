@@ -11,6 +11,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use super::Panel;
 use crate::tui::code_search::{self, CodeSearch, Did};
 use bento_review::grep::Found;
+use crate::i18n::tf;
 
 impl Panel {
     /// True when the search had the key, opening it included.
@@ -60,7 +61,7 @@ impl Panel {
         let Some(search) = &mut tasks.search else { return };
         match std::fs::read_to_string(&file) {
             Ok(text) => search.look = Some(code_search::look(found, &text)),
-            Err(error) => self.status = format!("No se pudo leer {}: {error}", found.path),
+            Err(error) => self.status = tf("No se pudo leer {path}: {error}", &[("path", &found.path), ("error", &error)]),
         }
     }
 }

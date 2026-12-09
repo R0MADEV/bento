@@ -16,6 +16,7 @@ use super::dock::Dock;
 use super::new_task::NewTask;
 use super::listing::{self, Entry};
 use super::sidebar::{ItemStatus, RailGroup, SidebarItem};
+use crate::i18n::{t, tf};
 
 /// One task, with everything its row shows.
 #[derive(Clone, Debug, Default)]
@@ -79,7 +80,7 @@ impl TaskRow {
 
     /// The rail row: branch, the last two folders of its path, its badges.
     pub(super) fn item(&self) -> SidebarItem {
-        let label = self.branch.clone().unwrap_or_else(|| "(sin rama)".to_string());
+        let label = self.branch.clone().unwrap_or_else(|| t("(sin rama)").to_string());
         let place = self.path.trim_end_matches('/').rsplit('/').take(2).collect::<Vec<_>>();
         let detail = place.into_iter().rev().collect::<Vec<_>>().join("/");
         let status = if self.running { ItemStatus::Active } else { ItemStatus::Idle };
@@ -122,8 +123,8 @@ fn badge_span(badge: &TaskBadge) -> Span<'static> {
         TaskBadge::Pr { state, failed, pending, attention } => {
             let text = match (*failed, *pending) {
                 (0, 0) => pr_label(state).to_string(),
-                (0, pending) => format!("PR · {pending} pendiente(s)"),
-                (failed, _) => format!("PR · {failed} fallo(s)"),
+                (0, pending) => tf("PR · {pending} pendiente(s)", &[("pending", &pending)]),
+                (failed, _) => tf("PR · {failed} fallo(s)", &[("failed", &failed)]),
             };
             let style = match state.as_str() {
                 _ if *attention => RED_CHIP,
@@ -135,21 +136,21 @@ fn badge_span(badge: &TaskBadge) -> Span<'static> {
             chip(text, style)
         }
         TaskBadge::Rebase { current, total: Some(total) } => chip(format!("rebase {}/{total}", current.unwrap_or(0)), ORANGE_CHIP),
-        TaskBadge::Rebase { .. } => chip("rebase pausado".into(), ORANGE_CHIP),
-        TaskBadge::Backup => chip("↶ respaldo".into(), GREY_CHIP),
-        TaskBadge::RewrittenHistory => chip("historial reescrito".into(), RED_CHIP),
-        TaskBadge::RemoteAhead { count } => chip(format!("remoto +{count}"), ORANGE_CHIP),
-        TaskBadge::Unpublished => chip("sin publicar".into(), GREY_CHIP),
-        TaskBadge::Changes { count } => chip(format!("{count} cambios"), RED_CHIP),
-        TaskBadge::Clean => chip("limpio".into(), GREY_CHIP),
+        TaskBadge::Rebase { .. } => chip(t("rebase pausado").into(), ORANGE_CHIP),
+        TaskBadge::Backup => chip(t("↶ respaldo").into(), GREY_CHIP),
+        TaskBadge::RewrittenHistory => chip(t("historial reescrito").into(), RED_CHIP),
+        TaskBadge::RemoteAhead { count } => chip(tf("remoto +{count}", &[("count", count)]), ORANGE_CHIP),
+        TaskBadge::Unpublished => chip(t("sin publicar").into(), GREY_CHIP),
+        TaskBadge::Changes { count } => chip(tf("{count} cambios", &[("count", count)]), RED_CHIP),
+        TaskBadge::Clean => chip(t("limpio").into(), GREY_CHIP),
     }
 }
 
 fn pr_label(state: &str) -> &'static str {
     match state {
-        "DRAFT" => "PR borrador",
-        "MERGED" => "PR fusionada",
-        "CLOSED" => "PR cerrada",
+        "DRAFT" => t("PR borrador"),
+        "MERGED" => t("PR fusionada"),
+        "CLOSED" => t("PR cerrada"),
         _ => "PR",
     }
 }

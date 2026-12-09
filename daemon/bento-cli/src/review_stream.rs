@@ -36,7 +36,7 @@ pub(crate) fn spawn_review_stream(body: Value) -> (mpsc::UnboundedReceiver<Revie
 
 async fn run(body: Value, tx: mpsc::UnboundedSender<ReviewEvent>) {
     let Ok(mut stream) = TcpStream::connect(crate::addr()).await else {
-        let _ = tx.send(ReviewEvent::Marker(StreamLine::Error("no se pudo conectar al daemon".into())));
+        let _ = tx.send(ReviewEvent::Marker(StreamLine::Error(crate::i18n::t("no se pudo conectar al daemon").into())));
         let _ = tx.send(ReviewEvent::Done);
         return;
     };
@@ -52,7 +52,7 @@ async fn run(body: Value, tx: mpsc::UnboundedSender<ReviewEvent>) {
     };
     if let Ok(ack) = serde_json::from_str::<Value>(&ack) {
         if ack.get("ok").and_then(Value::as_bool) == Some(false) {
-            let msg = ack.get("error").and_then(Value::as_str).unwrap_or("daemon error");
+            let msg = ack.get("error").and_then(Value::as_str).unwrap_or(crate::i18n::t("error del daemon"));
             let _ = tx.send(ReviewEvent::Marker(StreamLine::Error(msg.to_string())));
             let _ = tx.send(ReviewEvent::Done);
             return;

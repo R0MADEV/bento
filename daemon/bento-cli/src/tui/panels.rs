@@ -37,6 +37,7 @@ use super::nav::{self, Routed, Tab};
 use super::rail::{self, toggle_sidebar, RailClick, RailMouse, Wheel};
 use super::sidebar::SidebarItem;
 use super::tasks::{self, TasksState};
+use crate::i18n::t;
 
 /// What one turn of the panel asks of the loop.
 pub(super) enum Step {
@@ -405,15 +406,15 @@ impl Panel {
     pub(super) fn draw(&self, frame: &mut ratatui::Frame, area: Rect, sidebar_width: u16) {
         let focus_changes = self.tasks.as_ref().is_some_and(|tasks| tasks.focus_changes);
         let (title, empty) = match self.tab {
-            Tab::Tasks => ("TAREAS", "No hay tareas"),
-            Tab::Docker => ("DOCKER", "No hay contenedores"),
-            Tab::Jira => ("JIRA", "Sin cuentas (a para añadir)"),
-            _ => ("NOTES", "No hay notas"),
+            Tab::Tasks => (t("TAREAS"), t("No hay tareas")),
+            Tab::Docker => ("DOCKER", t("No hay contenedores")),
+            Tab::Jira => ("JIRA", t("Sin cuentas (a para añadir)")),
+            _ => ("NOTES", t("No hay notas")),
         };
         let hint = super::shortcuts::hint(self.place(focus_changes));
         let jira_title = self.jira_title();
         let is_loading = self.tasks.as_ref().is_some_and(TasksState::loading) || self.jira.as_ref().is_some_and(|jira| jira.loading);
-        let empty = if is_loading { "Cargando…" } else { empty };
+        let empty = if is_loading { t("Cargando…") } else { empty };
         let items: Vec<SidebarItem> = self.entries.iter().map(|entry| entry.item.clone()).collect();
         let grouped = self.tasks.as_ref().map(TasksState::grouped);
         let note_groups = self.note_groups();

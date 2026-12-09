@@ -5,15 +5,16 @@
 use bento_notes::note::{self, Note};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
+use crate::i18n::{n_, t};
 
 const CATEGORY: Style = Style::new().fg(Color::Indexed(4)).add_modifier(Modifier::BOLD);
 const DIM: Style = Style::new().fg(Color::DarkGray);
 /// How the notes with no category are called here.
-pub(in crate::tui) const UNCATEGORIZED: &str = "Sin categoría";
+pub(in crate::tui) const UNCATEGORIZED: &str = n_("Sin categoría");
 
 /// A category as shown: its name, or the word for none.
 pub(in crate::tui) fn category_label(category: &str) -> &str {
-    Some(category.trim()).filter(|category| !category.is_empty()).unwrap_or(UNCATEGORIZED)
+    Some(category.trim()).filter(|category| !category.is_empty()).unwrap_or(t(UNCATEGORIZED))
 }
 
 /// Its category and tags, the line under its title in the rail.

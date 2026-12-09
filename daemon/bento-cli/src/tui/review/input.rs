@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use super::format::{next_agent, next_optional_agent};
 use super::{Focus, InputPurpose, ReviewState, SidebarTab};
+use crate::i18n::{t, tf};
 
 impl ReviewState {
     /// Abre el buscador con lo que ya hubiera escrito, para poder afinarlo.
@@ -232,7 +233,7 @@ impl ReviewState {
                     // Sin repositorio no hay nada que revisar, y git contestaría
                     // con su propio error pegado en el panel.
                     if !bento_review::branches::has_git_folder(&chosen) {
-                        self.status = format!("{} no es un repositorio git", chosen.display());
+                        self.status = tf("{folder} no es un repositorio git", &[("folder", &chosen.display())]);
                         return false;
                     }
                     self.open_project(chosen.display().to_string());
@@ -399,7 +400,7 @@ impl ReviewState {
             self.toggle_file(path).await;
         }
         self.status = match total > AT_MOST {
-            true => format!("abiertos {AT_MOST} de {total}: los demás, uno a uno con Enter"),
+            true => tf("abiertos {open} de {total}: los demás, uno a uno con Enter", &[("open", &AT_MOST), ("total", &total)]),
             false => String::new(),
         };
     }
@@ -425,7 +426,7 @@ impl ReviewState {
         }
         let data = crate::request_data(body).await;
         let diff = data.ok().and_then(|v| v.as_str().map(String::from))
-            .unwrap_or_else(|| "(no se pudo cargar el diff)".to_string());
+            .unwrap_or_else(|| t("(no se pudo cargar el diff)").to_string());
         self.expanded.insert(path, diff);
     }
 

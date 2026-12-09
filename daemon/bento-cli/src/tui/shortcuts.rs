@@ -5,6 +5,8 @@
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use crate::i18n::{n_, t};
+
 /// Where the keyboard is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Place {
@@ -22,92 +24,101 @@ type Sheet = &'static [(&'static str, &'static [(&'static str, &'static str)])];
 /// The few keys on the pane's top edge: the way to all of them first, then
 /// the most used.
 pub(super) fn hint(place: Place) -> &'static str {
-    match place {
-        Place::TaskList => "? atajos · → ficheros · n nueva · d eliminar",
-        Place::TaskCode => "? atajos · / buscar · ← tareas · → terminal",
-        Place::Docker => "? atajos · x arrancar/parar · R reiniciar",
-        Place::Notes => "? atajos · n nueva · e editar · d borrar · /",
-        Place::Review => "? atajos · ↵ diff · espacio revisado · r review",
-        Place::Jira => "? atajos · ↵ abrir · m mover · B tablero",
-    }
+    let hint = match place {
+        Place::TaskList => n_("? atajos · → ficheros · n nueva · d eliminar"),
+        Place::TaskCode => n_("? atajos · / buscar · ← tareas · → terminal"),
+        Place::Docker => n_("? atajos · x arrancar/parar · R reiniciar"),
+        Place::Notes => n_("? atajos · n nueva · e editar · d borrar · /"),
+        Place::Review => n_("? atajos · ↵ diff · espacio revisado · r review"),
+        Place::Jira => n_("? atajos · ↵ abrir · m mover · B tablero"),
+    };
+    t(hint)
 }
 
 const GENERAL: (&str, &[(&str, &str)]) = (
-    "General",
-    &[("b", "plegar o desplegar la lista"), ("Tab ⇧Tab", "cambiar de pestaña"), ("? o Esc", "cerrar esta ayuda"), ("q", "salir")],
+    n_("General"),
+    &[("b", n_("plegar o desplegar la lista")), ("Tab ⇧Tab", n_("cambiar de pestaña")), (n_("? o Esc"), n_("cerrar esta ayuda")), ("q", n_("salir"))],
 );
 
 fn sheet(place: Place) -> Sheet {
     match place {
-        Place::TaskList => &[
-            ("Moverse", &[("↑ ↓", "elegir tarea"), ("→ ↵", "ver sus ficheros"), ("/", "filtrar tareas")]),
-            ("Tareas", &[("n", "nueva tarea"), ("a", "añadir proyecto"), ("d", "eliminar tarea"), ("u", "actualizar")]),
-            ("Terminal de la tarea", &[("t", "abrir su terminal o entrar en ella"), ("T", "plegar o desplegar la terminal"), ("F12", "volver de la terminal (o un clic fuera)")]),
-            GENERAL,
-        ],
-        Place::TaskCode => &[
-            ("Moverse", &[("↑ ↓", "elegir fichero"), ("↵ espacio", "abrir o cerrar el fichero"), ("←", "volver a las tareas"), ("→", "entrar en la terminal")]),
-            ("Código", &[("v", "una o dos columnas"), ("⇧← ⇧→", "desplazar a los lados"), ("arrastrar", "seleccionar y copiar código")]),
-            ("Buscar en toda la tarea", &[("/ o Ctrl+F", "buscar"), ("↵ ↓", "siguiente resultado"), ("↑", "resultado anterior"), ("Esc", "cerrar la búsqueda")]),
-            GENERAL,
-        ],
-        Place::Docker => &[
-            ("Contenedores", &[("↑ ↓", "elegir contenedor"), ("x", "arrancar o parar"), ("R", "reiniciar"), ("u", "actualizar")]),
-            GENERAL,
-        ],
-        Place::Notes => &[
-            ("Notas", &[("↑ ↓", "elegir nota"), ("/", "buscar por título, categoría o etiqueta"), ("u", "actualizar")]),
-            ("Escribir", &[("n", "nueva nota"), ("e ↵", "editar en tu $EDITOR"), ("d", "eliminar nota")]),
-            GENERAL,
-        ],
+        Place::TaskList => TASK_LIST,
+        Place::TaskCode => TASK_CODE,
+        Place::Docker => DOCKER,
+        Place::Notes => NOTES,
         Place::Review => REVIEW,
         Place::Jira => JIRA,
     }
 }
 
+const TASK_LIST: Sheet = &[
+    (n_("Moverse"), &[("↑ ↓", n_("elegir tarea")), ("→ ↵", n_("ver sus ficheros")), ("/", n_("filtrar tareas"))]),
+    (n_("Tareas"), &[("n", n_("nueva tarea")), ("a", n_("añadir proyecto")), ("d", n_("eliminar tarea")), ("u", n_("actualizar"))]),
+    (n_("Terminal de la tarea"), &[("t", n_("abrir su terminal o entrar en ella")), ("T", n_("plegar o desplegar la terminal")), ("F12", n_("volver de la terminal (o un clic fuera)"))]),
+    GENERAL,
+];
+
+const TASK_CODE: Sheet = &[
+    (n_("Moverse"), &[("↑ ↓", n_("elegir fichero")), (n_("↵ espacio"), n_("abrir o cerrar el fichero")), ("←", n_("volver a las tareas")), ("→", n_("entrar en la terminal"))]),
+    (n_("Código"), &[("v", n_("una o dos columnas")), ("⇧← ⇧→", n_("desplazar a los lados")), (n_("arrastrar"), n_("seleccionar y copiar código"))]),
+    (n_("Buscar en toda la tarea"), &[(n_("/ o Ctrl+F"), n_("buscar")), ("↵ ↓", n_("siguiente resultado")), ("↑", n_("resultado anterior")), ("Esc", n_("cerrar la búsqueda"))]),
+    GENERAL,
+];
+
+const DOCKER: Sheet = &[
+    (n_("Contenedores"), &[("↑ ↓", n_("elegir contenedor")), ("x", n_("arrancar o parar")), ("R", n_("reiniciar")), ("u", n_("actualizar"))]),
+    GENERAL,
+];
+
+const NOTES: Sheet = &[
+    (n_("Notas"), &[("↑ ↓", n_("elegir nota")), ("/", n_("buscar por título, categoría o etiqueta")), ("u", n_("actualizar"))]),
+    (n_("Escribir"), &[("n", n_("nueva nota")), ("e ↵", n_("editar en tu $EDITOR")), ("d", n_("eliminar nota"))]),
+    GENERAL,
+];
+
 const JIRA: Sheet = &[
-    ("Tablero", &[("← → ↑ ↓", "moverse por las tarjetas"), ("↵ o clic", "abrir la tarjeta"), ("Esc ←", "volver al tablero o a las cuentas"), ("⇧← ⇧→", "pasar la tarjeta a otra columna"), ("u", "actualizar")]),
-    ("Qué se ve", &[("B", "elegir tablero (busca en Jira)"), ("i", "las mías (en el tablero, con sus columnas)"), ("/", "buscar con JQL"), ("f", "filtrar por persona")]),
-    ("La tarjeta", &[("m", "moverla de estado"), ("c", "comentar en tu $EDITOR"), ("e", "editar la descripción"), ("E", "poner la estimación"), ("o", "abrirla en el navegador"), ("r", "abrir su épica, subtareas o enlazadas")]),
-    ("Crear", &[("n", "nueva issue en tu $EDITOR"), ("N", "varias, una por línea")]),
-    ("Cuentas", &[("a", "añadir cuenta"), ("d", "eliminar la cuenta (en la lista)")]),
+    (n_("Tablero"), &[("← → ↑ ↓", n_("moverse por las tarjetas")), (n_("↵ o clic"), n_("abrir la tarjeta")), ("Esc ←", n_("volver al tablero o a las cuentas")), ("⇧← ⇧→", n_("pasar la tarjeta a otra columna")), ("u", n_("actualizar"))]),
+    (n_("Qué se ve"), &[("B", n_("elegir tablero (busca en Jira)")), ("i", n_("las mías (en el tablero, con sus columnas)")), ("/", n_("buscar con JQL")), ("f", n_("filtrar por persona"))]),
+    (n_("La tarjeta"), &[("m", n_("moverla de estado")), ("c", n_("comentar en tu $EDITOR")), ("e", n_("editar la descripción")), ("E", n_("poner la estimación")), ("o", n_("abrirla en el navegador")), ("r", n_("abrir su épica, subtareas o enlazadas"))]),
+    (n_("Crear"), &[("n", n_("nueva issue en tu $EDITOR")), ("N", n_("varias, una por línea"))]),
+    (n_("Cuentas"), &[("a", n_("añadir cuenta")), ("d", n_("eliminar la cuenta (en la lista)"))]),
     GENERAL,
 ];
 
 const REVIEW: Sheet = &[
-    ("Moverse", &[("← →", "raíl, ficheros e informe"), ("↑ ↓", "elegir"), ("o b p", "repos, ramas o PRs"), ("F3 o /", "buscar")]),
+    (n_("Moverse"), &[("← →", n_("raíl, ficheros e informe")), ("↑ ↓", n_("elegir")), ("o b p", n_("repos, ramas o PRs")), (n_("F3 o /"), n_("buscar"))]),
     (
-        "Ficheros",
+        n_("Ficheros"),
         &[
-            ("↵", "abrir o cerrar su diff"),
-            ("espacio", "marcar como revisado"),
-            ("f", "filtrar por estado"),
-            ("z", "expandir o colapsar todo"),
-            ("l", "vista árbol o lista"),
-            ("2", "una o dos columnas"),
-            (", .", "comentario anterior o siguiente"),
+            ("↵", n_("abrir o cerrar su diff")),
+            (n_("espacio"), n_("marcar como revisado")),
+            ("f", n_("filtrar por estado")),
+            ("z", n_("expandir o colapsar todo")),
+            ("l", n_("vista árbol o lista")),
+            ("2", n_("una o dos columnas")),
+            (", .", n_("comentario anterior o siguiente")),
         ],
     ),
     (
-        "Comentar y copiar",
-        &[("c", "comentar la línea del diff"), ("A", "comentar el fichero"), ("E", "abrir en el editor"), ("C", "copiar el diff"), ("R", "copiar la ruta")],
+        n_("Comentar y copiar"),
+        &[("c", n_("comentar la línea del diff")), ("A", n_("comentar el fichero")), ("E", n_("abrir en el editor")), ("C", n_("copiar el diff")), ("R", n_("copiar la ruta"))],
     ),
     (
-        "Review",
+        n_("Review"),
         &[
-            ("r", "lanzar AI Review"),
-            ("c", "parar mientras corre; si no, el contexto"),
-            ("a", "preguntar a la review"),
-            ("h", "historial de reviews"),
-            ("w", "mostrar u ocultar el informe"),
-            ("g G t", "agente, secundario y terciario"),
-            ("x", "comparar agentes"),
-            ("u", "auto-actualizar"),
-            ("F5", "actualizar"),
+            ("r", n_("lanzar AI Review")),
+            ("c", n_("parar mientras corre; si no, el contexto")),
+            ("a", n_("preguntar a la review")),
+            ("h", n_("historial de reviews")),
+            ("w", n_("mostrar u ocultar el informe")),
+            ("g G t", n_("agente, secundario y terciario")),
+            ("x", n_("comparar agentes")),
+            ("u", n_("auto-actualizar")),
+            ("F5", n_("actualizar")),
         ],
     ),
-    ("Con un PR abierto", &[("P", "ver su review o su descripción"), ("a", "comentar en el PR"), ("y", "aprobar"), ("n", "pedir cambios"), ("m", "comentar la review")]),
-    ("General", &[("Tab ⇧Tab", "cambiar de pestaña"), ("? o Esc", "cerrar esta ayuda"), ("q", "salir")]),
+    (n_("Con un PR abierto"), &[("P", n_("ver su review o su descripción")), ("a", n_("comentar en el PR")), ("y", n_("aprobar")), ("n", n_("pedir cambios")), ("m", n_("comentar la review"))]),
+    (n_("General"), &[("Tab ⇧Tab", n_("cambiar de pestaña")), (n_("? o Esc"), n_("cerrar esta ayuda")), ("q", n_("salir"))]),
 ];
 
 /// How wide the keys' column is, so what they do lines up.
@@ -120,10 +131,10 @@ pub(super) fn lines(place: Place) -> Vec<Line<'static>> {
         if index > 0 {
             lines.push(Line::raw(""));
         }
-        lines.push(Line::from(Span::styled(*title, Style::new().add_modifier(Modifier::BOLD))));
+        lines.push(Line::from(Span::styled(t(title), Style::new().add_modifier(Modifier::BOLD))));
         for (key, does) in *keys {
-            let key = Span::styled(format!("  {key:<KEY_WIDTH$}"), Style::new().fg(Color::Indexed(4)));
-            lines.push(Line::from(vec![key, Span::raw(*does)]));
+            let key = Span::styled(format!("  {:<KEY_WIDTH$}", t(key)), Style::new().fg(Color::Indexed(4)));
+            lines.push(Line::from(vec![key, Span::raw(t(does))]));
         }
     }
     lines
@@ -142,6 +153,8 @@ mod tests {
             assert!(hint.chars().count() <= 48, "{place:?}: {hint}");
             // First, so a narrow pane cuts anything but the way to the rest.
             assert!(hint.starts_with("? atajos"), "{place:?}: {hint}");
+            let english = crate::i18n::t_in(bento_core::locale::Locale::En, hint);
+            assert!(english.chars().count() <= 48, "{place:?}: {english}");
         }
     }
 

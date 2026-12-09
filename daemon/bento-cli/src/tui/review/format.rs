@@ -1,5 +1,6 @@
 
 use serde_json::Value;
+use crate::i18n::{t, tf};
 
 
 /// What each filter lets through is `bento_review::file_filter`'s, the rule
@@ -18,7 +19,7 @@ pub(super) fn filter_label(filter: FileFilter) -> &'static str {
         FileFilter::Added => "Added",
         FileFilter::Modified => "Modified",
         FileFilter::Deleted => "Deleted",
-        FileFilter::Commented => "Comentados",
+        FileFilter::Commented => t("Comentados"),
     }
 }
 
@@ -49,9 +50,9 @@ pub(super) fn checks_badge(data: &Value) -> String {
     let checks: Vec<bento_review::pr::PrCheck> = serde_json::from_value(data.clone()).unwrap_or_default();
     let report = bento_review::pr::checks_report(&checks);
     match report.failed {
-        0 if report.total == 0 => "sin CI".to_string(),
+        0 if report.total == 0 => t("sin CI").to_string(),
         0 => "✓ CI".to_string(),
-        n => format!("✗ CI ({n} fallan)"),
+        n => tf("✗ CI ({n} fallan)", &[("n", &n)]),
     }
 }
 
@@ -97,7 +98,7 @@ pub(super) fn format_review_comments(data: &Value) -> String {
     if comments.is_empty() {
         return String::new();
     }
-    let mut out = String::from("\n## Comentarios en línea\n\n");
+    let mut out = format!("\n## {}\n\n", t("Comentarios en línea"));
     for c in comments {
         let path = c.get("path").and_then(Value::as_str).unwrap_or("?");
         let line = bento_review::pr::comment_line(c);
@@ -133,7 +134,7 @@ pub(super) fn format_pr_comments(data: &Value) -> String {
         out.push_str(&format!("**{}**\n{body}\n\n", author_of(c)));
     }
     if out.is_empty() {
-        out.push_str("(sin comentarios)\n");
+        out.push_str(t("(sin comentarios)\n"));
     }
     out
 }
@@ -200,10 +201,10 @@ pub(super) fn checkpoint_row(cp: &Value) -> String {
         .unwrap_or("?");
     let when = cp.get("saved_at").and_then(Value::as_str).unwrap_or("");
     let resumable = cp.get("resumable").and_then(Value::as_bool).unwrap_or(false);
-    let mark = if resumable { " · se puede seguir" } else { "" };
+    let mark = if resumable { t(" · se puede seguir") } else { "" };
     // La rama se movió desde que se hizo: el informe habla de otro código.
     let stale = match cp.get("stale").and_then(Value::as_bool).unwrap_or(false) {
-        true => " · desfasada",
+        true => t(" · desfasada"),
         false => "",
     };
     format!("{} · {about}{mark}{stale}", short_timestamp(when))

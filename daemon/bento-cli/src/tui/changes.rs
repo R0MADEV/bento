@@ -14,6 +14,7 @@ use ratatui::text::{Line, Span};
 
 use super::code_selection::{Selection, Side};
 use super::diff_view::{split_line, unified_line};
+use crate::i18n::t;
 
 const DIM: Style = Style::new().fg(Color::DarkGray);
 const ADDED: Style = Style::new().fg(Color::Rgb(158, 206, 106));
@@ -111,7 +112,7 @@ impl ChangesView {
     /// For tests and for small views: drawing uses `visible`.
     pub(super) fn lines(&self, width: u16, focused: bool) -> Vec<(Line<'static>, usize)> {
         if self.files.is_empty() {
-            return vec![(Line::from(Span::styled("Sin cambios", DIM)), NO_FILE)];
+            return vec![(Line::from(Span::styled(t("Sin cambios"), DIM)), NO_FILE)];
         }
         let mut lines = Vec::new();
         for index in 0..self.files.len() {

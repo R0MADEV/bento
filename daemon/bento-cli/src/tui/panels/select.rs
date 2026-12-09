@@ -9,6 +9,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use super::Panel;
 use crate::tui::code_selection::{side_at, Selection};
 use crate::tui::review::clipboard::copy_to_clipboard;
+use crate::i18n::tf;
 
 impl Panel {
     /// True when the event was picking code: a press on a line of code, or a
@@ -77,7 +78,7 @@ impl Panel {
             return;
         }
         self.notice = match copy_to_clipboard(&code.join("\n")) {
-            true => format!("✓ {} líneas copiadas", code.len()),
+            true => tf("✓ {count} líneas copiadas", &[("count", &code.len())]),
             false => String::new(),
         };
     }

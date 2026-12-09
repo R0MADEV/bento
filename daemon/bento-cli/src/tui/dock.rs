@@ -10,6 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 
 use super::terminals::{Preview, SessionEvent};
+use crate::i18n::{t, tf};
 
 const DIM: Style = Style::new().fg(Color::DarkGray);
 const FOCUSED: Style = Style::new().fg(Color::Indexed(4));
@@ -114,7 +115,7 @@ impl Dock {
     pub(super) async fn enter(&mut self, shell: Option<&str>) -> Result<(), String> {
         self.open = true;
         if self.terminal.is_none() {
-            let id = self.open_for_task(shell).await.map_err(|error| format!("No se pudo abrir: {error}"))?;
+            let id = self.open_for_task(shell).await.map_err(|error| tf("No se pudo abrir: {error}", &[("error", &error)]))?;
             self.terminal = Preview::open(&id).await;
         }
         self.focused = self.terminal.is_some();
@@ -206,7 +207,7 @@ impl Dock {
             frame.render_widget(block.title(Line::from(Span::styled("‹", DIM))), area);
             return;
         }
-        let hint = if self.focused { " · F12 salir" } else { "" };
+        let hint = if self.focused { t(" · F12 salir") } else { "" };
         let title = Line::from(vec![
             Span::styled("› ", DIM),
             Span::styled("TERMINAL", Style::new().add_modifier(Modifier::BOLD)),
@@ -215,7 +216,7 @@ impl Dock {
         let inner = block.inner(area);
         frame.render_widget(block.title(title), area);
         let Some(terminal) = &self.terminal else {
-            let hint = Paragraph::new(Line::from(Span::styled("t abre una terminal en esta tarea", DIM)));
+            let hint = Paragraph::new(Line::from(Span::styled(t("t abre una terminal en esta tarea"), DIM)));
             frame.render_widget(hint, inner);
             return;
         };

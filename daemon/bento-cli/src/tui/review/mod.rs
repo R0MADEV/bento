@@ -40,6 +40,7 @@ async fn recv_optional<T>(rx: &mut Option<tokio::sync::mpsc::UnboundedReceiver<T
 /// Los agentes que ofrece el TUI. La lista vive en `bento_review::agents`:
 /// tenerla aquí otra vez era pedir que se separaran.
 use bento_review::agents::AGENTS;
+use crate::i18n::t;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum SidebarTab {
@@ -410,7 +411,7 @@ impl ReviewState {
                 // error se borraba solo, así que parecía que no hacía nada.
                 let same = self.current_pr == Some(pr);
                 let header = self.pr_header(pr);
-                self.pr_detail = format!("{header}{checks}{inline}\n## Comentarios\n\n{comments}");
+                self.pr_detail = format!("{header}{checks}{inline}\n## {}\n\n{comments}", t("Comentarios"));
                 self.pr_summary = self.pr_strip(pr, &ci);
                 self.inline_comments = raw;
                 self.current_pr = Some(pr);

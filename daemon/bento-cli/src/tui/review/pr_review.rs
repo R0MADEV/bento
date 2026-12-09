@@ -6,6 +6,7 @@
 use serde_json::{json, Value};
 
 use super::{Fetched, ReviewState};
+use crate::i18n::{n_, t};
 
 impl ReviewState {
     /// A PR just opened: its review, if it was reviewed. Asked now and not
@@ -39,16 +40,17 @@ impl ReviewState {
     /// PR to swap between.
     pub(super) fn drawer_hint(&self) -> &'static str {
         if matches!(self.input_purpose, Some(super::InputPurpose::Ask)) {
-            return "Enter enviar · Esc cancelar";
+            return t("Enter enviar · Esc cancelar");
         }
         let has_both = self.current_pr.is_some() && !self.output.is_empty();
-        match (self.running, self.current_pr.is_some() && !self.asks_review(), has_both) {
-            (true, _, _) => "c parar · w plegar",
-            (false, true, true) => "a comentar · y aprobar · n pedir cambios · P review · w plegar",
-            (false, true, false) => "a comentar · y aprobar · n pedir cambios · w plegar",
-            (false, false, true) => "↑/↓ scroll · a preguntar · P ver PR · w plegar",
-            (false, false, false) => "↑/↓ scroll · a preguntar · w plegar",
-        }
+        let hint = match (self.running, self.current_pr.is_some() && !self.asks_review(), has_both) {
+            (true, _, _) => n_("c parar · w plegar"),
+            (false, true, true) => n_("a comentar · y aprobar · n pedir cambios · P review · w plegar"),
+            (false, true, false) => n_("a comentar · y aprobar · n pedir cambios · w plegar"),
+            (false, false, true) => n_("↑/↓ scroll · a preguntar · P ver PR · w plegar"),
+            (false, false, false) => n_("↑/↓ scroll · a preguntar · w plegar"),
+        };
+        t(hint)
     }
 
     /// `P`: the PR's description, or back to its review.

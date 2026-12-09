@@ -16,6 +16,7 @@ use super::{editor, Panel};
 use crate::tui::delete_task::{self, Answer};
 use crate::tui::listing::{self, Entry};
 use crate::tui::sidebar::{self, RailGroup, SidebarItem};
+use crate::i18n::{t, tf};
 
 impl Panel {
     /// The notes the daemon listed, kept for the search, as the rail's rows.
@@ -44,10 +45,10 @@ impl Panel {
         }
         let Some(notes) = &self.notes else { return Vec::new() };
         let Some(name) = &notes.deleting else {
-            return vec![Line::raw(""), Line::from(Span::styled("+ Nueva nota… (n)", Style::new().fg(Color::DarkGray)))];
+            return vec![Line::raw(""), Line::from(Span::styled(t("+ Nueva nota… (n)"), Style::new().fg(Color::DarkGray)))];
         };
         let title = self.entries.iter().find(|entry| &entry.key == name).map_or(name.clone(), |entry| entry.item.label.clone());
-        delete_task::question("¿Eliminar la nota?", title, Vec::new())
+        delete_task::question(t("¿Eliminar la nota?"), title, Vec::new())
     }
 
     /// A key of the Notes tab. True when it was one.
@@ -110,7 +111,7 @@ impl Panel {
         };
         let file = editor::scratch_file(&name);
         if let Err(error) = std::fs::write(&file, &before) {
-            self.status = format!("No se pudo preparar la nota: {error}");
+            self.status = tf("No se pudo preparar la nota: {error}", &[("error", &error)]);
             return Ok(());
         }
         if let Err(message) = editor::run(terminal, events, &file).await? {
@@ -126,11 +127,11 @@ impl Panel {
         let request = json!({ "id": "1", "cmd": "notes.write", "path": name, "data": after });
         if let Err(error) = crate::request_data(request).await {
             // What was written stays where it was, to copy back by hand.
-            self.status = format!("No se guardó la nota ({error}); tu texto está en {}", file.display());
+            self.status = tf("No se guardó la nota ({error}); tu texto está en {file}", &[("error", &error), ("file", &file.display())]);
             return Ok(());
         }
         let _ = std::fs::remove_file(&file);
-        self.notice = "✓ Nota guardada".into();
+        self.notice = t("✓ Nota guardada").into();
         self.refresh(true).await;
         self.browser.selected = listing::reselect(&self.entries, Some(&name), self.browser.selected);
         self.load_detail().await;
@@ -150,10 +151,10 @@ impl Panel {
     async fn delete_note(&mut self, name: &str) {
         let request = json!({ "id": "1", "cmd": "notes.delete", "path": name });
         if let Err(error) = crate::request_data(request).await {
-            self.status = format!("No se pudo eliminar: {error}");
+            self.status = tf("No se pudo eliminar: {error}", &[("error", &error)]);
             return;
         }
-        self.notice = "✓ Nota eliminada".into();
+        self.notice = t("✓ Nota eliminada").into();
         self.refresh(true).await;
         self.load_detail().await;
     }

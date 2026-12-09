@@ -11,6 +11,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use crate::i18n::t;
+
 const HEAD: Style = Style::new().fg(Color::Gray).add_modifier(Modifier::BOLD);
 const COUNT: Style = Style::new().fg(Color::DarkGray);
 const KEY: Style = Style::new().fg(Color::Indexed(4));
@@ -92,7 +94,7 @@ fn card(issue: &Issue, width: usize, picked: bool) -> Vec<Vec<Span<'static>>> {
     let style = |base: Style| if picked { base.patch(PICKED) } else { base };
     let mut lines = vec![vec![Span::styled(issue.key.clone(), style(KEY))]];
     lines.extend(summary_lines(&issue.summary, width).into_iter().map(|line| vec![Span::styled(line, style(Style::new()))]));
-    let person = if issue.assignee.is_empty() { "sin asignar" } else { issue.assignee.as_str() };
+    let person = if issue.assignee.is_empty() { t("sin asignar") } else { issue.assignee.as_str() };
     lines.push(vec![Span::styled(person.to_string(), style(PERSON))]);
     lines.push(Vec::new());
     lines

@@ -7,6 +7,7 @@ use bento_review::stream::StreamLine;
 
 use super::{ReviewEvent, ReviewState};
 use crate::review_stream;
+use crate::i18n::t;
 
 impl ReviewState {
     pub(super) fn start_run(&mut self) {
@@ -98,7 +99,7 @@ impl ReviewState {
             }
             // A failure is the answer, not progress: kept in the report so it
             // is still on screen once the run stops.
-            StreamLine::Error(reason) => self.output.push_str(&format!("\n\n**La review falló:** {reason}\n")),
+            StreamLine::Error(reason) => self.output.push_str(&format!("\n\n**{}** {reason}\n", t("La review falló:"))),
             _ => {}
         }
         // A multi-agent run streams every report into one buffer: where one
@@ -117,7 +118,7 @@ impl ReviewState {
 pub(super) fn stage_heading(marker: &StreamLine) -> Option<String> {
     match marker {
         // Same wording as the desktop panel's own label.
-        StreamLine::Synthesis => Some("\n\n---\n\n# Síntesis final\n\n".to_string()),
+        StreamLine::Synthesis => Some(format!("\n\n---\n\n# {}\n\n", t("Síntesis final"))),
         // The engine's label already says whether this is an agent's pass or
         // a slice of the diff, so it is repeated verbatim rather than reworded.
         StreamLine::Batch { total, label, .. } if *total > 1 => Some(format!("\n\n---\n\n# {label}\n\n")),
@@ -129,7 +130,7 @@ pub(super) fn stage_heading(marker: &StreamLine) -> Option<String> {
 fn progress_of(marker: &StreamLine) -> Option<String> {
     match marker {
         StreamLine::Batch { label, .. } => Some(label.clone()),
-        StreamLine::Synthesis => Some("Síntesis final".into()),
+        StreamLine::Synthesis => Some(t("Síntesis final").into()),
         StreamLine::Tool(tool) => Some(tool.clone()),
         StreamLine::Error(reason) => Some(format!("error: {reason}")),
         _ => None,
@@ -151,7 +152,7 @@ impl ReviewState {
         }
         self.stream_rx = None;
         self.running = false;
-        self.output.push_str("\n\n*(cancelado)*\n");
+        self.output.push_str(&format!("\n\n*({})*\n", t("cancelado")));
     }
 
     /// What the rail's action button does, which depends on what the button

@@ -4,6 +4,7 @@
 
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
+use crate::i18n::tf;
 
 const HEADING: Style = Style::new().fg(Color::Indexed(4)).add_modifier(Modifier::BOLD);
 const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
@@ -151,7 +152,7 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 }
 
 fn image_mark(alt: &str) -> Span<'static> {
-    Span::styled(format!("▣ imagen: {alt}"), DIM)
+    Span::styled(tf("▣ imagen: {alt}", &[("alt", &alt)]), DIM)
 }
 
 #[cfg(test)]

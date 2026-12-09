@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use crate::{attach, current_dir_string, flag, positional, print_help, print_text, request, request_data, stream_review, tui};
 use crate::service::{daemon_install, daemon_restart, daemon_start, daemon_uninstall};
+use crate::i18n::{t, tf};
 
 mod agent;
 mod docker;
@@ -22,6 +23,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             _ => { print_help(); Ok(()) }
         },
         Some("agent") => agent::run(args).await,
+        Some("lang") => set_language(args.get(1)),
 
         Some("tasks") => match args.get(1).map(String::as_str) {
             // `bento tasks --cwd X` es listar con opciones, no un subcomando.
@@ -37,7 +39,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                     let base = flag(args, "--base").unwrap_or_else(|| "main".to_string());
                     request(json!({ "id": "1", "cmd": "tasks.create", "cwd": cwd, "base": base, "data": name })).await
                 }
-                None => { eprintln!("usage: bento tasks new <nombre> [--base <rama>]"); Ok(()) }
+                None => { eprintln!("{}", crate::i18n::t("uso: bento tasks new <nombre> [--base <rama>]")); Ok(()) }
             },
             Some("rm") => match args.get(2) {
                 Some(path) => {
@@ -45,7 +47,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                     let force = args.iter().any(|a| a == "--force");
                     request(json!({ "id": "1", "cmd": "tasks.remove", "cwd": cwd, "path": path, "force": force })).await
                 }
-                None => { eprintln!("usage: bento tasks rm <ruta> [--force]"); Ok(()) }
+                None => { eprintln!("{}", crate::i18n::t("uso: bento tasks rm <ruta> [--force]")); Ok(()) }
             },
             Some("commit") => match args.get(2) {
                 Some(message) => {
@@ -53,7 +55,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                     let amend = args.iter().any(|a| a == "--amend");
                     request(json!({ "id": "1", "cmd": "tasks.commit", "cwd": cwd, "data": message, "force": amend })).await
                 }
-                None => { eprintln!("usage: bento tasks commit <mensaje> [--amend]"); Ok(()) }
+                None => { eprintln!("{}", crate::i18n::t("uso: bento tasks commit <mensaje> [--amend]")); Ok(()) }
             },
             Some("sync") => {
                 let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
@@ -82,7 +84,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                     let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
                     request(json!({ "id": "1", "cmd": "tasks.rebase", "cwd": cwd, "base": base })).await
                 }
-                None => { eprintln!("usage: bento tasks rebase <rama base>|status|continue|abort"); Ok(()) }
+                None => { eprintln!("{}", crate::i18n::t("uso: bento tasks rebase <rama base>|status|continue|abort")); Ok(()) }
             },
             Some("backups") => {
                 let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
@@ -171,7 +173,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                     print_text(data.as_str().unwrap_or_default());
                     Ok(())
                 }
-                None => { eprintln!("usage: bento review file <path> [--cwd <dir>] [--base <ref>]"); Ok(()) }
+                None => { eprintln!("{}", crate::i18n::t("uso: bento review file <ruta> [--cwd <dir>] [--base <ref>]")); Ok(()) }
             },
             Some("ask") => match args.get(2) {
                 Some(question) => {
@@ -182,7 +184,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                         "id": "1", "cmd": "review.ask", "cwd": cwd, "base": base, "agent": agent, "question": question,
                     })).await
                 }
-                None => { eprintln!("usage: bento review ask <question> [--cwd <dir>] [--base <ref>] [--agent claude|codex|opencode]"); Ok(()) }
+                None => { eprintln!("{}", crate::i18n::t("uso: bento review ask <pregunta> [--cwd <dir>] [--base <ref>] [--agent claude|codex|opencode]")); Ok(()) }
             },
             Some("run") => {
                 let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
@@ -205,21 +207,21 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                         print_text(data.as_str().unwrap_or_default());
                         Ok(())
                     }
-                    None => { eprintln!("usage: bento review pr diff <number>"); Ok(()) }
+                    None => { eprintln!("{}", crate::i18n::t("uso: bento review pr diff <número>")); Ok(()) }
                 },
                 Some("comments") => match args.get(3).and_then(|s| s.parse::<u64>().ok()) {
                     Some(pr) => {
                         let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
                         request(json!({ "id": "1", "cmd": "review.pr_comments", "cwd": cwd, "pr": pr })).await
                     }
-                    None => { eprintln!("usage: bento review pr comments <number>"); Ok(()) }
+                    None => { eprintln!("{}", crate::i18n::t("uso: bento review pr comments <número>")); Ok(()) }
                 },
                 Some("comment") => match (args.get(3).and_then(|s| s.parse::<u64>().ok()), args.get(4)) {
                     (Some(pr), Some(text)) => {
                         let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
                         request(json!({ "id": "1", "cmd": "review.pr_comment_add", "cwd": cwd, "pr": pr, "data": text })).await
                     }
-                    _ => { eprintln!("usage: bento review pr comment <number> <text>"); Ok(()) }
+                    _ => { eprintln!("{}", crate::i18n::t("uso: bento review pr comment <número> <texto>")); Ok(()) }
                 },
                 Some("comment-update") => match (
                     args.get(3).and_then(|s| s.parse::<u64>().ok()),
@@ -230,7 +232,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                         let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
                         request(json!({ "id": "1", "cmd": "review.pr_comment_update", "cwd": cwd, "pr": pr, "comment_id": id, "data": text })).await
                     }
-                    _ => { eprintln!("usage: bento review pr comment-update <comment_id> <pr_number> <text>"); Ok(()) }
+                    _ => { eprintln!("{}", crate::i18n::t("uso: bento review pr comment-update <id_comentario> <número_pr> <texto>")); Ok(()) }
                 },
                 Some("comment-delete") => match (
                     args.get(3).and_then(|s| s.parse::<u64>().ok()),
@@ -240,7 +242,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                         let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
                         request(json!({ "id": "1", "cmd": "review.pr_comment_delete", "cwd": cwd, "pr": pr, "comment_id": id })).await
                     }
-                    _ => { eprintln!("usage: bento review pr comment-delete <comment_id> <pr_number>"); Ok(()) }
+                    _ => { eprintln!("{}", crate::i18n::t("uso: bento review pr comment-delete <id_comentario> <número_pr>")); Ok(()) }
                 },
                 Some("submit") => match (args.get(3).and_then(|s| s.parse::<u64>().ok()), args.get(4)) {
                     (Some(pr), Some(event)) => {
@@ -251,7 +253,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                         }
                         request(body).await
                     }
-                    _ => { eprintln!("usage: bento review pr submit <number> <approve|request-changes|comment> [text]"); Ok(()) }
+                    _ => { eprintln!("{}", crate::i18n::t("uso: bento review pr submit <número> <approve|request-changes|comment> [texto]")); Ok(()) }
                 },
                 _ => { print_help(); Ok(()) }
             },
@@ -267,7 +269,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
         Some("attach") => match args.get(1) {
             Some(id) => attach::attach(id).await,
             None => {
-                eprintln!("usage: bento attach <pty_id>");
+                eprintln!("{}", crate::i18n::t("uso: bento attach <pty_id>"));
                 Ok(())
             }
         },
@@ -284,19 +286,32 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
 
 /// Una tarea por línea: rama, qué lleva sin commitear y cómo va respecto a su
 /// upstream. Lo que quieres ver de un vistazo antes de entrar en ninguna.
+/// `bento lang es|en`: the language every client speaks from now on, the
+/// desktop as well (`bento_core::locale`).
+fn set_language(code: Option<&String>) -> std::io::Result<()> {
+    let Some(locale) = code.and_then(|code| bento_core::locale::Locale::parse(code)) else {
+        eprintln!("{}", t("uso: bento lang es|en"));
+        return Ok(());
+    };
+    bento_core::locale::save(locale).map_err(std::io::Error::other)?;
+    // Said in the language just chosen.
+    println!("{}", crate::i18n::t_in(locale, crate::i18n::n_("✓ Idioma: español")));
+    Ok(())
+}
+
 fn print_tasks(data: &Value) {
     let tasks = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if tasks.is_empty() {
-        println!("(sin tareas)");
+        println!("{}", t("(sin tareas)"));
         return;
     }
     for task in tasks {
-        let branch = task.get("branch").and_then(Value::as_str).unwrap_or("(sin rama)");
+        let branch = task.get("branch").and_then(Value::as_str).unwrap_or(t("(sin rama)"));
         let path = task.get("path").and_then(Value::as_str).unwrap_or("");
         let status = task.get("status");
         let count = |key: &str| status.and_then(|s| s.get(key)).and_then(Value::as_u64).unwrap_or(0);
         let pending = match count("total") {
-            0 => "limpio".to_string(),
+            0 => t("limpio").to_string(),
             _ => format!("{}±  {}?", count("staged") + count("unstaged"), count("untracked")),
         };
         let upstream = task.get("upstream");
@@ -304,8 +319,8 @@ fn print_tasks(data: &Value) {
         let ahead = upstream.and_then(|u| u.get("ahead")).and_then(Value::as_u64).unwrap_or(0);
         let behind = upstream.and_then(|u| u.get("behind")).and_then(Value::as_u64).unwrap_or(0);
         let sync = match state {
-            "synced" => "al día".to_string(),
-            "unpublished" => "sin publicar".to_string(),
+            "synced" => t("al día").to_string(),
+            "unpublished" => t("sin publicar").to_string(),
             _ => format!("{state} ↑{ahead} ↓{behind}"),
         };
         println!("{branch:<34} {pending:<14} {sync:<20} {path}");
@@ -319,15 +334,11 @@ fn print_tasks(data: &Value) {
 fn print_status(data: &Value) {
     let count = |key: &str| data.get(key).and_then(Value::as_u64).unwrap_or(0);
     if count("total") == 0 {
-        println!("limpio");
+        println!("{}", t("limpio"));
         return;
     }
-    println!(
-        "{} en el índice, {} sin stagear, {} sin trackear",
-        count("staged"),
-        count("unstaged"),
-        count("untracked")
-    );
+    let counts: [(&str, &dyn std::fmt::Display); 3] = [("staged", &count("staged")), ("unstaged", &count("unstaged")), ("untracked", &count("untracked"))];
+    println!("{}", tf("{staged} en el índice, {unstaged} sin stagear, {untracked} sin trackear", &counts));
     print_text(data.get("raw").and_then(Value::as_str).unwrap_or_default());
 }
 
@@ -335,7 +346,7 @@ fn print_status(data: &Value) {
 fn print_log(data: &Value) {
     let commits = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if commits.is_empty() {
-        println!("(sin commits)");
+        println!("{}", t("(sin commits)"));
         return;
     }
     for commit in commits {
@@ -350,7 +361,7 @@ fn print_log(data: &Value) {
 fn print_fixup_targets(data: &Value) {
     let targets = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if targets.is_empty() {
-        println!("(sin commits propios donde integrarlo)");
+        println!("{}", t("(sin commits propios donde integrarlo)"));
         return;
     }
     for target in targets {
@@ -359,9 +370,9 @@ fn print_fixup_targets(data: &Value) {
         let count = |key: &str| target.get(key).and_then(Value::as_u64).unwrap_or(0);
         let overlap = target.get("overlap").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         let why = [
-            (!overlap.is_empty()).then(|| format!("{} en común", overlap.len())),
+            (!overlap.is_empty()).then(|| tf("{count} en común", &[("count", &overlap.len())])),
             (count("blame") > 0).then(|| format!("blame {}", count("blame"))),
-            (count("history") > 0).then(|| format!("historial {}", count("history"))),
+            (count("history") > 0).then(|| tf("historial {count}", &[("count", &count("history"))])),
         ]
         .into_iter()
         .flatten()
@@ -378,22 +389,22 @@ fn print_fixup_targets(data: &Value) {
 /// conflicto. Es lo primero que quieres saber cuando git para.
 fn print_rebase_status(data: &Value) {
     if data.get("active").and_then(Value::as_bool) != Some(true) {
-        println!("(sin rebase en curso)");
+        println!("{}", t("(sin rebase en curso)"));
         return;
     }
     let field = |key: &str| data.get(key).and_then(Value::as_str).unwrap_or("");
     let num = |key: &str| data.get(key).and_then(Value::as_u64);
     match (num("current"), num("total")) {
-        (Some(current), Some(total)) => println!("rebase {current}/{total} sobre {}", field("branch")),
-        _ => println!("rebase en curso sobre {}", field("branch")),
+        (Some(current), Some(total)) => println!("{}", tf("rebase {current}/{total} sobre {branch}", &[("current", &current.to_string()), ("total", &total.to_string()), ("branch", &field("branch").to_string())])),
+        _ => println!("{}", tf("rebase en curso sobre {branch}", &[("branch", &field("branch"))])),
     }
-    println!("parado en {} {}", field("short"), field("subject"));
+    println!("{}", tf("parado en {commit} {subject}", &[("commit", &field("short")), ("subject", &field("subject"))]));
     let conflicts = data.get("conflicts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     if conflicts.is_empty() {
-        println!("sin conflictos — `bento tasks rebase continue` para seguir");
+        println!("{}", t("sin conflictos — `bento tasks rebase continue` para seguir"));
         return;
     }
-    println!("en conflicto:");
+    println!("{}", t("en conflicto:"));
     for file in conflicts {
         println!("  {}", file.as_str().unwrap_or(""));
     }
@@ -403,7 +414,7 @@ fn print_rebase_status(data: &Value) {
 fn print_backups(data: &Value) {
     let entries = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if entries.is_empty() {
-        println!("(sin respaldos)");
+        println!("{}", t("(sin respaldos)"));
         return;
     }
     for entry in entries {

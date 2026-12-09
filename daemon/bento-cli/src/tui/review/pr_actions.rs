@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use super::format::{format_checks, format_pr_comments, format_review_comments};
 use super::ReviewState;
+use crate::i18n::{t, tf};
 
 impl ReviewState {
     /// Deja abierto un PR: la lista de archivos ya está en su rama, así que
@@ -58,7 +59,7 @@ impl ReviewState {
             .and_then(|p| p.get("title").and_then(Value::as_str))
             .unwrap_or("");
         match self.missing_branch() {
-            Some(branch) => format!("PR #{pr}: {title} · {branch} no está en tu copia: haz `git fetch`"),
+            Some(branch) => tf("PR #{pr}: {title} · {branch} no está en tu copia: haz `git fetch`", &[("pr", &pr.to_string()), ("title", &title.to_string()), ("branch", &branch.to_string())]),
             None => format!("PR #{pr}: {title} · {ci}"),
         }
     }
@@ -73,8 +74,8 @@ impl ReviewState {
             "pr": pr, "comment_id": id, "data": body,
         });
         self.pr_status = match crate::request_data(req).await {
-            Ok(_) => "respuesta enviada".to_string(),
-            Err(error) => format!("no se pudo responder: {error}"),
+            Ok(_) => t("respuesta enviada").to_string(),
+            Err(error) => tf("no se pudo responder: {error}", &[("error", &error)]),
         };
         self.reload_inline_comments().await;
     }
@@ -102,8 +103,8 @@ impl ReviewState {
             "pr": pr, "comment_id": id, "data": body,
         });
         self.pr_status = match crate::request_data(req).await {
-            Ok(_) => "comentario corregido".to_string(),
-            Err(error) => format!("no se pudo corregir: {error}"),
+            Ok(_) => t("comentario corregido").to_string(),
+            Err(error) => tf("no se pudo corregir: {error}", &[("error", &error)]),
         };
         self.reload_inline_comments().await;
     }
@@ -116,8 +117,8 @@ impl ReviewState {
             "pr": pr, "comment_id": id,
         });
         self.pr_status = match crate::request_data(req).await {
-            Ok(_) => "comentario borrado".to_string(),
-            Err(error) => format!("no se pudo borrar: {error}"),
+            Ok(_) => t("comentario borrado").to_string(),
+            Err(error) => tf("no se pudo borrar: {error}", &[("error", &error)]),
         };
         self.reload_inline_comments().await;
     }
@@ -141,8 +142,8 @@ impl ReviewState {
         let Some(pr) = self.current_pr else { return };
         let resolved = !self.is_resolved(id);
         self.pr_status = match resolved {
-            true => "resolviendo la conversación…".to_string(),
-            false => "reabriendo la conversación…".to_string(),
+            true => t("resolviendo la conversación…").to_string(),
+            false => t("reabriendo la conversación…").to_string(),
         };
         let req = json!({
             "id": "1", "cmd": "review.pr_thread_resolve", "cwd": self.cwd,
@@ -150,10 +151,10 @@ impl ReviewState {
         });
         self.pr_status = match crate::request_data(req).await {
             Ok(_) => match resolved {
-                true => "conversación resuelta".to_string(),
-                false => "conversación reabierta".to_string(),
+                true => t("conversación resuelta").to_string(),
+                false => t("conversación reabierta").to_string(),
             },
-            Err(error) => format!("no se pudo: {error}"),
+            Err(error) => tf("no se pudo: {error}", &[("error", &error)]),
         };
         self.reload_threads().await;
     }
@@ -186,7 +187,7 @@ impl ReviewState {
         }
         let rows = self.comment_rows();
         if rows.is_empty() {
-            self.pr_status = "este PR no tiene comentarios en líneas".into();
+            self.pr_status = t("este PR no tiene comentarios en líneas").into();
             return;
         }
         let at = self.files_selected;
@@ -209,15 +210,15 @@ impl ReviewState {
             super::Copy::Diff => self.expanded.get(&path).cloned(),
         };
         let Some(text) = text else {
-            self.pr_status = "despliega el fichero (Enter) para copiar su diff".into();
+            self.pr_status = t("despliega el fichero (Enter) para copiar su diff").into();
             return;
         };
         self.pr_status = match super::copy_to_clipboard(&text) {
             true => match what {
-                super::Copy::Path => format!("copiado: {path}"),
-                super::Copy::Diff => format!("copiado el diff de {path}"),
+                super::Copy::Path => tf("copiado: {path}", &[("path", &path)]),
+                super::Copy::Diff => tf("copiado el diff de {path}", &[("path", &path)]),
             },
-            false => "no se pudo copiar: el terminal no lo admite".to_string(),
+            false => t("no se pudo copiar: el terminal no lo admite").to_string(),
         };
     }
 
@@ -226,8 +227,8 @@ impl ReviewState {
         let Some(path) = self.selected_path() else { return };
         let full = format!("{}/{path}", self.cwd);
         self.pr_status = match bento_core::editor::open(&full) {
-            Ok(()) => format!("abriendo {path}"),
-            Err(error) => format!("no se pudo abrir: {error}"),
+            Ok(()) => tf("abriendo {path}", &[("path", &path)]),
+            Err(error) => tf("no se pudo abrir: {error}", &[("error", &error)]),
         };
     }
 
@@ -264,11 +265,11 @@ impl ReviewState {
     /// acabaría en otra línea.
     pub(super) fn start_inline_comment(&mut self) {
         if !self.file_search.is_empty() {
-            self.pr_status = "quita la búsqueda (F3) para comentar una línea".into();
+            self.pr_status = t("quita la búsqueda (F3) para comentar una línea").into();
             return;
         }
         if self.current_pr.is_none() {
-            self.pr_status = "abre antes el PR (p) para comentar en él".into();
+            self.pr_status = t("abre antes el PR (p) para comentar en él").into();
             return;
         }
         let Some(path) = self.selected_path() else { return };
@@ -280,11 +281,11 @@ impl ReviewState {
                 self.input_purpose = Some(super::InputPurpose::InlineComment(line));
                 self.input.clear();
                 self.pr_status = match self.comment_range() {
-                    Some((first, last)) => format!("comentando las líneas {first}-{last}"),
-                    None => format!("comentando la línea {line}"),
+                    Some((first, last)) => tf("comentando las líneas {first}-{last}", &[("first", &first), ("last", &last)]),
+                    None => tf("comentando la línea {line}", &[("line", &line)]),
                 };
             }
-            None => self.pr_status = "marca una línea del diff (Enter abre el fichero)".into(),
+            None => self.pr_status = t("marca una línea del diff (Enter abre el fichero)").into(),
         }
     }
 
@@ -292,11 +293,11 @@ impl ReviewState {
     /// concreto.
     pub(super) fn start_file_comment(&mut self) {
         if self.current_pr.is_none() {
-            self.pr_status = "abre antes el PR (p) para comentar en él".into();
+            self.pr_status = t("abre antes el PR (p) para comentar en él").into();
             return;
         }
         let Some(path) = self.selected_path() else { return };
-        self.pr_status = format!("comentando el fichero {path}");
+        self.pr_status = tf("comentando el fichero {path}", &[("path", &path)]);
         self.current_file = Some(path);
         self.input_purpose = Some(super::InputPurpose::FileComment);
         self.input.clear();
@@ -315,8 +316,8 @@ impl ReviewState {
             "data": bento_review::pr::file_comment_body(&path, &body),
         });
         self.pr_status = match crate::request_data(req).await {
-            Ok(_) => format!("comentario puesto en {path}"),
-            Err(error) => format!("no se pudo comentar: {error}"),
+            Ok(_) => tf("comentario puesto en {path}", &[("path", &path)]),
+            Err(error) => tf("no se pudo comentar: {error}", &[("error", &error)]),
         };
     }
 
@@ -325,7 +326,7 @@ impl ReviewState {
     pub(super) async fn submit_inline_comment(&mut self, line: u64) {
         let body = std::mem::take(&mut self.input);
         let (Some(pr), Some(path)) = (self.current_pr, self.current_file.clone()) else {
-            self.pr_status = "no hay PR o fichero abierto".into();
+            self.pr_status = t("no hay PR o fichero abierto").into();
             return;
         };
         let mut req = json!({
@@ -342,12 +343,12 @@ impl ReviewState {
             req["start_line"] = json!(first);
         }
         let done = match range {
-            Some((first, last)) => format!("comentario puesto en las líneas {first}-{last}"),
-            None => format!("comentario puesto en la línea {line}"),
+            Some((first, last)) => tf("comentario puesto en las líneas {first}-{last}", &[("first", &first), ("last", &last)]),
+            None => tf("comentario puesto en la línea {line}", &[("line", &line)]),
         };
         self.pr_status = match crate::request_data(req).await {
             Ok(_) => done,
-            Err(error) => format!("no se pudo comentar: {error}"),
+            Err(error) => tf("no se pudo comentar: {error}", &[("error", &error)]),
         };
         self.drag_anchor = None;
     }
@@ -362,7 +363,7 @@ impl ReviewState {
             "id": "1", "cmd": "review.pr_comment_add", "cwd": self.cwd, "pr": pr, "data": body,
         })).await;
         self.pr_status = match result {
-            Ok(_) => "comentario agregado".to_string(),
+            Ok(_) => t("comentario agregado").to_string(),
             Err(e) => format!("error: {e}"),
         };
         self.request_pr_detail(pr);
@@ -377,7 +378,7 @@ impl ReviewState {
         }
         let result = crate::request_data(req).await;
         self.pr_status = match result {
-            Ok(_) => format!("review enviada ({event})"),
+            Ok(_) => tf("review enviada ({event})", &[("event", &event)]),
             Err(e) => format!("error: {e}"),
         };
         self.request_pr_detail(pr);

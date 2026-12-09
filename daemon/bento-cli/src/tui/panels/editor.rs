@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crossterm::event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, EventStream};
 use crossterm::execute;
+use crate::i18n::tf;
 
 /// Where a note is edited: a file of its own name, apart from the notes, so
 /// the daemon stays the one that writes them.
@@ -34,8 +35,8 @@ pub(super) async fn run(terminal: &mut ratatui::DefaultTerminal, events: &mut Ev
     terminal.swap_buffers();
     Ok(match status {
         Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(format!("{program} terminó con {status}")),
-        Err(error) => Err(format!("No se pudo abrir {program}: {error}")),
+        Ok(status) => Err(tf("{program} terminó con {status}", &[("program", &program), ("status", &status)])),
+        Err(error) => Err(tf("No se pudo abrir {program}: {error}", &[("program", &program), ("error", &error)])),
     })
 }
 

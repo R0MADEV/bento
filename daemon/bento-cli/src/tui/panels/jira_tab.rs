@@ -12,8 +12,8 @@ use ratatui::text::{Line, Span};
 use super::jira_form;
 use super::jira_state::{self, Arrival, Ask, Choices, Focus, JiraEdit, JiraState, Picker, Source};
 use super::{editor, remembered, Panel};
-use crate::tui::delete_task::{self, Answer};
-use crate::tui::listing;
+use crate::i18n::{t, tf};
+use crate::tui::{delete_task::{self, Answer}, listing};
 
 /// Where the account last used is kept, to open on it next time.
 const REMEMBERED: &str = "jira-account";
@@ -103,7 +103,7 @@ impl Panel {
         jira.focus = Focus::Issue;
         jira.opened = None;
         jira.open(&issue);
-        self.detail = listing::jira::waiting_lines(&issue, "Cargando…");
+        self.detail = listing::jira::waiting_lines(&issue, t("Cargando…"));
         self.browser.scroll = 0;
     }
 
@@ -118,7 +118,7 @@ impl Panel {
                 let Some(issue) = picked.filter(|_| is_shown) else { return };
                 self.detail = match result.as_ref() {
                     Ok(opened) => listing::jira::detail_lines(&issue, &opened.detail, &opened.comments, &opened.transitions),
-                    Err(error) => listing::jira::waiting_lines(&issue, &format!("No se pudo abrir: {error}")),
+                    Err(error) => listing::jira::waiting_lines(&issue, &tf("No se pudo abrir: {error}", &[("error", &error)])),
                 };
                 jira.opened = Some((key, result));
             }
@@ -164,15 +164,15 @@ impl Panel {
         let jira = self.jira.as_ref()?;
         let dim = Style::new().fg(Color::DarkGray);
         let Some((ask, typed)) = &jira.ask else {
-            return Some(vec![Line::raw(""), Line::from(Span::styled("+ Añadir cuenta… (a)", dim))]);
+            return Some(vec![Line::raw(""), Line::from(Span::styled(t("+ Añadir cuenta… (a)"), dim))]);
         };
         let label = match ask {
-            Ask::DeleteAccount(id) => return Some(delete_task::question("¿Eliminar la cuenta?", id.clone(), Vec::new())),
+            Ask::DeleteAccount(id) => return Some(delete_task::question(t("¿Eliminar la cuenta?"), id.clone(), Vec::new())),
             Ask::Jql => return Some(Vec::new()),
-            Ask::Estimate(key) => format!("Estimación de {key} (p. ej. 2h, 1d):"),
-            Ask::Site => "Sitio (https://empresa.atlassian.net):".to_string(),
-            Ask::Email { .. } => "Email de la cuenta:".to_string(),
-            Ask::Token { .. } => "API token:".to_string(),
+            Ask::Estimate(key) => tf("Estimación de {key} (p. ej. 2h, 1d):", &[("key", key)]),
+            Ask::Site => t("Sitio (https://empresa.atlassian.net):").to_string(),
+            Ask::Email { .. } => t("Email de la cuenta:").to_string(),
+            Ask::Token { .. } => t("API token:").to_string(),
         };
         // The token is a secret: it is not shown while typed.
         let shown = if matches!(ask, Ask::Token { .. }) { "•".repeat(typed.chars().count()) } else { typed.clone() };
@@ -183,11 +183,11 @@ impl Panel {
     pub(super) fn jira_picker_lines(&self) -> Option<Vec<Line<'static>>> {
         let picker = self.jira.as_ref()?.picker.as_ref()?;
         let title = match &picker.choices {
-            Choices::Boards(None) | Choices::Moves { transitions: None, .. } => "Cargando…",
-            Choices::Boards(_) => "Tableros (escribe para buscar)",
-            Choices::Moves { .. } => "Mover a",
-            Choices::People(_) => "Filtrar por persona",
-            Choices::Related(_) => "Relacionadas",
+            Choices::Boards(None) | Choices::Moves { transitions: None, .. } => t("Cargando…"),
+            Choices::Boards(_) => t("Tableros (escribe para buscar)"),
+            Choices::Moves { .. } => t("Mover a"),
+            Choices::People(_) => t("Filtrar por persona"),
+            Choices::Related(_) => t("Relacionadas"),
         };
         let rows: Vec<String> = picker.rows().into_iter().map(|(_, label)| label).collect();
         Some(listing::jira::picker_lines(title, &picker.filter, &rows, picker.selected))
@@ -214,7 +214,7 @@ impl Panel {
             // app's own avatar; with no board, my open issues anywhere.
             (KeyCode::Char('i'), _) if matches!(jira.source, Source::Board(_)) => {
                 if !jira.toggle_mine() {
-                    self.status = "Aún no sé quién eres en Jira; prueba en un momento".into();
+                    self.status = t("Aún no sé quién eres en Jira; prueba en un momento").into();
                 }
             }
             (KeyCode::Char('i'), _) => self.jira_new_source(Source::Mine),
@@ -229,7 +229,7 @@ impl Panel {
             (KeyCode::Char('r'), _) if jira.focus == Focus::Issue => {
                 let related = jira.related();
                 if related.is_empty() {
-                    self.notice = "Sin épica, subtareas ni enlaces".into();
+                    self.notice = t("Sin épica, subtareas ni enlaces").into();
                     return true;
                 }
                 jira.picker = Some(Picker { choices: Choices::Related(related), filter: String::new(), selected: 0 });
@@ -293,7 +293,7 @@ impl Panel {
             Ask::Jql if answer.is_empty() => self.jira_new_source(Source::Mine),
             Ask::Jql => self.jira_new_source(Source::Jql(answer)),
             Ask::Estimate(key) if !answer.is_empty() => {
-                jira.run(false, move |client| async move { client.set_estimate(&key, &answer).await.map(|()| "✓ Estimación guardada".into()) });
+                jira.run(false, move |client| async move { client.set_estimate(&key, &answer).await.map(|()| t("✓ Estimación guardada").into()) });
             }
             Ask::Site if !answer.is_empty() => jira.ask = Some((Ask::Email { site: answer }, String::new())),
             Ask::Email { site } if !answer.is_empty() => jira.ask = Some((Ask::Token { site, email: answer }, String::new())),
@@ -413,7 +413,7 @@ impl Panel {
         };
         let file = editor::scratch_file("jira.txt");
         if let Err(error) = std::fs::write(&file, &before) {
-            self.status = format!("No se pudo preparar el texto: {error}");
+            self.status = tf("No se pudo preparar el texto: {error}", &[("error", &error)]);
             return Ok(());
         }
         let ran = editor::run(terminal, events, &file).await?;
@@ -434,12 +434,12 @@ impl Panel {
     fn jira_send(&mut self, edit: JiraEdit, text: String) {
         let Some(jira) = &mut self.jira else { return };
         match edit {
-            JiraEdit::Comment(key) => jira.run(false, move |client| async move { client.add_comment(&key, &text).await.map(|()| "✓ Comentario publicado".into()) }),
-            JiraEdit::Description(key) => jira.run(false, move |client| async move { client.set_description(&key, text.trim()).await.map(|()| "✓ Descripción guardada".into()) }),
+            JiraEdit::Comment(key) => jira.run(false, move |client| async move { client.add_comment(&key, &text).await.map(|()| t("✓ Comentario publicado").into()) }),
+            JiraEdit::Description(key) => jira.run(false, move |client| async move { client.set_description(&key, text.trim()).await.map(|()| t("✓ Descripción guardada").into()) }),
             JiraEdit::New => match jira_form::read_new_issue(&text) {
                 Ok(issue) => {
                     jira.last_new = issue.clone();
-                    jira.run(true, move |client| async move { client.create(&issue).await.map(|key| format!("✓ Creada {key}")) });
+                    jira.run(true, move |client| async move { client.create(&issue).await.map(|key| tf("✓ Creada {key}", &[("key", &key)])) });
                 }
                 Err(error) => self.status = error,
             },
@@ -448,7 +448,7 @@ impl Panel {
                     jira.last_new = fields.clone();
                     jira.run(true, move |client| async move {
                         let report = client.create_bulk(&fields, &lines).await?;
-                        let word = format!("✓ Creadas {} de {}", report.created.len(), report.total);
+                        let word = tf("✓ Creadas {created} de {total}", &[("created", &report.created.len()), ("total", &report.total)]);
                         if report.errors.is_empty() {
                             return Ok(word);
                         }

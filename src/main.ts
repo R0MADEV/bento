@@ -27,10 +27,15 @@ import { getUiZoom } from './ui/helpers/zoom'
 import { isMac } from './ui/helpers/platform'
 import { invoke } from '@tauri-apps/api/core'
 import { setBackend, tauriBackend } from './core/transport'
+import { adoptCoreLocale } from './i18n/coreLocale'
 import { autoStartRemote } from './panels/remote/autoStart'
 import tvM3U from './assets/tv.m3u?raw'
 
 setBackend(tauriBackend(invoke))
+
+// The language is shared with the CLI through the core: take it, and paint
+// again in it when the CLI changed it since the last launch.
+void adoptCoreLocale().then(changed => { if (changed) location.reload() })
 
 // Auto-start remote control on every launch (Tailscale if available)
 void autoStartRemote()

@@ -6,6 +6,7 @@
 use crossterm::event::KeyCode;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
+use crate::i18n::t;
 
 /// One row of the picker.
 #[derive(Clone, Debug, PartialEq)]
@@ -189,19 +190,19 @@ pub(super) fn pane_lines(form: &AddProject, height: usize) -> Vec<Line<'static>>
         None => form.folder.clone(),
     };
     let mut lines = vec![
-        Line::from(vec![Span::styled("Carpeta ", dim), Span::styled(shown, Style::new().add_modifier(Modifier::BOLD))]),
-        Line::from(Span::styled("↑↓ elegir · → entrar · ← subir · ↵ añadir repo · escribe para filtrar · Esc cancelar", dim)),
+        Line::from(vec![Span::styled(t("Carpeta "), dim), Span::styled(shown, Style::new().add_modifier(Modifier::BOLD))]),
+        Line::from(Span::styled(t("↑↓ elegir · → entrar · ← subir · ↵ añadir repo · escribe para filtrar · Esc cancelar"), dim)),
         Line::raw(""),
     ];
     if form.choices.is_empty() {
-        lines.push(Line::from(Span::styled("  Ninguna carpeta coincide", dim)));
+        lines.push(Line::from(Span::styled(t("  Ninguna carpeta coincide"), dim)));
     }
     let rows = height.saturating_sub(HEADER_LINES);
     let first = first_shown(form.chosen, rows);
     for (index, choice) in form.choices.iter().enumerate().skip(first).take(rows) {
         let mut line = match choice {
-            Choice::Here => Line::from(Span::styled("  ✓ Añadir esta carpeta", Style::new().fg(Color::Green))),
-            Choice::Folder { name, is_repo: true } => Line::from(vec![Span::styled("  ● ", Style::new().fg(Color::Green)), Span::raw(name.clone()), Span::styled("  repo git", dim)]),
+            Choice::Here => Line::from(Span::styled(t("  ✓ Añadir esta carpeta"), Style::new().fg(Color::Green))),
+            Choice::Folder { name, is_repo: true } => Line::from(vec![Span::styled("  ● ", Style::new().fg(Color::Green)), Span::raw(name.clone()), Span::styled(t("  repo git"), dim)]),
             Choice::Folder { name, .. } => Line::from(vec![Span::styled("  ▸ ", dim), Span::raw(format!("{name}/"))]),
         };
         if index == form.chosen {
@@ -226,7 +227,7 @@ pub(super) fn lines(form: &AddProject, width: u16) -> Vec<Line<'static>> {
     };
     vec![
         Line::raw(""),
-        Line::from(vec![Span::raw("Añadir proyecto"), Span::styled(" · Esc", dim)]),
+        Line::from(vec![Span::raw(t("Añadir proyecto")), Span::styled(" · Esc", dim)]),
         Line::from(vec![Span::styled("▸ ", dim), Span::raw(shown), Span::raw("▏")]),
     ]
 }

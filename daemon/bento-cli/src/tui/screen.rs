@@ -7,6 +7,7 @@
 
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
+use crate::i18n::tf;
 
 /// vt100 underflows on a grid this small: wrapping computes `cols - width`,
 /// and the scroll that follows subtracts from row 0. Both panic rather than
@@ -155,7 +156,7 @@ pub(crate) fn search_key(
             true => (Some(term), String::new()),
             // Decirlo y no moverse: saltar al principio del buffer porque no
             // queda nada es peor que quedarse quieto.
-            false => { let aviso = format!("sin más «{term}» hacia atrás"); (Some(term), aviso) }
+            false => { let aviso = tf("sin más «{term}» hacia atrás", &[("term", &term)]); (Some(term), aviso) }
         },
         KeyCode::Backspace => { term.pop(); (Some(term), String::new()) }
         KeyCode::Char(c) => { term.push(c); (Some(term), String::new()) }

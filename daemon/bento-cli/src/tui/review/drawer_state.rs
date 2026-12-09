@@ -4,6 +4,7 @@
 use serde_json::{json, Value};
 
 use super::{Fetched, Focus, ReviewState};
+use crate::i18n::t;
 
 impl ReviewState {
     /// Moves the focus one column right, skipping the drawer when it is not
@@ -60,7 +61,7 @@ impl ReviewState {
             return "REVIEW".to_string();
         }
         match self.last_progress.is_empty() {
-            true => "REVIEW · corriendo…".to_string(),
+            true => t("REVIEW · corriendo…").to_string(),
             false => format!("REVIEW · {}", self.last_progress),
         }
     }
@@ -86,7 +87,7 @@ impl ReviewState {
             body["run_id"] = json!(run);
         }
         let Ok(cp) = crate::request_data(body).await else {
-            self.status = "no se pudo abrir esa review".into();
+            self.status = t("no se pudo abrir esa review").into();
             return;
         };
         let stale = entry.get("stale").and_then(Value::as_bool).unwrap_or(false);
@@ -113,7 +114,7 @@ impl ReviewState {
         // El listado ya dice cuáles dejó atrás la rama; al abrir una, se dice
         // otra vez, que es cuando se va a leer el informe.
         self.status = match stale {
-            true => "esta review es de un commit que la rama ya dejó atrás".into(),
+            true => t("esta review es de un commit que la rama ya dejó atrás").into(),
             false => String::new(),
         };
     }
@@ -130,7 +131,7 @@ impl ReviewState {
             "cwd": self.cwd, "base": base, "run_id": run,
         });
         if crate::request_data(body).await.is_err() {
-            self.status = "no se pudo borrar esa review".into();
+            self.status = t("no se pudo borrar esa review").into();
             return;
         }
         self.checkpoints.remove(self.checkpoints_selected);

@@ -11,6 +11,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::{ReviewState, SidebarTab};
+use crate::i18n::{n_, t, tf};
 
 const DIM: Style = Style::new().fg(Color::DarkGray);
 const ON: Style = Style::new().fg(Color::Indexed(4)).add_modifier(Modifier::BOLD);
@@ -56,7 +57,7 @@ enum Hit {
 /// The rail's title: the project under review, or what is being picked.
 pub(crate) fn title(review: &ReviewState) -> String {
     match review.sidebar_tab {
-        SidebarTab::Projects => "ABRIR REPO".to_string(),
+        SidebarTab::Projects => t("ABRIR REPO").to_string(),
         _ => crate::tui::tasks::project_name(&review.cwd).to_uppercase(),
     }
 }
@@ -79,7 +80,7 @@ pub(crate) fn key_at(review: &ReviewState, line: usize, column: u16, width: u16)
 
 /// The foot: the files' buttons over how many files are reviewed.
 pub(crate) fn footer(review: &ReviewState, width: u16) -> Vec<Line<'static>> {
-    let reviewed = format!("{}/{} revisados", review.reviewed.len(), review.files.len());
+    let reviewed = tf("{done}/{total} revisados", &[("done", &review.reviewed.len()), ("total", &review.files.len())]);
     let mut lines = buttons(&foot_icons(), |_| false, width);
     lines.push(Line::from(Span::styled(reviewed, DIM)));
     lines
@@ -113,24 +114,24 @@ fn rows(review: &ReviewState, width: u16) -> Vec<(Line<'static>, Hit)> {
     let lines = buttons(&icons, |key| auto && key == KeyCode::Char('u'), width);
     let mut rows: Vec<_> = lines.into_iter().map(|line| (line, Hit::Icons(icons.clone()))).collect();
     rows.push((Line::from(Span::styled(agents_badge(review), Style::new().add_modifier(Modifier::BOLD))), Hit::Nothing));
-    rows.push((labelled("Base: ", review.base.clone(), ""), Hit::Key(KeyCode::Char('b'))));
-    rows.push((labelled("Agente: ", agent_label(&review.agent), " ▾"), Hit::Key(KeyCode::Char('g'))));
+    rows.push((labelled(t("Base: "), review.base.clone(), ""), Hit::Key(KeyCode::Char('b'))));
+    rows.push((labelled(t("Agente: "), agent_label(&review.agent), " ▾"), Hit::Key(KeyCode::Char('g'))));
     let compare = if review.compare { "x" } else { " " };
-    rows.push((Line::raw(format!("[{compare}] Comparar agentes")), Hit::Key(KeyCode::Char('x'))));
+    rows.push((Line::raw(format!("[{compare}] {}", t("Comparar agentes"))), Hit::Key(KeyCode::Char('x'))));
     // Dimmed while compare is off, which is when they do nothing.
     let extra = if review.compare { Style::default() } else { DIM };
-    let pass = |agent: &Option<String>| agent.as_deref().map_or("Ninguno".to_string(), agent_label);
-    rows.push((Line::styled(format!("  Secundario: {}", pass(&review.secondary)), extra), Hit::Key(KeyCode::Char('G'))));
-    rows.push((Line::styled(format!("  Terciario: {}", pass(&review.tertiary)), extra), Hit::Key(KeyCode::Char('t'))));
+    let pass = |agent: &Option<String>| agent.as_deref().map_or(t("Ninguno").to_string(), agent_label);
+    rows.push((Line::styled(tf("  Secundario: {agent}", &[("agent", &pass(&review.secondary))]), extra), Hit::Key(KeyCode::Char('G'))));
+    rows.push((Line::styled(tf("  Terciario: {agent}", &[("agent", &pass(&review.tertiary))]), extra), Hit::Key(KeyCode::Char('t'))));
     rows.push((Line::raw(""), Hit::Nothing));
     rows.push((tabs_line(review), Hit::Tabs));
     let filter = match review.search.is_empty() {
-        true => Line::from(Span::styled("⌕ Filtrar…", DIM)),
+        true => Line::from(Span::styled(t("⌕ Filtrar…"), DIM)),
         false => Line::raw(format!("⌕ {}", review.search)),
     };
     rows.push((filter, Hit::Key(KeyCode::F(3))));
     if review.loading {
-        rows.push((Line::styled("Cargando…", ON), Hit::Nothing));
+        rows.push((Line::styled(t("Cargando…"), ON), Hit::Nothing));
     }
     // A gh error does not fit the rail, and cut off only its start is read.
     for line in super::draw::wrapped(&review.status, width).into_iter().filter(|line| !line.is_empty()) {
@@ -143,14 +144,14 @@ fn rows(review: &ReviewState, width: u16) -> Vec<(Line<'static>, Hit)> {
 /// own, saved reviews, and run (stop, while running).
 fn head_icons(review: &ReviewState) -> Vec<Icon> {
     let run = match review.running {
-        true => Icon { glyph: "■", key: KeyCode::Char('c'), tip: "Parar (c)" },
+        true => Icon { glyph: "■", key: KeyCode::Char('c'), tip: t("Parar (c)") },
         false => Icon { glyph: "★", key: KeyCode::Char('r'), tip: "AI Review (r)" },
     };
     vec![
-        Icon { glyph: "⌂", key: KeyCode::Char('o'), tip: "Abrir repo… (o)" },
-        Icon { glyph: "↻", key: KeyCode::F(5), tip: "Actualizar (F5)" },
-        Icon { glyph: "◉", key: KeyCode::Char('u'), tip: "Auto-actualizar (u)" },
-        Icon { glyph: "≡", key: KeyCode::Char('h'), tip: "Historial (h)" },
+        Icon { glyph: "⌂", key: KeyCode::Char('o'), tip: t("Abrir repo… (o)") },
+        Icon { glyph: "↻", key: KeyCode::F(5), tip: t("Actualizar (F5)") },
+        Icon { glyph: "◉", key: KeyCode::Char('u'), tip: t("Auto-actualizar (u)") },
+        Icon { glyph: "≡", key: KeyCode::Char('h'), tip: t("Historial (h)") },
         run,
     ]
 }
@@ -159,12 +160,12 @@ fn head_icons(review: &ReviewState) -> Vec<Icon> {
 /// in two columns, copy the diff, and to the comment before and after.
 fn foot_icons() -> Vec<Icon> {
     [
-        ("⇕", 'z', "Expandir / colapsar todo (z)"),
-        ("⊞", 'l', "Vista árbol / lista (l)"),
-        ("◫", '2', "Vista dividida / unificada (2)"),
-        ("⎘", 'C', "Copiar diff (C)"),
-        ("‹", ',', "Comentario anterior (,)"),
-        ("›", '.', "Comentario siguiente (.)"),
+        ("⇕", 'z', t("Expandir / colapsar todo (z)")),
+        ("⊞", 'l', t("Vista árbol / lista (l)")),
+        ("◫", '2', t("Vista dividida / unificada (2)")),
+        ("⎘", 'C', t("Copiar diff (C)")),
+        ("‹", ',', t("Comentario anterior (,)")),
+        ("›", '.', t("Comentario siguiente (.)")),
     ]
     .into_iter()
     .map(|(glyph, key, tip)| Icon { glyph, key: KeyCode::Char(key), tip })
@@ -208,8 +209,8 @@ fn agents_badge(review: &ReviewState) -> String {
     let extra = [&review.secondary, &review.tertiary].into_iter().flatten().filter(|_| review.compare);
     let names: Vec<String> = std::iter::once(&review.agent).chain(extra).map(|agent| agent_label(agent)).collect();
     match names.as_slice() {
-        [one] => format!("Agente fijo: {one}"),
-        many => format!("Agentes fijos: {}", many.join(" + ")),
+        [one] => tf("Agente fijo: {agent}", &[("agent", one)]),
+        many => tf("Agentes fijos: {agents}", &[("agents", &many.join(" + "))]),
     }
 }
 
@@ -224,7 +225,7 @@ fn labelled(name: &'static str, value: String, after: &'static str) -> Line<'sta
 
 /// The two tabs of the desktop, the open one underlined. Picking a project
 /// is neither: the folder icon opens it.
-const TABS: [(&str, char, SidebarTab); 2] = [("Ramas", 'b', SidebarTab::Branches), ("PRs", 'p', SidebarTab::Prs)];
+const TABS: [(&str, char, SidebarTab); 2] = [(n_("Ramas"), 'b', SidebarTab::Branches), ("PRs", 'p', SidebarTab::Prs)];
 
 fn tabs_line(review: &ReviewState) -> Line<'static> {
     let spans = TABS.iter().map(|(label, _, tab)| {
@@ -232,7 +233,7 @@ fn tabs_line(review: &ReviewState) -> Line<'static> {
             true => ON.add_modifier(Modifier::UNDERLINED),
             false => DIM,
         };
-        Span::styled(format!(" {label} "), style)
+        Span::styled(format!(" {} ", t(label)), style)
     });
     Line::from(spans.collect::<Vec<_>>())
 }

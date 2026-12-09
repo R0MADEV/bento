@@ -29,13 +29,13 @@ mod terminals;
 use nav::{Routed, Tab};
 use switch::{enter, open_and_attach};
 use rail::{toggle_sidebar, RailMouse};
-use crossterm::event::{
+use crossterm::{execute, event::{
     DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, EventStream, KeyCode, KeyEventKind,
-};
-use crossterm::execute;
+}};
 use tokio_stream::StreamExt;
 
 use review::ReviewState;
+use crate::i18n::{t, tf};
 
 /// The live pty and the grid its bytes are painted into. Boxed inside `Mode`
 /// because it dwarfs the other variants, which would otherwise pay its size.
@@ -244,7 +244,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                                     items = terminals::fetch_terminals().await.unwrap_or_default();
                                                     status.clear();
                                                 }
-                                                Err(error) => status = format!("No se pudo cerrar: {error}"),
+                                                Err(error) => status = tf("No se pudo cerrar: {error}", &[("error", &error)]),
                                             }
                                         }
                                     }
@@ -268,7 +268,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                         // Callarse cuando no hay ninguno es lo
                                         // mismo que estar roto, visto desde fuera.
                                         status = match profiles.is_empty() {
-                                            true => "no hay perfiles guardados (créalos en el escritorio con ⌘P)".to_string(),
+                                            true => t("no hay perfiles guardados (créalos en el escritorio con ⌘P)").to_string(),
                                             false => String::new(),
                                         };
                                         profile = terminals::next_profile(profiles.len(), profile);

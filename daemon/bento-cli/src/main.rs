@@ -5,6 +5,8 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
+use i18n::n_;
+
 pub(crate) fn addr() -> String {
     std::env::var("BENTO_DAEMON_ADDR").unwrap_or_else(|_| "127.0.0.1:7877".into())
 }
@@ -20,6 +22,7 @@ async fn main() {
 
 mod attach;
 mod commands;
+mod i18n;
 mod review_stream;
 mod service;
 mod tui;
@@ -182,61 +185,77 @@ async fn request_data_inner(body: Value) -> std::io::Result<Value> {
     Ok(Value::Null)
 }
 
+/// Every command as typed, with what it does in the user's language.
+const HELP: &[(&str, &str)] = &[
+    ("bento", n_("abre el panel de terminales (sin argumentos)")),
+    ("bento lang es|en", n_("cambia el idioma de Bento (escritorio y CLI)")),
+    ("bento daemon status", n_("estado del daemon")),
+    ("bento daemon start", n_("arranca el daemon en segundo plano")),
+    ("bento daemon restart", n_("lo para y lo arranca otra vez (tras recompilar)")),
+    ("bento daemon install", n_("registra el daemon para que arranque al iniciar sesión")),
+    ("bento daemon uninstall", n_("quita el arranque al iniciar sesión")),
+    ("bento terminals", n_("lista las terminales abiertas")),
+    ("bento open [--cwd <dir>]", n_("abre una terminal nueva")),
+    ("bento attach <pty_id>", n_("se conecta a una terminal (stdin/stdout)")),
+    ("bento docker", n_("lista los contenedores (en marcha y parados)")),
+    ("bento docker logs <name> [--tail <n>]", n_("lee los logs de un contenedor")),
+    ("bento docker start|stop|restart <name>", n_("arranca, para o reinicia un contenedor")),
+    ("bento docker isolate [--cwd <dir>]", n_("da al compose del worktree su propia subred y puertos")),
+    ("bento docker devcontainers [--cwd <dir>]", n_("lista los .devcontainer de un worktree")),
+    ("bento docker prepare [--cwd <dir>] [--project <key>] [--recipes <dir>] [--devcontainer <dir>] [--allow-tracked]", n_("aísla un devcontainer y aplica la receta del proyecto")),
+    ("bento docker urls [--cwd <dir>] [--devcontainer <dir>]", n_("puertos publicados de un devcontainer preparado")),
+    ("bento docker recipe status|preview [--cwd <dir>] [--project <key>] [--recipes <dir>]", n_("estado o vista previa de la receta del proyecto")),
+    ("bento notes", n_("lista las notas de ~/.config/bento/notes")),
+    ("bento notes read <name.md>", n_("muestra una nota")),
+    ("bento notes write <name.md> < file", n_("guarda una nota (el texto por stdin)")),
+    ("bento notes rm <name.md>", n_("elimina una nota")),
+    ("bento agent sessions [--cwd <dir>] [--config-dir <dir>]", n_("sesiones de agentes que puedes retomar aquí")),
+    ("bento agent resume <agent> <id> [--config-dir <dir>] [--attach]", n_("reabre una de ellas en una terminal")),
+    ("bento tasks", n_("lista las tareas (worktrees) con su estado")),
+    ("bento tasks new <name> [--base <ref>]", n_("crea una tarea en su propio worktree")),
+    ("bento tasks rm <path> [--force]", n_("elimina una tarea")),
+    ("bento tasks commit <msg> [--amend]", n_("añade todo al índice y hace commit")),
+    ("bento tasks rebase <base>|status|continue|abort", n_("rebase sobre origin/<base> (hace antes una copia)")),
+    ("bento tasks backups", n_("lista las copias automáticas del historial")),
+    ("bento tasks restore [<ref>]", n_("cambia HEAD por una copia (necesita el worktree limpio)")),
+    ("bento tasks sync", n_("fetch y rebase sobre el upstream")),
+    ("bento tasks push [--force]", n_("publica la rama (force usa --force-with-lease)")),
+    ("bento tasks status", n_("lo que hay sin commitear, con el porcelain debajo")),
+    ("bento tasks diff [--base <ref>]", n_("el diff sin commitear, o todo desde <ref>")),
+    ("bento tasks log [--limit n]", n_("el historial de la rama")),
+    ("bento tasks fixup [--base <ref>] [<file>…]", n_("a cuál de tus commits pertenece el cambio sin commitear")),
+    ("bento review branches [--cwd <dir>]", n_("lista las ramas recientes (por defecto: cwd)")),
+    ("bento review prs [--cwd <dir>]", n_("lista los PRs abiertos (necesita gh)")),
+    ("bento review files [--cwd <dir>] [--base <ref>]", n_("ficheros cambiados respecto a la base (por defecto: main)")),
+    ("bento review file <path> [--cwd <dir>] [--base <ref>]", n_("el diff de un fichero respecto a la base")),
+    ("bento review pr diff <number> [--cwd <dir>]", n_("el diff de un PR (necesita gh)")),
+    ("bento review pr comments <number> [--cwd <dir>]", n_("comentarios y reviews de un PR (necesita gh)")),
+    ("bento review pr comment <number> <text>", n_("añade un comentario al PR (necesita gh)")),
+    ("bento review pr comment-update <comment_id> <number> <text>", n_("edita un comentario (necesita gh)")),
+    ("bento review pr comment-delete <comment_id> <number>", n_("elimina un comentario (necesita gh)")),
+    ("bento review pr submit <number> <approve|request-changes|comment> [text]", n_("envía una review (necesita gh)")),
+    ("bento review ask <question> [--cwd <dir>] [--base <ref>] [--agent <name>]", n_("pregunta sobre una review guardada (lanza un agente de IA real)")),
+    ("bento review run [--cwd <dir>] [--base <ref>] [--branch <ref>] [--context <text>] [--agents claude,codex,opencode]", n_("lanza una review de código con IA completa (lanza agentes reales)")),
+];
+
+/// Commands shorter than this sit in a column; longer ones go on their own line.
+const HELP_COLUMN: usize = 26;
+
 pub(crate) fn print_help() {
-    eprintln!("bento — control terminals through the bento-daemon");
+    eprintln!("{}", i18n::t("bento — controla terminales a través del bento-daemon"));
     eprintln!();
-    eprintln!("USAGE:");
-    eprintln!("  bento                      open the terminal panel (no args)");
-    eprintln!("  bento daemon status        show daemon status");
-    eprintln!("  bento daemon start         start the daemon in the background");
-    eprintln!("  bento daemon restart       stop it and start it again (after rebuilding)");
-    eprintln!("  bento daemon install       register daemon as a login service");
-    eprintln!("  bento daemon uninstall     remove the login service");
-    eprintln!("  bento terminals            list open terminals");
-    eprintln!("  bento open [--cwd <dir>]   open a new terminal");
-    eprintln!("  bento attach <pty_id>      attach to a terminal (stdin/stdout)");
-    eprintln!("  bento docker               list containers (running and stopped)");
-    eprintln!("  bento docker logs <name> [--tail <n>]     read a container's logs");
-    eprintln!("  bento docker start|stop|restart <name>    container lifecycle");
-    eprintln!("  bento docker isolate [--cwd <dir>]        give the worktree's compose its own subnet/ports");
-    eprintln!("  bento docker devcontainers [--cwd <dir>]  list the .devcontainer dirs of a worktree");
-    eprintln!("  bento docker prepare [--cwd <dir>] [--project <key>] [--recipes <dir>] [--devcontainer <dir>] [--allow-tracked]");
-    eprintln!("                                            isolate a devcontainer and apply the project recipe");
-    eprintln!("  bento docker urls [--cwd <dir>] [--devcontainer <dir>]     published ports of a prepared devcontainer");
-    eprintln!("  bento docker recipe status|preview [--cwd <dir>] [--project <key>] [--recipes <dir>]");
-    eprintln!("  bento notes                list the notes in ~/.config/bento/notes");
-    eprintln!("  bento notes read <name.md> print a note");
-    eprintln!("  bento notes write <name.md> < file   save a note (content from stdin)");
-    eprintln!("  bento notes rm <name.md>   delete a note");
-    eprintln!("  bento agent sessions [--cwd <dir>] [--config-dir <dir>]  agent sessions you can resume here");
-    eprintln!("  bento agent resume <agent> <id> [--config-dir <dir>] [--attach]  reopen one of them in a PTY");
-    eprintln!("  bento tasks                list tasks (worktrees) with their status");
-    eprintln!("  bento tasks new <name> [--base <ref>]     create a task in its own worktree");
-    eprintln!("  bento tasks rm <path> [--force]           remove a task");
-    eprintln!("  bento tasks commit <msg> [--amend]        stage everything and commit");
-    eprintln!("  bento tasks rebase <base>|status|continue|abort   rebase onto origin/<base> (backs up first)");
-    eprintln!("  bento tasks backups        list the automatic history backups");
-    eprintln!("  bento tasks restore [<ref>]  swap HEAD with a backup (needs a clean worktree)");
-    eprintln!("  bento tasks sync           fetch and rebase onto the upstream");
-    eprintln!("  bento tasks push [--force] publish the branch (force uses --force-with-lease)");
-    eprintln!("  bento tasks status         what is uncommitted, with the porcelain below");
-    eprintln!("  bento tasks diff [--base <ref>]   uncommitted diff, or everything since <ref>");
-    eprintln!("  bento tasks log [--limit n]      the branch history");
-    eprintln!("  bento tasks fixup [--base <ref>] [<file>…]   which of your commits the uncommitted change belongs in");
-    eprintln!("  bento review branches [--cwd <dir>]   list recent branches (default: cwd)");
-    eprintln!("  bento review prs [--cwd <dir>]        list open PRs (needs gh)");
-    eprintln!("  bento review files [--cwd <dir>] [--base <ref>]   files changed vs base (default: main)");
-    eprintln!("  bento review file <path> [--cwd <dir>] [--base <ref>]   diff for a single file vs base");
-    eprintln!("  bento review pr diff <number> [--cwd <dir>]       PR diff (needs gh)");
-    eprintln!("  bento review pr comments <number> [--cwd <dir>]   PR comments/reviews (needs gh)");
-    eprintln!("  bento review pr comment <number> <text>           add a PR comment (needs gh)");
-    eprintln!("  bento review pr comment-update <comment_id> <number> <text>   edit a comment (needs gh)");
-    eprintln!("  bento review pr comment-delete <comment_id> <number>          delete a comment (needs gh)");
-    eprintln!("  bento review pr submit <number> <approve|request-changes|comment> [text]   submit a review (needs gh)");
-    eprintln!("  bento review ask <question> [--cwd <dir>] [--base <ref>] [--agent <name>]   ask about a saved review (runs a real AI agent)");
-    eprintln!("  bento review run [--cwd <dir>] [--base <ref>] [--branch <ref>] [--context <text>] [--agents claude,codex,opencode]   run a full AI code review (runs real AI agents)");
+    eprintln!("{}", i18n::t("USO:"));
+    for (command, does) in HELP {
+        let does = i18n::t(does);
+        if command.chars().count() < HELP_COLUMN {
+            eprintln!("  {command:<HELP_COLUMN$} {does}");
+            continue;
+        }
+        eprintln!("  {command}");
+        eprintln!("  {:<HELP_COLUMN$} {does}", "");
+    }
     eprintln!();
-    eprintln!("env: BENTO_DAEMON_ADDR (default 127.0.0.1:7877)");
+    eprintln!("{}", i18n::t("env: BENTO_DAEMON_ADDR (por defecto 127.0.0.1:7877)"));
 }
 
 #[cfg(test)]

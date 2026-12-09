@@ -11,6 +11,7 @@ mod db;
 mod docker;
 mod git;
 mod jira;
+mod locale;
 mod http;
 mod notes;
 mod pty;
@@ -172,6 +173,8 @@ fn main() {
             app::web_panel::web_panel_close_all,
             agent::chat_history::chat_history_load,
             agent::chat_history::chat_history_save,
+            locale::locale_get,
+            locale::locale_set,
             notes::notes_list,
             notes::notes_listed,
             notes::notes_group,

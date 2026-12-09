@@ -9,6 +9,7 @@ use super::format::{split_rows, DiffRow, FileFilter};
 use crate::tui::diff_view::{fit, split_line, unified_line};
 use super::visible::PaneRow;
 use super::{InputPurpose, ReviewState};
+use crate::i18n::{t, tf};
 
 const DIM: Style = Style::new().fg(Color::Indexed(8));
 
@@ -112,7 +113,7 @@ pub(super) fn pane_rows_of(state: &ReviewState, path: &str, rows: &[DiffRow]) ->
 /// recuento, como el escritorio. `f` cambiaba de filtro sin decir cuántos
 /// ficheros había de cada tipo ni si quedaba una búsqueda puesta.
 pub(super) fn filter_bar(review: &ReviewState) -> Line<'static> {
-    let mut spans = vec![Span::styled("Buscar (F3): ", DIM)];
+    let mut spans = vec![Span::styled(t("Buscar (F3): "), DIM)];
     match review.file_search.is_empty() {
         true => spans.push(Span::styled("todos", DIM)),
         false => spans.push(Span::styled(review.file_search.clone(), Style::new().fg(Color::Yellow))),
@@ -136,7 +137,7 @@ pub(super) fn chip_ranges(review: &ReviewState) -> Vec<(u16, u16)> {
     };
     // En caracteres, no en bytes: el `·` de la barra ocupa dos, y contarlo
     // como dos columnas señalaba al chip de al lado.
-    let prefix = "Buscar (F3): ".chars().count() + "  ·  ".chars().count();
+    let prefix = t("Buscar (F3): ").chars().count() + "  ·  ".chars().count();
     let mut left = (prefix + search.chars().count()) as u16;
     let mut ranges = Vec::new();
     for (filter, count) in review.filter_counts() {
@@ -149,11 +150,11 @@ pub(super) fn chip_ranges(review: &ReviewState) -> Vec<(u16, u16)> {
 
 fn chip_text(filter: FileFilter, count: usize) -> String {
     match filter {
-        FileFilter::All => format!(" Todos {count} "),
-        FileFilter::Added => format!(" +{count} nuevos "),
-        FileFilter::Modified => format!(" ~{count} modificados "),
-        FileFilter::Deleted => format!(" -{count} borrados "),
-        FileFilter::Commented => format!(" {count} comentados "),
+        FileFilter::All => tf(" Todos {count} ", &[("count", &count)]),
+        FileFilter::Added => tf(" +{count} nuevos ", &[("count", &count)]),
+        FileFilter::Modified => tf(" ~{count} modificados ", &[("count", &count)]),
+        FileFilter::Deleted => tf(" -{count} borrados ", &[("count", &count)]),
+        FileFilter::Commented => tf(" {count} comentados ", &[("count", &count)]),
     }
 }
 
@@ -172,9 +173,9 @@ fn chip(filter: FileFilter, count: usize, active: bool) -> Span<'static> {
 /// escritorio pone bajo la caja de comentario.
 pub(super) fn pr_buttons() -> Vec<(&'static str, char, Color)> {
     vec![
-        ("Enviar comentario", 'a', Color::Indexed(4)),
-        ("Aprobar", 'y', Color::Green),
-        ("Pedir cambios", 'n', Color::Red),
+        (t("Enviar comentario"), 'a', Color::Indexed(4)),
+        (t("Aprobar"), 'y', Color::Green),
+        (t("Pedir cambios"), 'n', Color::Red),
     ]
 }
 
@@ -213,10 +214,10 @@ pub(super) fn comment_box(review: &ReviewState) -> Vec<ListItem<'static>> {
         return Vec::new();
     };
     let what = match review.comment_range() {
-        Some((first, last)) => format!("líneas {first}-{last}"),
-        None => format!("línea {line}"),
+        Some((first, last)) => tf("líneas {first}-{last}", &[("first", &first), ("last", &last)]),
+        None => tf("línea {line}", &[("line", &line)]),
     };
-    let title = format!("    ╭ comentario en {what} · Enter enviar · Esc cancelar");
+    let title = tf("    ╭ comentario en {what} · Enter enviar · Esc cancelar", &[("what", &what)]);
     vec![
         ListItem::new(Line::from(Span::styled(title, Style::new().fg(Color::Indexed(4))))),
         ListItem::new(Line::from(vec![

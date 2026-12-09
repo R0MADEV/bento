@@ -4,25 +4,26 @@
 use tokio::net::TcpStream;
 
 use crate::addr;
+use crate::i18n::{t, tf};
 
 pub(crate) async fn daemon_start() -> std::io::Result<()> {
     if TcpStream::connect(addr()).await.is_ok() {
-        println!("bento-daemon is already running on {}", addr());
+        println!("{}", tf("bento-daemon ya está en marcha en {addr}", &[("addr", &addr())]));
         return Ok(());
     }
     let bin = daemon_binary()
-        .ok_or_else(|| io_err("bento-daemon binary not found next to bento"))?;
+        .ok_or_else(|| io_err(t("no se encuentra el binario bento-daemon junto a bento")))?;
 
     bento_core::daemon_process::spawn_detached(std::process::Command::new(&bin))?;
 
     for _ in 0..40 {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         if TcpStream::connect(addr()).await.is_ok() {
-            println!("bento-daemon started on {}", addr());
+            println!("{}", tf("bento-daemon arrancado en {addr}", &[("addr", &addr())]));
             return Ok(());
         }
     }
-    eprintln!("bento-daemon spawned but not yet responding — check {}", bento_core::daemon_process::LOG_PATH);
+    eprintln!("{}", tf("bento-daemon lanzado pero aún no responde — mira {log}", &[("log", &bento_core::daemon_process::LOG_PATH)]));
     Ok(())
 }
 
@@ -49,7 +50,7 @@ pub(crate) async fn daemon_restart() -> std::io::Result<()> {
 #[cfg(target_os = "macos")]
 pub(crate) fn daemon_install() -> std::io::Result<()> {
     let bin = daemon_binary()
-        .ok_or_else(|| io_err("bento-daemon binary not found next to bento"))?;
+        .ok_or_else(|| io_err(t("no se encuentra el binario bento-daemon junto a bento")))?;
     let home = home_dir()?;
     let agents_dir = home.join("Library/LaunchAgents");
     std::fs::create_dir_all(&agents_dir)?;
@@ -60,13 +61,13 @@ pub(crate) fn daemon_install() -> std::io::Result<()> {
         .status()?
         .success();
     if ok {
-        println!("bento-daemon installed — starts at login");
+        println!("{}", t("bento-daemon instalado — arranca al iniciar sesión"));
         println!("  plist:  {}", plist_path.display());
-        println!("  binary: {}", bin.display());
+        println!("{}", tf("  binario: {path}", &[("path", &bin.display())]));
         println!("  log:    /tmp/bento-daemon.log");
     } else {
-        eprintln!("launchctl load failed — plist written but daemon may not have loaded");
-        eprintln!("  try: launchctl load -w {}", plist_path.display());
+        eprintln!("{}", t("launchctl load falló — el plist está escrito pero puede que el daemon no se haya cargado"));
+        eprintln!("{}", tf("  prueba: launchctl load -w {plist}", &[("plist", &plist_path.display())]));
     }
     Ok(())
 }
@@ -76,21 +77,21 @@ pub(crate) fn daemon_uninstall() -> std::io::Result<()> {
     let home = home_dir()?;
     let plist_path = home.join("Library/LaunchAgents/dev.bento.daemon.plist");
     if !plist_path.exists() {
-        println!("bento-daemon is not installed (no plist found)");
+        println!("{}", t("bento-daemon no está instalado (no hay plist)"));
         return Ok(());
     }
     let _ = std::process::Command::new("launchctl")
         .args(["unload", "-w", plist_path.to_str().unwrap()])
         .status();
     std::fs::remove_file(&plist_path)?;
-    println!("bento-daemon uninstalled — will not start at login");
+    println!("{}", t("bento-daemon desinstalado — ya no arranca al iniciar sesión"));
     Ok(())
 }
 
 #[cfg(target_os = "linux")]
 pub(crate) fn daemon_install() -> std::io::Result<()> {
     let bin = daemon_binary()
-        .ok_or_else(|| io_err("bento-daemon binary not found next to bento"))?;
+        .ok_or_else(|| io_err(t("no se encuentra el binario bento-daemon junto a bento")))?;
     let home = home_dir()?;
     let service_dir = home.join(".config/systemd/user");
     std::fs::create_dir_all(&service_dir)?;
@@ -104,11 +105,11 @@ pub(crate) fn daemon_install() -> std::io::Result<()> {
         .status()?
         .success();
     if ok {
-        println!("bento-daemon installed — starts at login (systemd user)");
-        println!("  service: {}", service_path.display());
+        println!("{}", t("bento-daemon instalado — arranca al iniciar sesión (systemd de usuario)"));
+        println!("{}", tf("  servicio: {path}", &[("path", &service_path.display())]));
     } else {
-        eprintln!("systemctl enable failed — service file written but daemon may not have started");
-        eprintln!("  try: systemctl --user enable --now bento-daemon");
+        eprintln!("{}", t("systemctl enable falló — el servicio está escrito pero puede que el daemon no haya arrancado"));
+        eprintln!("{}", t("  prueba: systemctl --user enable --now bento-daemon"));
     }
     Ok(())
 }
@@ -126,18 +127,18 @@ pub(crate) fn daemon_uninstall() -> std::io::Result<()> {
     let _ = std::process::Command::new("systemctl")
         .args(["--user", "daemon-reload"])
         .status();
-    println!("bento-daemon uninstalled");
+    println!("{}", t("bento-daemon desinstalado"));
     Ok(())
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn daemon_install() -> std::io::Result<()> {
-    Err(io_err("auto-start not supported on this OS — start the daemon manually with: bento daemon start"))
+    Err(io_err(t("el arranque automático no está soportado en este sistema — arranca el daemon a mano con: bento daemon start")))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn daemon_uninstall() -> std::io::Result<()> {
-    Err(io_err("auto-start not supported on this OS"))
+    Err(io_err(t("el arranque automático no está soportado en este sistema")))
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -154,7 +155,7 @@ fn daemon_binary() -> Option<std::path::PathBuf> {
 fn home_dir() -> std::io::Result<std::path::PathBuf> {
     std::env::var("HOME")
         .map(std::path::PathBuf::from)
-        .map_err(|_| io_err("HOME is not set"))
+        .map_err(|_| io_err(t("HOME no está definido")))
 }
 
 fn io_err(msg: &str) -> std::io::Error {

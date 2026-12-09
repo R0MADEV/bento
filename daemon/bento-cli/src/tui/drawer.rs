@@ -11,6 +11,7 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph, Wrap};
+use crate::i18n::t;
 
 /// A scroll that means "the end": the drawer follows what is added under it,
 /// as a chat does, until it is scrolled up.
@@ -66,7 +67,7 @@ impl Ask<'_> {
             .border_type(BorderType::Rounded)
             .border_style(if self.typing { FOCUSED } else { DIM });
         if !self.typing {
-            let placeholder = Line::from(Span::styled("Pregunta sobre la review… (a)", DIM));
+            let placeholder = Line::from(Span::styled(t("Pregunta sobre la review… (a)"), DIM));
             frame.render_widget(Paragraph::new(placeholder).block(block), area);
             return;
         }
@@ -163,7 +164,7 @@ impl History<'_> {
             &mut state,
         );
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled("↑/↓ · Enter abrir · d borrar · h volver", DIM))),
+            Paragraph::new(Line::from(Span::styled(t("↑/↓ · Enter abrir · d borrar · h volver"), DIM))),
             rows[1],
         );
     }

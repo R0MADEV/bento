@@ -19,6 +19,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
+use crate::i18n::t;
 use crate::tui::listing::jira_board::CardSpot;
 use crate::tui::listing::{self, Entry};
 use crate::tui::sidebar::{ItemStatus, SidebarItem};
@@ -147,7 +148,7 @@ impl Picker {
         let labels: Vec<String> = match &self.choices {
             Choices::Boards(boards) => boards.iter().flatten().map(|b| b.name.clone()).collect(),
             Choices::Moves { transitions, .. } => transitions.iter().flatten().map(|t| format!("{} → {}", t.name, t.to_name)).collect(),
-            Choices::People(people) => std::iter::once("Todos".to_string()).chain(people.iter().map(|p| p.name.clone())).collect(),
+            Choices::People(people) => std::iter::once(t("Todos").to_string()).chain(people.iter().map(|p| p.name.clone())).collect(),
             Choices::Related(related) => related.iter().map(|(relation, issue)| format!("{relation:<14} {}  {}", issue.key, issue.summary)).collect(),
         };
         let filter = self.filter.to_lowercase();
@@ -388,10 +389,10 @@ impl JiraState {
         let Some((_, opened)) = &self.opened else { return Vec::new() };
         let Ok(opened) = opened.as_ref() else { return Vec::new() };
         let relations = &opened.detail.relations;
-        let parent = relations.parent.iter().map(|issue| ("pertenece a".to_string(), issue.clone()));
-        let subtasks = relations.subtasks.iter().map(|issue| ("subtarea".to_string(), issue.clone()));
+        let parent = relations.parent.iter().map(|issue| (t("pertenece a").to_string(), issue.clone()));
+        let subtasks = relations.subtasks.iter().map(|issue| (t("subtarea").to_string(), issue.clone()));
         let links = relations.links.iter().map(|link| (link.relation.clone(), link.issue.clone()));
-        let children = relations.children.iter().map(|issue| ("en la épica".to_string(), issue.clone()));
+        let children = relations.children.iter().map(|issue| (t("en la épica").to_string(), issue.clone()));
         parent.chain(subtasks).chain(links).chain(children).collect()
     }
 
@@ -431,9 +432,9 @@ impl JiraState {
         let dim = Style::new().fg(Color::DarkGray);
         let source = match (&self.ask, &self.source) {
             (Some((Ask::Jql, typed)), _) => crate::tui::rail_filter::line(typed, true, ""),
-            (_, Source::Mine) => Line::from(vec![Span::raw("◉ Mis issues abiertas"), Span::styled("   B elegir tablero · / JQL", dim)]),
-            (_, Source::Jql(jql)) => Line::from(vec![Span::raw(format!("⌕ {jql}")), Span::styled("   B tablero · i mías", dim)]),
-            (_, Source::Board(board)) => Line::from(vec![Span::styled(format!("▦ {}", board.name), Style::new().add_modifier(Modifier::BOLD)), Span::styled("   B cambiar · i las mías · / JQL", dim)]),
+            (_, Source::Mine) => Line::from(vec![Span::raw(t("◉ Mis issues abiertas")), Span::styled(t("   B elegir tablero · / JQL"), dim)]),
+            (_, Source::Jql(jql)) => Line::from(vec![Span::raw(format!("⌕ {jql}")), Span::styled(t("   B tablero · i mías"), dim)]),
+            (_, Source::Board(board)) => Line::from(vec![Span::styled(format!("▦ {}", board.name), Style::new().add_modifier(Modifier::BOLD)), Span::styled(t("   B cambiar · i las mías · / JQL"), dim)]),
         };
         vec![source, self.people_line(), Line::raw("")]
     }
@@ -444,12 +445,12 @@ impl JiraState {
         let marked = Style::new().fg(Color::Black).bg(Color::Indexed(4));
         let people = board::assignees(&self.issues);
         let everyone = if self.assignee.is_empty() { marked } else { dim };
-        let mut spans = vec![Span::styled(" Todos ", everyone)];
+        let mut spans = vec![Span::styled(format!(" {} ", t("Todos")), everyone)];
         for person in people {
             let style = if person.id == self.assignee { marked } else { dim };
             spans.extend([Span::raw(" "), Span::styled(format!(" {} ", person.name), style)]);
         }
-        spans.push(Span::styled("   f filtrar", dim));
+        spans.push(Span::styled(t("   f filtrar"), dim));
         Line::from(spans)
     }
 

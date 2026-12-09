@@ -3,6 +3,7 @@
 use serde_json::{json, Value};
 
 use crate::{current_dir_string, flag, print_help, print_text, request, request_data};
+use crate::i18n::{t, tf};
 
 pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
     match args.get(1).map(String::as_str) {
@@ -18,11 +19,11 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                 print_text(data.as_str().unwrap_or_default());
                 Ok(())
             }
-            None => { eprintln!("usage: bento docker logs <contenedor> [--tail <n>]"); Ok(()) }
+            None => { eprintln!("{}", crate::i18n::t("uso: bento docker logs <contenedor> [--tail <n>]")); Ok(()) }
         },
         Some(action @ ("start" | "stop" | "restart")) => match args.get(2) {
             Some(container) => request(json!({ "id": "1", "cmd": format!("docker.{action}"), "data": container })).await,
-            None => { eprintln!("usage: bento docker {action} <contenedor>"); Ok(()) }
+            None => { eprintln!("{}", crate::i18n::tf("uso: bento docker {action} <contenedor>", &[("action", &action)])); Ok(()) }
         },
 
         // Aísla el docker-compose.yml del worktree (subred, nombres y puertos
@@ -39,7 +40,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             let data = request_data(json!({ "id": "1", "cmd": "docker.devcontainers", "cwd": cwd })).await?;
             let dirs = data.as_array().map(Vec::as_slice).unwrap_or_default();
             if dirs.is_empty() {
-                println!("(sin devcontainers)");
+                println!("{}", t("(sin devcontainers)"));
             }
             for dir in dirs {
                 println!("{}", dir.as_str().unwrap_or_default());
@@ -82,7 +83,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                     "cwd": cwd, "path": flag(args, "--devcontainer"),
                 })).await?;
                 if data.is_null() {
-                    println!("(sin receta aplicada)");
+                    println!("{}", t("(sin receta aplicada)"));
                     return Ok(());
                 }
                 print_recipe_result(&data);
@@ -98,7 +99,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                 print_preview(&data);
                 Ok(())
             }
-            _ => { eprintln!("usage: bento docker recipe status|preview [--project <key>] [--recipes <dir>]"); Ok(()) }
+            _ => { eprintln!("{}", crate::i18n::t("uso: bento docker recipe status|preview [--project <clave>] [--recipes <dir>]")); Ok(()) }
         },
 
         _ => { print_help(); Ok(()) }
@@ -108,7 +109,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
 fn print_containers(data: &Value) {
     let containers = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if containers.is_empty() {
-        println!("(sin contenedores)");
+        println!("{}", t("(sin contenedores)"));
         return;
     }
     for container in containers {
@@ -123,8 +124,8 @@ fn print_containers(data: &Value) {
 
 fn print_isolate(data: &Value) {
     match data.get("subnet").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-        Some(subnet) => println!("subred: {subnet}"),
-        None => println!("subred: (la asigna Docker)"),
+        Some(subnet) => println!("{}", tf("subred: {subnet}", &[("subnet", &subnet)])),
+        None => println!("{}", t("subred: (la asigna Docker)")),
     }
     print_urls(data.get("urls").unwrap_or(&Value::Null));
 }
@@ -132,7 +133,7 @@ fn print_isolate(data: &Value) {
 fn print_urls(data: &Value) {
     let urls = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if urls.is_empty() {
-        println!("(sin puertos publicados)");
+        println!("{}", t("(sin puertos publicados)"));
         return;
     }
     for entry in urls {
@@ -153,7 +154,7 @@ fn print_recipe_result(recipe: &Value) {
         recipe.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
             .iter().filter_map(Value::as_str).collect::<Vec<_>>()
     };
-    println!("receta: {}", recipe.get("projectKey").and_then(Value::as_str).unwrap_or("?"));
+    println!("{}", tf("receta: {key}", &[("key", &recipe.get("projectKey").and_then(Value::as_str).unwrap_or("?"))]));
     for (label, key) in [("aplicado", "applied"), ("omitido", "skipped"), ("error", "errors")] {
         for entry in list(key) {
             println!("  {label}: {entry}");
@@ -163,17 +164,15 @@ fn print_recipe_result(recipe: &Value) {
 
 fn print_preview(data: &Value) {
     let exists = data.get("recipeExists").and_then(Value::as_bool).unwrap_or(false);
-    println!(
-        "receta {}: {}",
-        if exists { "encontrada" } else { "ausente" },
-        data.get("recipeDir").and_then(Value::as_str).unwrap_or("(sin directorio)"),
-    );
+    let dir = data.get("recipeDir").and_then(Value::as_str).unwrap_or(t("(sin directorio)"));
+    let found = if exists { t("receta encontrada: {dir}") } else { t("receta ausente: {dir}") };
+    println!("{}", found.replace("{dir}", dir));
     for file in data.get("files").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
         let field = |key: &str| file.get(key).and_then(Value::as_str).unwrap_or("");
-        let tracked = if file.get("tracked").and_then(Value::as_bool).unwrap_or(false) { " (versionado)" } else { "" };
+        let tracked = if file.get("tracked").and_then(Value::as_bool).unwrap_or(false) { t(" (versionado)") } else { "" };
         println!("  {:<10} {}{tracked}", field("action"), field("path"));
     }
     for warning in data.get("warnings").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
-        println!("  aviso: {}", warning.as_str().unwrap_or_default());
+        println!("{}", tf("  aviso: {warning}", &[("warning", &warning.as_str().unwrap_or_default())]));
     }
 }

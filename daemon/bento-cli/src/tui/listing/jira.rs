@@ -11,6 +11,8 @@ use bento_jira::transition::Transition;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
+use crate::i18n::{t, tf};
+
 
 const TITLE: Style = Style::new().add_modifier(Modifier::BOLD);
 const KEY: Style = Style::new().fg(Color::Indexed(4)).add_modifier(Modifier::BOLD);
@@ -31,9 +33,9 @@ fn category_style(category: &str) -> Style {
 /// A category lane's name here.
 fn category_label(category: BoardCategory) -> &'static str {
     match category {
-        BoardCategory::Todo => "Por hacer",
-        BoardCategory::InProgress => "En progreso",
-        BoardCategory::Done => "Hecho",
+        BoardCategory::Todo => t("Por hacer"),
+        BoardCategory::InProgress => t("En progreso"),
+        BoardCategory::Done => t("Hecho"),
     }
 }
 
@@ -78,15 +80,15 @@ fn related_line(relation: &str, issue: &LinkedIssue) -> Line<'static> {
 fn relation_sections(relations: &Relations) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let runs: [(&str, Vec<(&str, &LinkedIssue)>); 3] = [
-        ("Subtareas", relations.subtasks.iter().map(|issue| ("", issue)).collect()),
-        ("Enlazadas", relations.links.iter().map(|link| (link.relation.as_str(), &link.issue)).collect()),
-        ("Issues de la épica", relations.children.iter().map(|issue| ("", issue)).collect()),
+        (t("Subtareas"), relations.subtasks.iter().map(|issue| ("", issue)).collect()),
+        (t("Enlazadas"), relations.links.iter().map(|link| (link.relation.as_str(), &link.issue)).collect()),
+        (t("Issues de la épica"), relations.children.iter().map(|issue| ("", issue)).collect()),
     ];
     for (title, issues) in runs {
         if issues.is_empty() {
             continue;
         }
-        lines.extend(section(&format!("{title} · {}  (r abrir)", issues.len())));
+        lines.extend(section(&format!("{title} · {}  {}", issues.len(), t("(r abrir)"))));
         lines.extend(issues.into_iter().map(|(relation, issue)| related_line(relation, issue)));
     }
     lines
@@ -108,34 +110,34 @@ pub(in crate::tui) fn detail_lines(issue: &Issue, detail: &IssueDetail, comments
     lines.push(Line::raw(""));
     let versions = detail.fix_versions.join(", ");
     let fields = [
-        ("Asignada", detail.assignee.as_str()),
-        ("Informa", detail.reporter.as_str()),
-        ("Prioridad", detail.priority.as_str()),
-        ("Sprint", detail.sprint.as_str()),
-        ("Estimación", detail.estimate.as_str()),
-        ("Versiones", versions.as_str()),
+        (t("Asignada"), detail.assignee.as_str()),
+        (t("Informa"), detail.reporter.as_str()),
+        (t("Prioridad"), detail.priority.as_str()),
+        (t("Sprint"), detail.sprint.as_str()),
+        (t("Estimación"), detail.estimate.as_str()),
+        (t("Versiones"), versions.as_str()),
     ];
     lines.extend(fields.iter().filter_map(|(label, value)| field(label, value)));
     if let Some(parent) = &detail.relations.parent {
-        lines.push(related_line("Pertenece", parent));
+        lines.push(related_line(t("Pertenece"), parent));
     }
     // What it hangs from and what hangs from it, before a long description.
     lines.extend(relation_sections(&detail.relations));
-    lines.extend(section("Descripción"));
+    lines.extend(section(t("Descripción")));
     let description = detail.raw_description.trim();
     if description.is_empty() {
-        lines.push(Line::from(Span::styled("Sin descripción (e para escribirla)", LABEL)));
+        lines.push(Line::from(Span::styled(t("Sin descripción (e para escribirla)"), LABEL)));
     }
     lines.extend(markup(description));
     if !detail.pull_requests.is_empty() {
-        lines.extend(section("Pull requests"));
+        lines.extend(section(t("Pull requests")));
         lines.extend(detail.pull_requests.iter().map(|pr| Line::from(vec![Span::styled(format!("{:<8}", pr.status), LABEL), Span::raw(pr.title.clone())])));
     }
     if !detail.attachments.is_empty() {
-        lines.extend(section("Adjuntos"));
+        lines.extend(section(t("Adjuntos")));
         lines.extend(detail.attachments.iter().map(|a| Line::raw(format!("📎 {}", a.filename))));
     }
-    lines.extend(section(&format!("Comentarios · {}", comments.len())));
+    lines.extend(section(&tf("Comentarios · {count}", &[("count", &comments.len())])));
     for comment in comments {
         let date = comment.created.get(..10).unwrap_or(&comment.created);
         lines.push(Line::from(vec![Span::styled(comment.author.clone(), TITLE), Span::styled(format!("  {date}"), LABEL)]));
@@ -143,7 +145,7 @@ pub(in crate::tui) fn detail_lines(issue: &Issue, detail: &IssueDetail, comments
     }
     if !transitions.is_empty() {
         let targets: Vec<&str> = transitions.iter().map(|t| t.to_name.as_str()).collect();
-        lines.extend(section("Mover a (m)"));
+        lines.extend(section(t("Mover a (m)")));
         lines.push(Line::raw(targets.join(" · ")));
     }
     lines
@@ -165,13 +167,13 @@ pub(in crate::tui) fn picker_lines(title: &str, filter: &str, rows: &[String], s
         Line::raw(""),
     ];
     if rows.is_empty() {
-        lines.push(Line::from(Span::styled("Nada que elegir", LABEL)));
+        lines.push(Line::from(Span::styled(t("Nada que elegir"), LABEL)));
     }
     for (index, row) in rows.iter().enumerate() {
         let style = if index == selected { PICKED } else { Style::new() };
         lines.push(Line::from(Span::styled(format!(" {row} "), style)));
     }
-    lines.extend([Line::raw(""), Line::from(Span::styled("↑↓ elegir · ↵ aceptar · Esc volver", LABEL))]);
+    lines.extend([Line::raw(""), Line::from(Span::styled(t("↑↓ elegir · ↵ aceptar · Esc volver"), LABEL))]);
     lines
 }
 

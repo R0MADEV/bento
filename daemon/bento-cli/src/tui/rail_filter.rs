@@ -7,6 +7,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
 use super::tasks::TasksState;
+use crate::i18n::t;
 
 /// The filter, as the line over the list: what is typed, or `placeholder`.
 pub(super) fn line(filter: &str, typing: bool, placeholder: &'static str) -> Line<'static> {
@@ -34,7 +35,7 @@ pub(super) fn type_key(filter: &mut String, typing: &mut bool, code: KeyCode) {
 
 impl TasksState {
     pub(super) fn header(&self) -> Vec<Line<'static>> {
-        vec![line(&self.filter, self.typing, "⌕ Filtrar tareas… (/)")]
+        vec![line(&self.filter, self.typing, t("⌕ Filtrar tareas… (/)"))]
     }
 
     pub(super) fn filter_key(&mut self, code: KeyCode) {

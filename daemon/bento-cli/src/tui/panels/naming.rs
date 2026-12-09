@@ -10,6 +10,7 @@ use super::Panel;
 use crate::tui::add_project::{self, AddProject};
 use crate::tui::new_task::{self, Created, NewTask, Typed};
 use crate::tui::{listing, tasks};
+use crate::i18n::{t, tf};
 
 impl Panel {
     /// Opens the form on the repo of the task selected.
@@ -31,7 +32,7 @@ impl Panel {
             Typed::Create { repo, name } => {
                 tasks.naming = None;
                 tasks.create(repo, name.clone());
-                self.notice = format!("Creando «{name}»…");
+                self.notice = tf("Creando «{name}»…", &[("name", &name)]);
             }
         }
         true
@@ -85,18 +86,18 @@ impl Panel {
     /// Adds the repo `folder` is in, as the app adds the one picked.
     async fn add_project(&mut self, folder: &str) {
         let Some(repo) = bento_review::branches::repo_root(folder) else {
-            self.status = format!("No es un repositorio git: {folder}");
+            self.status = tf("No es un repositorio git: {folder}", &[("folder", &folder)]);
             return;
         };
         // On top of the projects shown, which are the CLI's folder while the
         // shared list was never written.
         let shown = listing::task_repos(bento_core::task_repos::list(), &self.cwd);
         if let Err(error) = bento_core::task_repos::save(&bento_core::task_repos::with_added(&shown, &repo)) {
-            self.status = format!("No se pudo añadir: {error}");
+            self.status = tf("No se pudo añadir: {error}", &[("error", &error)]);
             return;
         }
         self.status.clear();
-        self.notice = format!("✓ Proyecto {} añadido", tasks::project_name(&repo));
+        self.notice = tf("✓ Proyecto {name} añadido", &[("name", &tasks::project_name(&repo))]);
         self.refresh(true).await;
     }
 
@@ -134,7 +135,7 @@ impl Panel {
             Ok((path, warning)) => {
                 tasks.wanted = Some(path);
                 self.status = warning.unwrap_or_default();
-                self.notice = "✓ Tarea creada".into();
+                self.notice = t("✓ Tarea creada").into();
                 self.refresh(true).await;
             }
             Err(error) => self.status = error,

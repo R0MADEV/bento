@@ -12,6 +12,7 @@ use tokio::net::TcpStream;
 
 use super::pane::{self, Pane};
 use super::sidebar::{ItemStatus, Sidebar, SidebarItem};
+use crate::i18n::{t, tf};
 
 #[derive(Clone)]
 pub(super) struct TerminalInfo {
@@ -98,10 +99,10 @@ fn draw_chrome(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], s
         .collect();
     Sidebar {
         action: Some(&match list.profile {
-            Some(name) => format!("n nuevo · k cerrar · {name}"),
-            None => "n nuevo · k cerrar · p perfil".to_string(),
+            Some(name) => tf("n nuevo · k cerrar · {name}", &[("name", &name)]),
+            None => t("n nuevo · k cerrar · p perfil").to_string(),
         }),
-        empty_message: "No hay terminales",
+        empty_message: t("No hay terminales"),
         ..Sidebar::new("TERMINAL", &rows, selected)
     }
     .render(frame, cols[0]);
@@ -112,9 +113,9 @@ fn draw_chrome(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], s
             // Mirando atrás lo que va llegando no se ve, y sin decirlo eso
             // parece un terminal colgado.
             hint: &match (attached.searching, attached.looking_back) {
-                (Some(term), _) => format!("buscar: {term}▏ (Enter siguiente · Esc salir)"),
-                (None, true) => "mirando atrás · ⇧AvPág para volver al final".to_string(),
-                (None, false) => "F5 nuevo · F12 lista · ⇧RePág atrás · F3 buscar".to_string(),
+                (Some(term), _) => tf("buscar: {term}▏ (Enter siguiente · Esc salir)", &[("term", &term)]),
+                (None, true) => t("mirando atrás · ⇧AvPág para volver al final").to_string(),
+                (None, false) => t("F5 nuevo · F12 lista · ⇧RePág atrás · F3 buscar").to_string(),
             },
             focused: true,
         }
@@ -169,9 +170,9 @@ fn draw_detail(frame: &mut ratatui::Frame, current: Option<&TerminalInfo>, area:
             Line::from(Span::styled(t.title.as_str(), Style::new().fg(Color::White))),
             Line::from(Span::styled(t.cwd.as_str(), dim)),
             Line::raw(""),
-            Line::from(Span::styled("Enter para conectar", dim)),
+            Line::from(Span::styled(crate::i18n::t("Enter para conectar"), dim)),
         ],
-        None => vec![Line::from(Span::styled("Abrí un terminal desde Bento.", dim))],
+        None => vec![Line::from(Span::styled(t("Abrí un terminal desde Bento."), dim))],
     };
     let inner = Pane {
         title: match (list.preview, current) {
@@ -181,13 +182,13 @@ fn draw_detail(frame: &mut ratatui::Frame, current: Option<&TerminalInfo>, area:
         // En modo tamaño lo dice, porque las flechas dejan de mover la
         // selección: pulsar `s` y no ver nada es no haber pulsado nada.
         hint: &match (list.renaming, list.resizing) {
-            (Some(name), _) => format!("nombre: {name}▏ (Enter guardar · Esc cancelar)"),
-            (None, true) => "MODO TAMAÑO · ←/→ ancho del raíl · s o Esc salir".to_string(),
+            (Some(name), _) => tf("nombre: {name}▏ (Enter guardar · Esc cancelar)", &[("name", &name)]),
+            (None, true) => t("MODO TAMAÑO · ←/→ ancho del raíl · s o Esc salir").to_string(),
             // Looking does not resize the terminal under whoever is using it,
             // so one bigger than this panel is seen only in part.
             (None, false) if list.preview.is_some_and(|screen| is_cropped(screen.size(), area)) =>
-                "vista recortada (está abierto más grande en otro lado) · Enter para ajustarlo a este panel y usarlo".to_string(),
-            (None, false) => "1-9/↑↓ elegir · Enter conectar · n nuevo · r renombrar · k cerrar · p perfil · s tamaño · Tab review · q salir".to_string(),
+                t("vista recortada (está abierto más grande en otro lado) · Enter para ajustarlo a este panel y usarlo").to_string(),
+            (None, false) => t("1-9/↑↓ elegir · Enter conectar · n nuevo · r renombrar · k cerrar · p perfil · s tamaño · Tab review · q salir").to_string(),
         },
         focused: false,
     }
@@ -593,7 +594,7 @@ pub(super) async fn attach_to(pty_id: &str, area: ratatui::layout::Rect) -> Resu
             session,
             screen: super::screen::Screen::new(area.height, area.width),
         }))),
-        Err(error) => Err(format!("No se pudo conectar: {error}")),
+        Err(error) => Err(tf("No se pudo conectar: {error}", &[("error", &error)])),
     }
 }
 
@@ -609,7 +610,7 @@ pub(super) async fn new_agent(
             let index = items.iter().position(|t| t.pty_id == pty_id);
             Ok((items, index))
         }
-        Err(error) => Err(format!("No se pudo abrir: {error}")),
+        Err(error) => Err(tf("No se pudo abrir: {error}", &[("error", &error)])),
     }
 }
 

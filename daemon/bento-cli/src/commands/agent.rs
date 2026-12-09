@@ -4,6 +4,7 @@
 use serde_json::{json, Value};
 
 use crate::{attach, current_dir_string, flag, print_help, request, request_data};
+use crate::i18n::{t, tf};
 
 pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
     match args.get(1).map(String::as_str) {
@@ -12,7 +13,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             let open = with_claude_config_dir(build_agent_open_cmd(rest), claude_config_dir(rest));
             let pty_id = request_data(open).await?;
             let id = pty_id.get("pty_id").and_then(Value::as_str).unwrap_or("?");
-            println!("agent started: {id}");
+            println!("{}", tf("agente arrancado: {id}", &[("id", &id)]));
             if rest.contains(&"--attach".to_string()) {
                 attach::attach(id).await?;
             }
@@ -21,7 +22,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
         Some("list") => request(json!({ "id": "1", "cmd": "terminals.list" })).await,
         Some("attach") => match args.get(2) {
             Some(id) => attach::attach(id).await,
-            None => { eprintln!("usage: bento agent attach <id>"); Ok(()) }
+            None => { eprintln!("{}", crate::i18n::t("uso: bento agent attach <id>")); Ok(()) }
         },
         // Las sesiones se leen del disco (cada agente las deja en su sitio),
         // así que esto no pasa por el daemon; retomar una sí, que abre un PTY.
@@ -32,7 +33,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
         }
         Some("resume") => match (args.get(2), args.get(3)) {
             (Some(agent), Some(session)) => resume_session(args, agent, session).await,
-            _ => { eprintln!("usage: bento agent resume <claude|codex|opencode> <id> [--cwd <dir>] [--config-dir <dir>] [--attach]"); Ok(()) }
+            _ => { eprintln!("{}", crate::i18n::t("uso: bento agent resume <claude|codex|opencode> <id> [--cwd <dir>] [--config-dir <dir>] [--attach]")); Ok(()) }
         },
         _ => { print_help(); Ok(()) }
     }
@@ -53,7 +54,7 @@ async fn resume_session(args: &[String], agent: &str, session: &str) -> std::io:
     let body = json!({ "id": "1", "cmd": "terminal.open", "command": command, "cwd": cwd });
     let opened = request_data(with_claude_config_dir(body, claude_config_dir(args))).await?;
     let pty_id = opened.get("pty_id").and_then(Value::as_str).unwrap_or("?");
-    println!("resumed {agent} session {session}: {pty_id}");
+    println!("{}", tf("retomada la sesión {session} de {agent}: {pty_id}", &[("agent", &agent), ("session", &session), ("pty_id", &pty_id)]));
     if args.contains(&"--attach".to_string()) {
         attach::attach(pty_id).await?;
     }
@@ -81,7 +82,7 @@ fn with_claude_config_dir(mut open: Value, config_dir: Option<String>) -> Value 
 /// es lo que hay que copiar para `bento agent resume`.
 fn print_sessions(sessions: &[bento_sessions::Session]) {
     if sessions.is_empty() {
-        println!("(sin sesiones que retomar)");
+        println!("{}", t("(sin sesiones que retomar)"));
         return;
     }
     for session in sessions {
@@ -101,10 +102,10 @@ fn ago(updated_at: u64) -> String {
         .unwrap_or(0);
     let minutes = now.saturating_sub(updated_at) / 60_000;
     match minutes {
-        0 => "ahora mismo".into(),
-        1..=59 => format!("hace {minutes} min"),
-        60..=1439 => format!("hace {} h", minutes / 60),
-        _ => format!("hace {} d", minutes / 1440),
+        0 => t("ahora mismo").into(),
+        1..=59 => tf("hace {n} min", &[("n", &minutes)]),
+        60..=1439 => tf("hace {n} h", &[("n", &(minutes / 60))]),
+        _ => tf("hace {n} d", &[("n", &(minutes / 1440))]),
     }
 }
 

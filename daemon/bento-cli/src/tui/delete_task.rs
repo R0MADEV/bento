@@ -6,6 +6,7 @@
 use crossterm::event::KeyCode;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
+use crate::i18n::{t, tf};
 
 /// The task asked about.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,10 +56,10 @@ pub(super) fn lines(deleting: &Deleting) -> Vec<Line<'static>> {
     if deleting.changes > 0 {
         // Two lines: the rail is narrow.
         let warning = Style::new().fg(Color::Yellow);
-        warnings.push(Line::from(Span::styled(format!("⚠ {} cambios", deleting.changes), warning)));
-        warnings.push(Line::from(Span::styled("sin commitear", warning)));
+        warnings.push(Line::from(Span::styled(tf("⚠ {count} cambios", &[("count", &deleting.changes)]), warning)));
+        warnings.push(Line::from(Span::styled(t("sin commitear"), warning)));
     }
-    question("¿Eliminar la tarea?", deleting.branch.clone().unwrap_or_else(|| deleting.path.clone()), warnings)
+    question(t("¿Eliminar la tarea?"), deleting.branch.clone().unwrap_or_else(|| deleting.path.clone()), warnings)
 }
 
 /// The task gone, by its folder; or why it is still there.

@@ -9,15 +9,16 @@ use ratatui::text::Line;
 
 use super::jira_state::{Focus, JiraState};
 use super::Panel;
+use crate::i18n::{n_, t};
 use crate::tui::browse;
 use crate::tui::listing::jira_board;
 
 /// What the pane says before there is an account to read with.
 const NO_ACCOUNT: [&str; 4] = [
-    "Aún no hay ninguna cuenta de Jira.",
+    n_("Aún no hay ninguna cuenta de Jira."),
     "",
-    "a añade una: el sitio (https://empresa.atlassian.net), tu email y un API",
-    "token (id.atlassian.com → Security → API tokens). Se comparte con el escritorio.",
+    n_("a añade una: el sitio (https://empresa.atlassian.net), tu email y un API"),
+    n_("token (id.atlassian.com → Security → API tokens). Se comparte con el escritorio."),
 ];
 
 impl Panel {
@@ -78,7 +79,7 @@ impl Panel {
             return Some(lines);
         }
         if jira.active().is_none() {
-            return Some(NO_ACCOUNT.iter().map(|line| Line::raw(*line)).collect());
+            return Some(NO_ACCOUNT.iter().map(|line| Line::raw(t(line))).collect());
         }
         if jira.focus == Focus::Issue {
             return None;
@@ -87,7 +88,7 @@ impl Panel {
         let lanes = jira.lanes();
         let is_empty = lanes.iter().all(|lane| lane.issues.is_empty());
         if is_empty {
-            let word = if jira.loading { "Cargando…" } else { "No hay issues aquí" };
+            let word = if jira.loading { t("Cargando…") } else { t("No hay issues aquí") };
             lines.push(Line::raw(word));
             return Some(lines);
         }

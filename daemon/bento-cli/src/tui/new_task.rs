@@ -6,6 +6,7 @@
 use crossterm::event::KeyCode;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
+use crate::i18n::t;
 
 /// A task made, with its folder and what went wrong isolating its compose
 /// (the task is there even so); or why it could not be made.
@@ -100,8 +101,8 @@ pub(super) fn lines(form: Option<&NewTask>) -> Vec<Line<'static>> {
     let dim = Style::new().fg(Color::DarkGray);
     let mut lines = vec![Line::raw("")];
     let Some(form) = form else {
-        lines.push(Line::from(Span::styled("+ Nueva tarea… (n)", dim)));
-        lines.push(Line::from(Span::styled("▸ Añadir proyecto… (a)", dim)));
+        lines.push(Line::from(Span::styled(t("+ Nueva tarea… (n)"), dim)));
+        lines.push(Line::from(Span::styled(t("▸ Añadir proyecto… (a)"), dim)));
         return lines;
     };
     if let Some(repo) = form.repos.get(form.repo).filter(|_| form.repos.len() > 1) {

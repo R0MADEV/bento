@@ -8,6 +8,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use crate::i18n::t;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Tab {
@@ -47,7 +48,7 @@ const DIM: Style = Style::new().fg(Color::DarkGray);
 impl Tab {
     fn label(self) -> &'static str {
         match self {
-            Tab::Terminals => "❯_ Terminales",
+            Tab::Terminals => t("❯_ Terminales"),
             Tab::Tasks => "⎇ Tasks",
             Tab::Review => "◫ Review",
             Tab::Docker => "⬡ Docker",
