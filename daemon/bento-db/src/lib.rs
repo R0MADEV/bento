@@ -207,10 +207,6 @@ fn parse_fks(out: String) -> Vec<ForeignKey> {
 
 // ---------------- detection (Docker + local ports) ----------------
 
-pub fn db_docker_ps() -> String {
-    docker_output(&["ps", "--format", "{{.Names}}|{{.Image}}|{{.Ports}}"]).unwrap_or_default()
-}
-
 pub fn db_inspect_env(container: String) -> Vec<String> {
     if !is_safe_container(&container) {
         return Vec::new();

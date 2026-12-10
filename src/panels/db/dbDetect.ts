@@ -1,15 +1,17 @@
 import { invoke } from '@tauri-apps/api/core'
-import { parseDockerPs } from '../../core/db/dockerPs'
+import { isRunning, loadContainers } from '../../core/docker/containers'
 import { serverKind } from '../../core/db/serverKind'
 import { publishedPort } from '../../core/db/hostPort'
 import { mysqlCreds, mongoCreds, pgCreds } from '../../core/db/credentials'
 import { DEFAULT_PORT, kindForPort, type DbServer } from '../../core/db/dbServer'
 import { isMongo, isPg, isRedis, envValue } from '../../core/db/dbEngine'
 
+// The databases among the running containers, read as the core reads them
+// for every client (`bento_docker::list`).
 export const detectDocker = async (): Promise<DbServer[]> => {
-  const raw = await invoke<string>('db_docker_ps').catch(() => '')
   const servers: DbServer[] = []
-  for (const c of parseDockerPs(raw)) {
+  for (const c of await loadContainers()) {
+    if (!isRunning(c)) continue
     const kind = serverKind(c.image, c.ports)
     if (!kind) continue
     const port = publishedPort(c.ports, DEFAULT_PORT[kind]) ?? DEFAULT_PORT[kind]

@@ -10,11 +10,6 @@ pub(crate) mod postgres;
 pub(crate) mod redis;
 
 #[tauri::command]
-pub fn db_docker_ps() -> String {
-    bento_db::db_docker_ps()
-}
-
-#[tauri::command]
 pub fn db_inspect_env(container: String) -> Vec<String> {
     bento_db::db_inspect_env(container)
 }

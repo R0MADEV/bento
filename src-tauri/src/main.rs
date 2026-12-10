@@ -196,7 +196,6 @@ fn main() {
             db::query::db_sql_insert,
             db::query::db_sql_set_null,
             db::query::db_sql_prepare,
-            db::db_docker_ps,
             db::db_inspect_env,
             db::db_check_ports,
             db::mysql::db_docker_list_mysql,

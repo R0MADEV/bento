@@ -10,7 +10,13 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 import { detectDocker, detectLocal, resolveCreds } from '../../../src/panels/db/dbDetect'
 import type { DbServer } from '../../../src/core/db/dbServer'
 
-const PS = (lines: string[]): string => lines.join('\n')
+// What `docker_list` answers (`bento_docker::list`): every container, as
+// the core reads them for every client.
+const container = (name: string, image: string, ports: string, state = 'running') =>
+  ({ id: name, name, image, state, status: '', ports, project: '' })
+const listed = (...containers: ReturnType<typeof container>[]) => {
+  mocks.invoke.mockImplementation(async (...args: unknown[]) => (args[0] === 'docker_list' ? containers : undefined))
+}
 
 beforeEach(() => {
   mocks.invoke.mockReset()
@@ -19,19 +25,24 @@ beforeEach(() => {
 
 describe('detectDocker', () => {
   it('maps a recognised container to its engine and published port', async () => {
-    mocks.invoke.mockResolvedValue(PS(['pg1|postgres:16|0.0.0.0:55432->5432/tcp']))
+    listed(container('pg1', 'postgres:16', '0.0.0.0:55432->5432/tcp'))
     expect(await detectDocker()).toEqual([
       { kind: 'postgres', source: 'docker', host: '127.0.0.1', port: 55432, container: 'pg1' },
     ])
   })
 
   it('falls back to the engine default when no port is published', async () => {
-    mocks.invoke.mockResolvedValue(PS(['r1|redis:7|']))
+    listed(container('r1', 'redis:7', ''))
     expect((await detectDocker())[0]).toMatchObject({ kind: 'redis', port: 6379 })
   })
 
   it('skips containers that are not databases', async () => {
-    mocks.invoke.mockResolvedValue(PS(['web|nginx:latest|0.0.0.0:80->80/tcp']))
+    listed(container('web', 'nginx:latest', '0.0.0.0:80->80/tcp'))
+    expect(await detectDocker()).toEqual([])
+  })
+
+  it('skips a database whose container is stopped: there is nothing to connect to', async () => {
+    listed(container('old', 'postgres:16', '', 'exited'))
     expect(await detectDocker()).toEqual([])
   })
 
