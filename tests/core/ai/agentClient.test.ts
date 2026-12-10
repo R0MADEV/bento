@@ -13,36 +13,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   }),
 }))
 
-import { buildContext, truncateHistory, resolvePersistedSessionId, buildReviewMessage, type AgentParams } from '../../../src/core/ai/agentClient'
-import { } from '../../../src/core/ai/agentClient'
-
-describe('review session helpers', () => {
-  const ctx = { branch: 'feat/x', commit: 'abc', sessionId: 's1', sessionAgent: 'claude', sessionCommit: 'abc' }
-
-  it('reuses the persisted session only for the same agent', () => {
-    expect(resolvePersistedSessionId(ctx, 'claude', 'abc')).toBe('s1')
-    expect(resolvePersistedSessionId(ctx, 'codex', 'abc')).toBeNull()
-  })
-  it('returns null when the commit changed', () => {
-    expect(resolvePersistedSessionId({ ...ctx, sessionCommit: 'def' }, 'claude', 'abc')).toBeNull()
-  })
-  it('returns null outside a review conversation', () => {
-    expect(resolvePersistedSessionId({ commit: 'abc' }, 'claude', 'abc')).toBeNull()
-  })
-
-  it('appends evidence to the message only on a fresh review session', () => {
-    const msg = buildReviewMessage('hi', ['tool a', 'tool b'], false)
-    expect(msg).toContain('hi')
-    expect(msg).toContain('Persisted review evidence:')
-    expect(msg).toContain('- tool a')
-  })
-  it('leaves the message untouched when resuming a session', () => {
-    expect(buildReviewMessage('hi', ['tool a'], true)).toBe('hi')
-  })
-  it('leaves the message untouched when there is no evidence', () => {
-    expect(buildReviewMessage('hi', [], false)).toBe('hi')
-  })
-})
+import { buildContext, truncateHistory, type AgentParams } from '../../../src/core/ai/agentClient'
 
 const params = (overrides: Partial<AgentParams> = {}): AgentParams => ({
   agent: 'claude', message: 'hello', history: [], projectPath: '/tmp/project', ...overrides,

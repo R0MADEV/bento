@@ -98,6 +98,36 @@ pub fn run_line(id: &str) -> String {
     format!("[RUN:{id}]")
 }
 
+/// One line of the daemon's IPC socket while a review stream runs: a piece
+/// of the stream, its end, the daemon refusing the request, or anything else
+/// on the connection (the ack).
+#[derive(Debug, PartialEq, Eq)]
+pub enum IpcLine {
+    Stream(StreamLine),
+    End,
+    /// The request was refused: no stream follows.
+    Refused(String),
+    Other,
+}
+
+/// Reads one IPC line (`review.output` / `review.done` events), so the CLI
+/// and the desktop app take the same envelope apart the same way.
+pub fn parse_ipc_line(line: &str) -> IpcLine {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { return IpcLine::Other };
+    if value.get("ok").and_then(serde_json::Value::as_bool) == Some(false) {
+        let reason = value.get("error").and_then(serde_json::Value::as_str).unwrap_or("daemon error");
+        return IpcLine::Refused(reason.to_string());
+    }
+    match value.get("event").and_then(serde_json::Value::as_str) {
+        Some("review.done") => IpcLine::End,
+        Some("review.output") => match value.get("data").and_then(serde_json::Value::as_str) {
+            Some(data) => IpcLine::Stream(parse_stream_line(data)),
+            None => IpcLine::Other,
+        },
+        _ => IpcLine::Other,
+    }
+}
+
 /// The body of a `[PREFIX…]` marker, if the line is one.
 fn bracketed<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
     line.strip_prefix(prefix)?.strip_suffix(']')
@@ -124,6 +154,22 @@ mod tests {
             StreamLine::Document("# Informe\nuno".into()),
         ]);
         assert_eq!(parse_stream_line(&run_line("123")), StreamLine::Run("123".into()));
+    }
+
+    #[test]
+    fn the_ipc_envelope_gives_the_stream_inside_and_says_where_it_ends() {
+        let chunk = serde_json::json!({ "event": "review.output", "data": "a piece" }).to_string();
+        let error = serde_json::json!({ "event": "review.output", "data": "[ERROR] boom" }).to_string();
+        let done = serde_json::json!({ "event": "review.done" }).to_string();
+        let ack = serde_json::json!({ "id": "1", "ok": true }).to_string();
+
+        assert_eq!(parse_ipc_line(&chunk), IpcLine::Stream(StreamLine::Text("a piece".into())));
+        assert_eq!(parse_ipc_line(&error), IpcLine::Stream(StreamLine::Error("boom".into())));
+        assert_eq!(parse_ipc_line(&done), IpcLine::End);
+        assert_eq!(parse_ipc_line(&ack), IpcLine::Other);
+        assert_eq!(parse_ipc_line("not json"), IpcLine::Other);
+        let refused = serde_json::json!({ "id": "1", "ok": false, "error": "cwd and question required" }).to_string();
+        assert_eq!(parse_ipc_line(&refused), IpcLine::Refused("cwd and question required".into()));
     }
 
     #[test]

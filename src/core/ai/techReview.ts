@@ -17,6 +17,8 @@ export interface ReviewCheckpoint {
   branch: string
   sessionId?: string | null
   sessionAgent?: AgentType | null
+  /** Which saved run this is, so a question reaches this one. */
+  runId?: string | null
 }
 
 // Guards against corrupt/legacy localStorage so a bad checkpoint never throws

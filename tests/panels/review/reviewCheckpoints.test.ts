@@ -8,10 +8,10 @@ import { deleteReviewCheckpoint, listReviewCheckpoints, loadReviewCheckpoint } f
 describe('loadReviewCheckpoint', () => {
   it('prefers the shared store over the browser copy', async () => {
     mocks.invoke.mockImplementation(async (cmd: string) => (cmd === 'review_checkpoint_get'
-      ? { content: 'del disco', commit: 'abc1234', branch: 'feat/a', session_id: 's1', session_agent: 'codex' }
+      ? { content: 'del disco', commit: 'abc1234', branch: 'feat/a', session_id: 's1', session_agent: 'codex', run_id: 'r-4' }
       : null))
     await expect(loadReviewCheckpoint('/repo', 'feat/a', JSON.stringify({ content: 'del navegador', commit: 'x', branch: 'feat/a' })))
-      .resolves.toMatchObject({ content: 'del disco', commit: 'abc1234', sessionId: 's1', sessionAgent: 'codex' })
+      .resolves.toMatchObject({ content: 'del disco', commit: 'abc1234', sessionId: 's1', sessionAgent: 'codex', runId: 'r-4' })
   })
 
   it('falls back to the browser copy for reviews saved before the move', async () => {

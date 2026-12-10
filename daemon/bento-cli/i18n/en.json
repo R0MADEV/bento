@@ -304,7 +304,6 @@
   "entrar en la terminal": "go into the terminal",
   "env: BENTO_DAEMON_ADDR (por defecto 127.0.0.1:7877)": "env: BENTO_DAEMON_ADDR (default 127.0.0.1:7877)",
   "envía una review (necesita gh)": "submit a review (needs gh)",
-  "error del daemon": "daemon error",
   "escribe para buscar en toda la tarea · Esc cerrar": "type to search the whole task · Esc close",
   "espacio": "space",
   "esta review es de un commit que la rama ya dejó atrás": "this review is of a commit the branch has left behind",

@@ -23,10 +23,8 @@ export interface AiAskDetail {
   conversationKey?: string
   conversationTitle?: string
   conversationBranch?: string
-  conversationCommit?: string
-  conversationSessionId?: string
-  conversationSessionAgent?: string
-  conversationEvidence?: string[]
+  /** The saved review the conversation asks about (`review.ask`). */
+  conversationRunId?: string
 }
 
 // Opens the chat with the text preloaded; autoSend=true sends it directly.
@@ -34,6 +32,33 @@ export interface AiAskDetail {
 // enables function-calling (the AI requests schema data on demand).
 // inject (optional) prepends a synthetic assistant message to the thread.
 // projectPath + agentType switch the chat to agent mode for immediate follow-ups.
-export function askAi(text: string, autoSend = false, runner?: AiQueryRunner, tools?: AiTool[], inject?: { role: 'assistant'; content: string }, projectPath?: string, agentType?: string, conversationKey?: string, conversationTitle?: string, conversationBranch?: string, conversationCommit?: string, conversationSessionId?: string, conversationSessionAgent?: string, conversationEvidence?: string[]): void {
-  window.dispatchEvent(new CustomEvent<AiAskDetail>(AI_ASK_EVENT, { detail: { text, autoSend, runner, tools, inject, projectPath, agentType, conversationKey, conversationTitle, conversationBranch, conversationCommit, conversationSessionId, conversationSessionAgent, conversationEvidence } }))
+export function askAi(text: string, autoSend = false, runner?: AiQueryRunner, tools?: AiTool[]): void {
+  window.dispatchEvent(new CustomEvent<AiAskDetail>(AI_ASK_EVENT, { detail: { text, autoSend, runner, tools } }))
+}
+
+export interface ReviewConversation {
+  /** The review, shown as the conversation's first message. */
+  content: string
+  repoPath: string
+  agent: string
+  key: string
+  title: string
+  branch: string
+  /** The saved review asked about; none asks the newest of `branch`. */
+  runId?: string
+}
+
+// Opens the chat on a review, so its follow-up questions go to the daemon
+// about that review (`review.ask`).
+export function askAboutReview(review: ReviewConversation): void {
+  window.dispatchEvent(new CustomEvent<AiAskDetail>(AI_ASK_EVENT, { detail: {
+    text: '',
+    inject: { role: 'assistant', content: review.content },
+    projectPath: review.repoPath,
+    agentType: review.agent,
+    conversationKey: review.key,
+    conversationTitle: review.title,
+    conversationBranch: review.branch,
+    conversationRunId: review.runId,
+  } }))
 }

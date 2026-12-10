@@ -56,9 +56,6 @@ export function buildAiChatConversations(dom: AiChatDom, state: ConversationsSta
       textContent: conversationLabel(key),
     })))
     dom.historySelect.value = state.activeKey()
-    dom.historyRefreshBtn.classList.toggle('hidden', !state.history().contexts[state.activeKey()]?.branch)
-    dom.historyRefreshBtn.classList.remove('ai-branch-stale')
-    dom.historyRefreshBtn.title = i18nT('common.updateReviewedBranch')
     syncAgentSelectionState()
   }
   const persistHistory = (): void => {
@@ -74,12 +71,6 @@ export function buildAiChatConversations(dom: AiChatDom, state: ConversationsSta
       .then(() => invoke('chat_history_save', { content }))
       .then(() => undefined)
       .catch(() => {})
-  }
-  const clearConversationWorktreePath = (key: string): void => {
-    const context = state.history().contexts[key]
-    if (!context?.worktreePath) return
-    delete context.worktreePath
-    persistHistory()
   }
   const switchConversation = (key: string): void => {
     if (!key || key === state.activeKey()) return
@@ -101,5 +92,5 @@ export function buildAiChatConversations(dom: AiChatDom, state: ConversationsSta
     persistHistory()
   }
 
-  return { conversationLabel, syncAgentSelectionState, refreshHistorySelect, persistHistory, clearConversationWorktreePath, switchConversation }
+  return { conversationLabel, syncAgentSelectionState, refreshHistorySelect, persistHistory, switchConversation }
 }

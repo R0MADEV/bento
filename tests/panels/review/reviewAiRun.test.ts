@@ -4,7 +4,7 @@ import { makeLocalStorage } from '../../helpers/localStorage'
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(async (_cmd: string, _args?: unknown) => undefined as unknown),
-  askAi: vi.fn(),
+  askAboutReview: vi.fn(),
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
@@ -14,7 +14,7 @@ vi.mock('@tauri-apps/api/event', () => ({
     return () => listeners.delete(name)
   },
 }))
-vi.mock('../../../src/ui/askAi', () => ({ askAi: mocks.askAi }))
+vi.mock('../../../src/ui/askAi', () => ({ askAboutReview: mocks.askAboutReview }))
 
 import { buildReviewAiRun, type ReviewAiRunState } from '../../../src/panels/review/reviewAiRun'
 import type { ReviewChangeFile } from '../../../src/panels/review/reviewFormat'
@@ -26,7 +26,7 @@ function setup() {
   localStorage.setItem('bento.locale', 'en')
   mocks.invoke.mockReset()
   listeners.clear()
-  mocks.askAi.mockReset()
+  mocks.askAboutReview.mockReset()
 }
 
 function makeDom() {
@@ -134,10 +134,11 @@ function currentRunId(): string {
 
 /// Stands in for the Rust command: replays a whole review as the engine would
 /// report it, one stage per agent plus the verification when there are two.
-function engineRun(reports: string[], options: { fail?: string; tools?: string[] } = {}) {
+function engineRun(reports: string[], options: { fail?: string; tools?: string[]; runId?: string } = {}) {
   return async () => {
     await Promise.resolve()
     const id = currentRunId()
+    if (options.runId) emitReview(id, 'run', { runId: options.runId })
     for (const tool of options.tools ?? []) emitReview(id, 'tool', { tool })
     reports.forEach((report, index) => {
       emitReview(id, 'batch', { index: index + 1, total: reports.length, label: `Agente ${index + 1}/${reports.length}` })
@@ -266,25 +267,25 @@ describe('happy path', () => {
       expect(h.dom.reviewDrawerBody.textContent).toContain('claude no está instalado'))
   })
 
-  it('keeps what the agent looked at as evidence for the follow-up chat', async () => {
-    // Every tool the agent used is what backs the report. It used to be
-    // collected and handed to the chat; moving to the shared engine dropped it
-    // on the floor — the list was still built, still passed, and never filled.
+  it('opens the follow-up chat on the run the daemon filed', async () => {
+    // The questions go to the daemon about this review (`review.ask`), so the
+    // chat has to name the run it is about, not just the branch.
     setup()
     const h = makeHarness()
     mockInvoke({ git_rev_parse: 'abc1234' })
-    const runEngine = engineRun(['All good.'], { tools: ['Read src/a.ts', 'Grep TODO', 'Read src/a.ts'] })
+    const runEngine = engineRun(['All good.'], { runId: 'run-42' })
     const loader = makeLoader(h)
     await loader.handleAiReviewClick()
     h.dom.reviewDrawerBody.querySelector<HTMLButtonElement>('.review-context-run')!.click()
     await vi.waitFor(() => expect(listeners.size).toBeGreaterThan(0))
     await runEngine()
-    await vi.waitFor(() => expect(mocks.askAi).toHaveBeenCalled())
+    await vi.waitFor(() => expect(mocks.askAboutReview).toHaveBeenCalled())
 
-    const evidence = mocks.askAi.mock.calls[0].at(-1) as string[]
-    expect(evidence).toContain('Read src/a.ts')
-    expect(evidence).toContain('Grep TODO')
-    expect(evidence).toHaveLength(2)
+    expect(mocks.askAboutReview.mock.calls[0][0]).toMatchObject({
+      repoPath: h.data.repoPath,
+      branch: h.data.selectedBranch,
+      runId: 'run-42',
+    })
   })
 
   it('runs a single-agent review end to end and shows the result', async () => {
@@ -299,7 +300,7 @@ describe('happy path', () => {
     await runEngine()
     await vi.waitFor(() => expect(h.dom.reviewDrawerBody.querySelector('.review-drawer-result')).toBeTruthy())
     expect(mocks.invoke.mock.calls.some(([cmd]) => cmd === 'review_run')).toBe(true)
-    expect(mocks.askAi).toHaveBeenCalled()
+    expect(mocks.askAboutReview).toHaveBeenCalled()
     expect(h.dom.aiReviewBtn.disabled).toBe(false)
     // Saved in the store shared with the daemon and the CLI, not in localStorage.
     const saved = mocks.invoke.mock.calls.find(([cmd]) => cmd === 'review_checkpoint_save')
@@ -359,7 +360,7 @@ describe('failure handling', () => {
     })
     // The engine delivers and a later step fails: what was already delivered is
     // drawn anyway, with the error as a note, instead of leaving the drawer empty.
-    mocks.askAi.mockImplementationOnce(() => { throw new Error('el chat no arrancó') })
+    mocks.askAboutReview.mockImplementationOnce(() => { throw new Error('el chat no arrancó') })
     const runEngine = engineRun(['Partial report.'])
     const loader = makeLoader(h)
     await loader.handleAiReviewClick()

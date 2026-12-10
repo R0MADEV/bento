@@ -1,16 +1,7 @@
-//! The review commands the app exposes: checkpoints, prompts and the
-//! branch context. The logic lives in `worktree` and in the shared
-//! `bento-review` crate.
+//! The review commands the app exposes: checkpoints and prompts. The logic
+//! lives in the shared `bento-review` crate.
 
 pub mod run;
-mod worktree;
-
-use std::path::PathBuf;
-
-pub(crate) use worktree::{is_managed_review_worktree, set_review_worktree_writable};
-use worktree::ReviewBranchContext;
-pub(crate) use worktree::release_managed_context_path;
-use worktree::prepare_branch_context;
 
 #[tauri::command]
 pub fn review_checkpoint_save(
@@ -209,48 +200,3 @@ pub fn review_is_retryable(message: String) -> bool {
     bento_review::agents::is_retryable(&message)
 }
 
-
-#[tauri::command]
-pub async fn review_branch_context_prepare(
-    repo_path: String,
-    reference: String,
-    commit: Option<String>,
-) -> Result<ReviewBranchContext, String> {
-    tokio::task::spawn_blocking(move || {
-        prepare_branch_context(&repo_path, &reference, commit.as_deref(), false)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-pub async fn review_branch_context_update(
-    repo_path: String,
-    reference: String,
-) -> Result<ReviewBranchContext, String> {
-    tokio::task::spawn_blocking(move || prepare_branch_context(&repo_path, &reference, None, false))
-        .await
-        .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-pub async fn review_branch_context_check(
-    repo_path: String,
-    reference: String,
-    commit: String,
-) -> Result<ReviewBranchContext, String> {
-    tokio::task::spawn_blocking(move || {
-        prepare_branch_context(&repo_path, &reference, Some(&commit), true)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-pub async fn review_branch_context_release(
-    path: String,
-) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || release_managed_context_path(&PathBuf::from(path)))
-        .await
-        .map_err(|error| error.to_string())?
-}

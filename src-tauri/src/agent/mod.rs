@@ -24,7 +24,6 @@ use bento_review::agents::{invocation as agent_invocation, resolve_executable};
 const AGENT_TIMEOUT: Duration = Duration::from_secs(120);
 // A review is now one full-change analysis per agent (it reads files via tools),
 // so a single call legitimately needs longer than the old 5-minute cap.
-const REVIEW_TIMEOUT: Duration = Duration::from_secs(1200);
 // The output limits are the core's, the same for every runner of an agent.
 pub(super) use bento_review::agents::{MAX_LINE, MAX_OUTPUT};
 pub(super) const MAX_STDERR: usize = 64 * 1024;
@@ -67,10 +66,6 @@ pub struct StartAgentArgs {
     pub session_id: Option<String>,
     pub custom_executable: Option<String>,
     pub custom_args: Option<Vec<String>>,
-    #[serde(default)]
-    pub review: bool,
-    #[serde(default)]
-    pub cleanup_project_path: bool,
 }
 
 #[tauri::command]
@@ -86,9 +81,6 @@ pub async fn start_agent(
         .map_err(|e| format!("invalid project_path: {e}"))?;
     if !root.is_dir() {
         return Err("project_path is not a directory".into());
-    }
-    if args.review && args.agent == "custom" {
-        return Err("custom agents are disabled in review mode".into());
     }
     let prompt = if args.session_id.is_some() {
         args.message.clone()
@@ -115,7 +107,7 @@ pub async fn start_agent(
             &prompt,
             &root.to_string_lossy(),
             args.session_id.as_deref(),
-            args.review,
+            false,
         )?;
         // Resolved rather than run by bare name: a GUI app on macOS doesn't
         // inherit the shell PATH, and the agents install into per-user dirs.
@@ -162,18 +154,9 @@ pub async fn start_agent(
             .processes
             .insert(request_id.to_string(), ProcessHandle { cancel_tx, done_rx });
     }
-    let review_worktree = if args.review && crate::review::is_managed_review_worktree(&root) {
-        crate::review::set_review_worktree_writable(&root, false)?;
-        Some(root.clone())
-    } else {
-        None
-    };
     let child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
-            if let Some(path) = review_worktree.as_ref() {
-                let _ = crate::review::set_review_worktree_writable(path, true);
-            }
             state
                 .state
                 .lock()
@@ -186,16 +169,8 @@ pub async fn start_agent(
     let manager = state.inner().clone();
     let id = request_id.to_string();
     let agent = args.agent.clone();
-    let cleanup_path = args.cleanup_project_path.then_some(root.clone());
-    let timeout = if args.review { REVIEW_TIMEOUT } else { AGENT_TIMEOUT };
     tokio::spawn(async move {
-        run_agent(window, id.clone(), agent, child, cancel_rx, timeout).await;
-        if let Some(path) = review_worktree.as_ref() {
-            let _ = crate::review::set_review_worktree_writable(path, true);
-        }
-        if let Some(path) = cleanup_path {
-            let _ = crate::review::release_managed_context_path(&path);
-        }
+        run_agent(window, id.clone(), agent, child, cancel_rx, AGENT_TIMEOUT).await;
         let _ = done_tx.send(());
         manager
             .state

@@ -1,5 +1,5 @@
 import { renderMarkdown } from '../../core/notes/renderMarkdown'
-import { askAi } from '../../ui/askAi'
+import { askAboutReview } from '../../ui/askAi'
 import { techReviewCheckpointKey, techReviewConversationKey } from '../../core/ai/chatHistory'
 import type { AgentType } from '../../core/ai/config'
 import type { ReviewCheckpoint } from '../../core/ai/techReview'
@@ -53,7 +53,15 @@ export function buildReviewDrawerActions(dom: DrawerDom, deps: DrawerDeps): {
     showReviewDrawer()
     const projectName = repoPath.replace(/\\/g, '/').replace(/\/$/, '').split('/').pop() ?? repoPath
     const followUpAgent = (checkpoint.sessionAgent ?? 'claude') as AgentType
-    askAi('', false, undefined, undefined, { role: 'assistant', content: checkpoint.content }, repoPath, followUpAgent, techReviewConversationKey(repoPath, checkpoint.branch), `${projectName} · ${checkpoint.branch}`, checkpoint.branch, checkpoint.commit, checkpoint.sessionId ?? undefined, checkpoint.sessionAgent ?? undefined, [])
+    askAboutReview({
+      content: checkpoint.content,
+      repoPath,
+      agent: followUpAgent,
+      key: techReviewConversationKey(repoPath, checkpoint.branch),
+      title: `${projectName} · ${checkpoint.branch}`,
+      branch: checkpoint.branch,
+      runId: checkpoint.runId ?? undefined,
+    })
   }
 
   // Reviews are read against the code they are about, and a branch moves on.

@@ -5,7 +5,6 @@ import { buildAiChatConversations } from './conversations'
 import { buildAiChatSettings } from './settings'
 import { buildAgentRun } from './agentRun'
 import { buildSend } from './send'
-import { buildBranchRefresh } from './branchRefresh'
 import { providerById, AGENT_PROVIDER_ID } from '../../core/ai/providers'
 import {
   loadConfig, saveConfig, toAgentType,
@@ -35,7 +34,7 @@ export function createAiChat(): HTMLElement {
   root.style.setProperty('--ai-drag-y', `${dragY}px`)
   const dom = buildAiChatDom(root)
   const {
-    toggle, modal, header, historySelect, historyRefreshBtn, providerSelect, agentSelect,
+    toggle, modal, header, historySelect, providerSelect, agentSelect,
     modelSelect, expandBtn, settingsBtn, clearBtn, closeBtn,
     settings, baseUrlInput, keyInput, systemInput, agentExecutableInput, agentArgsInput, thread, input, sendBtn,
   } = dom
@@ -76,21 +75,19 @@ export function createAiChat(): HTMLElement {
     root.classList.add('busy')
     sendBtn.disabled = true
     historySelect.disabled = true
-    historyRefreshBtn.disabled = true
     clearBtn.disabled = true
   }
   const endBusy = (): void => {
     root.classList.remove('busy')
     sendBtn.disabled = false
     historySelect.disabled = false
-    historyRefreshBtn.disabled = false
     clearBtn.disabled = false
     endOperation()
   }
 
   const {
     syncAgentSelectionState, refreshHistorySelect,
-    persistHistory, clearConversationWorktreePath, switchConversation,
+    persistHistory, switchConversation,
   } = buildAiChatConversations(dom, {
     history: () => historyState,
     activeKey: () => activeConversationKey,
@@ -219,7 +216,6 @@ export function createAiChat(): HTMLElement {
     agentSelect,
     session: agentSession,
     context: () => historyState.contexts[activeConversationKey],
-    conversationKey: () => activeConversationKey,
     activeProjectPath: getActiveProjectPath,
     messages: () => messages,
     setPending: (message: ChatMessage | null) => { pendingAssistant = message },
@@ -228,15 +224,8 @@ export function createAiChat(): HTMLElement {
     persistHistory,
     beginBusy,
     endBusy,
-    clearWorktreePath: clearConversationWorktreePath,
     customExecutable: () => agentExecutableInput.value,
     customArgs: () => agentArgsInput.value,
-    markBranchStale: (stale: boolean, branch?: string) => {
-      historyRefreshBtn.classList.toggle('ai-branch-stale', stale)
-      historyRefreshBtn.title = stale
-        ? i18nT('common.reviewBranchHasUpdates', { branch: branch ?? '' })
-        : i18nT('common.updateReviewedBranch')
-    },
   })
 
   // ── Streaming send ───────────────────────────────────────────────────────
@@ -255,25 +244,6 @@ export function createAiChat(): HTMLElement {
     endBusy,
   })
 
-  const refreshBranch = buildBranchRefresh({
-    historyReady,
-    isStreaming: () => streaming,
-    context: () => historyState.contexts[activeConversationKey],
-    messages: () => messages,
-    persistHistory,
-    renderThread,
-    beginBusy,
-    endBusy,
-    sendToAgent,
-    clearWorktreePath: () => clearConversationWorktreePath(activeConversationKey),
-    onBranchUpdated: () => {
-      historyRefreshBtn.classList.remove('ai-branch-stale')
-      historyRefreshBtn.title = i18nT('common.updateReviewedBranch')
-      agentSessionId = null
-      agentSessionContext = ''
-    },
-  })
-  historyRefreshBtn.addEventListener('click', refreshBranch)
 
   sendBtn.addEventListener('click', send)
   input.addEventListener('keydown', e => {
@@ -315,7 +285,6 @@ export function createAiChat(): HTMLElement {
   clearBtn.addEventListener('click', () => {
     if (streaming) return
     if (activeConversationKey !== GLOBAL_CHAT_CONVERSATION) {
-      const deletedContext = historyState.contexts[activeConversationKey]
       delete historyState.conversations[activeConversationKey]
       delete historyState.contexts[activeConversationKey]
       activeConversationKey = Object.keys(historyState.conversations).at(-1) ?? GLOBAL_CHAT_CONVERSATION
@@ -334,9 +303,6 @@ export function createAiChat(): HTMLElement {
       refreshHistorySelect()
       persistHistory()
       renderThread()
-      if (deletedContext?.branch) {
-        void invoke('review_branch_context_release', { path: deletedContext.worktreePath ?? deletedContext.projectPath }).catch(() => {})
-      }
       return
     }
     messages.length = 0
@@ -372,11 +338,7 @@ export function createAiChat(): HTMLElement {
           agentType,
           title: detail.conversationTitle,
           branch: detail.conversationBranch,
-          commit: detail.conversationCommit,
-          sessionId: detail.conversationSessionId,
-          sessionAgent: detail.conversationSessionId ? toAgentType(detail.conversationSessionAgent ?? agentType) : undefined,
-          sessionCommit: detail.conversationSessionId ? detail.conversationCommit : undefined,
-          evidence: (detail.conversationEvidence ?? []).map(item => item.slice(0, 1_000)).slice(-100),
+          runId: detail.conversationRunId,
         }
         refreshHistorySelect()
         applyConfigToUi()

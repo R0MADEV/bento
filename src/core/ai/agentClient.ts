@@ -17,8 +17,6 @@ export interface AgentParams {
   history: AgentMessage[]
   projectPath: string
   sessionId?: string | null
-  review?: boolean
-  cleanupProjectPath?: boolean
   customExecutable?: string
   customArgs?: string[]
   diff?: string
@@ -49,31 +47,6 @@ export function truncateHistory(history: AgentMessage[], budget = HISTORY_RESERV
     result.unshift(clean)
   }
   return result
-}
-
-export interface ReviewSessionContext {
-  branch?: string
-  commit?: string
-  sessionId?: string
-  sessionAgent?: string
-  sessionCommit?: string
-}
-
-// Review sessions are keyed by branch, agent and commit: only resume when all match.
-export function resolvePersistedSessionId(ctx: ReviewSessionContext | undefined, agent: AgentType, currentCommit: string): string | null {
-  if (!ctx?.branch || !currentCommit) return null
-  if (ctx.sessionAgent !== agent) return null
-  if (ctx.sessionCommit !== currentCommit) return null
-  return ctx.sessionId ?? null
-}
-
-// On a fresh review session, appends the previous run's tool evidence to the
-// message so the new agent process starts with findings it can no longer see.
-export function buildReviewMessage(message: string, evidence: string[] | undefined, hasPersistedSession: boolean): string {
-  const items = evidence ?? []
-  if (hasPersistedSession || items.length === 0) return message
-  const lines = items.slice(-20).map(item => `- ${item}`).join('\n')
-  return `${message}\n\nPersisted review evidence:\n${lines}`
 }
 
 export function buildContext(params: AgentParams): { message: string; history: AgentMessage[] } {

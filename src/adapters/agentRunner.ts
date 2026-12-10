@@ -47,8 +47,6 @@ export function startAgent(
         session_id: params.sessionId ?? null,
         custom_executable: params.customExecutable ?? null,
         custom_args: params.customArgs ?? null,
-        review: params.review ?? false,
-        cleanup_project_path: params.cleanupProjectPath ?? false,
       } })
     } catch (error) {
       complete()

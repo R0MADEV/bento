@@ -25,38 +25,20 @@ const mocks = vi.hoisted(() => {
   const invoke = vi.fn(async (command: string, args?: Record<string, unknown>) => {
     if (command === 'chat_history_load') return loadedHistory
     if (command === 'agent_resumable_session') return (args as { sessionId: string }).sessionId
-    if (command === 'review_branch_context_prepare') {
-      return {
-        path: `/managed/${args?.reference}`,
-        commit: args?.commit ?? '1111111111111111111111111111111111111111',
-        latestCommit: '1111111111111111111111111111111111111111',
-        managed: true,
-        stale: false,
-      }
-    }
-    if (command === 'review_branch_context_check') {
-      return {
-        path: `/managed/${args?.reference}`,
-        commit: args?.commit,
-        latestCommit: '2222222222222222222222222222222222222222',
-        managed: true,
-        stale: true,
-      }
-    }
-    if (command === 'review_branch_context_update') {
-      return {
-        path: `/managed/${args?.reference}`,
-        commit: '2222222222222222222222222222222222222222',
-        latestCommit: '2222222222222222222222222222222222222222',
-        managed: true,
-        stale: false,
-      }
-    }
     return undefined
   })
+  let answer: ((error: string | null) => void) | undefined
+  let answerChunk: ((text: string) => void) | undefined
+  const askReview = vi.fn((_args: unknown, onChunk: (text: string) => void) => new Promise<string | null>(resolve => {
+    answerChunk = onChunk
+    answer = resolve
+  }))
   return {
     invoke,
     startAgent,
+    askReview,
+    answerChunk: (text: string) => answerChunk?.(text),
+    answer: (error: string | null) => answer?.(error),
     setLoadedHistory: (history: string) => { loadedHistory = history },
     emitChunk: (text: string) => emitChunk?.(text),
     finish: () => finish?.(),
@@ -72,6 +54,7 @@ vi.mock('../../../src/adapters/aiKeys', () => ({
   vaultStatus: vi.fn(async () => 'unlocked'),
 }))
 vi.mock('../../../src/adapters/agentRunner', () => ({ startAgent: mocks.startAgent }))
+vi.mock('../../../src/panels/review/reviewAsk', () => ({ askReview: mocks.askReview }))
 vi.mock('../../../src/core/ai/agentClient', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/ai/agentClient')>()),
 }))
@@ -86,10 +69,11 @@ describe('AI chat agent follow-ups', () => {
     mocks.setLoadedHistory('[]')
     mocks.invoke.mockClear()
     mocks.startAgent.mockClear()
+    mocks.askReview.mockClear()
     vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
-  it('keeps listening until the follow-up agent finishes', async () => {
+  it('asks the daemon about the review and keeps the answer in the conversation', async () => {
     const memoryRepo = { list: vi.fn(async () => []) } as unknown as MemoryRepository
     const root = createAiChat(memoryRepo)
     document.body.appendChild(root)
@@ -101,9 +85,7 @@ describe('AI chat agent follow-ups', () => {
       conversationKey: 'tech-review:/tmp/review-project:feat/review',
       conversationTitle: 'review-project · feat/review',
       conversationBranch: 'feat/review',
-      conversationCommit: '1111111111111111111111111111111111111111',
-      conversationSessionId: 'initial-review-session',
-      conversationEvidence: ['Read: src/review.ts'],
+      conversationRunId: 'run-7',
       inject: { role: 'assistant', content: 'Initial review' },
     } }))
 
@@ -115,14 +97,25 @@ describe('AI chat agent follow-ups', () => {
     input.value = 'Explain the first finding'
     root.querySelector<HTMLButtonElement>('.ai-send')!.click()
 
-    await vi.waitFor(() => expect(mocks.startAgent).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(mocks.askReview).toHaveBeenCalledOnce())
+    expect(mocks.askReview.mock.calls[0][0]).toMatchObject({
+      cwd: '/tmp/review-project',
+      branch: 'feat/review',
+      runId: 'run-7',
+      agent: 'claude',
+      question: 'Explain the first finding',
+    })
+    expect(mocks.startAgent).not.toHaveBeenCalled()
     expect(root.classList.contains('busy')).toBe(true)
     expect(root.querySelector('.ai-msg-pending')?.textContent).toContain('working')
     expect(root.querySelector<HTMLButtonElement>('.ai-send')?.disabled).toBe(true)
-    mocks.emitTool('Grep: createReview')
-    mocks.emitChunk('Follow-up response')
+    mocks.answerChunk('Follow-up ')
+    mocks.answerChunk('response')
     expect(root.querySelector('.ai-thread')?.textContent).toContain('Follow-up response')
     expect(root.querySelector('.ai-msg-pending')).toBeNull()
+
+    mocks.answer(null)
+    await vi.waitFor(() => expect(root.classList.contains('busy')).toBe(false))
     await vi.waitFor(() => {
       const saves = mocks.invoke.mock.calls.filter(([command]) => command === 'chat_history_save')
       const latest = JSON.parse(saves.at(-1)?.[1]?.content as string)
@@ -132,41 +125,14 @@ describe('AI chat agent follow-ups', () => {
         agentType: 'claude',
         title: 'review-project · feat/review',
         branch: 'feat/review',
-        commit: '1111111111111111111111111111111111111111',
-        sessionId: 'initial-review-session',
-        sessionAgent: 'claude',
-        sessionCommit: '1111111111111111111111111111111111111111',
-        evidence: ['Read: src/review.ts', 'Grep: createReview'],
-        worktreePath: '/managed/feat/review',
+        runId: 'run-7',
       })
-    })
-
-    mocks.finish()
-    await vi.waitFor(() => expect(root.classList.contains('busy')).toBe(false))
-    await vi.waitFor(() => {
-      const saves = mocks.invoke.mock.calls.filter(([command]) => command === 'chat_history_save')
-      const latest = JSON.parse(saves.at(-1)?.[1]?.content as string)
-      expect(latest.contexts['tech-review:/tmp/review-project:feat/review']).toMatchObject({
-        sessionId: 'session-1',
-        sessionAgent: 'claude',
-        sessionCommit: '1111111111111111111111111111111111111111',
-      })
-      expect(latest.contexts['tech-review:/tmp/review-project:feat/review']).not.toHaveProperty('worktreePath')
     })
     expect(root.querySelector<HTMLButtonElement>('.ai-send')?.disabled).toBe(false)
-    expect(mocks.startAgent.mock.calls[0][0]).toMatchObject({
-      projectPath: '/managed/feat/review',
-      review: true,
-      cleanupProjectPath: true,
-      sessionId: 'initial-review-session',
-    })
-    expect(mocks.invoke).toHaveBeenCalledWith('review_branch_context_release', {
-      path: '/managed/feat/review',
-    })
     root.remove()
   })
 
-  it('does not resume a review session with a different agent', async () => {
+  it('says why the daemon could not answer', async () => {
     const memoryRepo = { list: vi.fn(async () => []) } as unknown as MemoryRepository
     const root = createAiChat(memoryRepo)
     document.body.appendChild(root)
@@ -174,30 +140,26 @@ describe('AI chat agent follow-ups', () => {
       text: '',
       projectPath: '/tmp/review-project',
       agentType: 'codex',
-      conversationKey: 'tech-review:/tmp/review-project:feat/review',
-      conversationTitle: 'review-project · feat/review',
-      conversationBranch: 'feat/review',
-      conversationCommit: '1111111111111111111111111111111111111111',
-      conversationSessionId: 'claude-session',
-      conversationSessionAgent: 'claude',
+      conversationKey: 'tech-review:/tmp/review-project:origin/feat/failure',
+      conversationTitle: 'review-project · origin/feat/failure',
+      conversationBranch: 'origin/feat/failure',
       inject: { role: 'assistant', content: 'Initial review' },
     } }))
+    await vi.waitFor(() => expect(root.querySelector('.ai-thread')?.textContent).toContain('Initial review'))
 
-    await vi.waitFor(() => expect(root.querySelector('.ai-thread')?.textContent).toContain('Initial review'), { timeout: 3_000 })
     const input = root.querySelector<HTMLTextAreaElement>('.ai-input')!
-    input.value = 'Continue with this review'
+    input.value = 'Continue after this review'
     root.querySelector<HTMLButtonElement>('.ai-send')!.click()
+    await vi.waitFor(() => expect(mocks.askReview).toHaveBeenCalledOnce())
+    expect(mocks.askReview.mock.calls[0][0]).toMatchObject({ runId: null, agent: 'codex' })
+    mocks.answer('no saved analysis for this branch')
 
-    await vi.waitFor(() => expect(mocks.startAgent).toHaveBeenCalledOnce())
-    expect(mocks.startAgent.mock.calls[0][0]).toMatchObject({
-      agent: 'codex',
-      sessionId: null,
-      review: true,
-    })
+    await vi.waitFor(() => expect(root.classList.contains('busy')).toBe(false))
+    expect(root.querySelector('.ai-thread')?.textContent).toContain('⚠️ no saved analysis for this branch')
     root.remove()
   })
 
-  it('resumes a persisted Tech Review conversation after reopening Bento', async () => {
+  it('asks a persisted review conversation after reopening Bento', async () => {
     mocks.setLoadedHistory(JSON.stringify({
       version: 2,
       activeConversation: 'tech-review:D:/work/repo:feat/review',
@@ -210,11 +172,7 @@ describe('AI chat agent follow-ups', () => {
           agentType: 'codex',
           title: 'repo · feat/review',
           branch: 'feat/review',
-          commit: '1111111111111111111111111111111111111111',
-          sessionId: 'persisted-codex-session',
-          sessionAgent: 'codex',
-          sessionCommit: '1111111111111111111111111111111111111111',
-          evidence: ['Read: src/main.rs'],
+          runId: 'run-3',
         },
       },
     }))
@@ -222,55 +180,22 @@ describe('AI chat agent follow-ups', () => {
     const root = createAiChat(memoryRepo)
     document.body.appendChild(root)
     await vi.waitFor(() => expect(root.querySelector('.ai-thread')?.textContent).toContain('Persisted review'))
-    expect(root.querySelector<HTMLSelectElement>('.ai-agent-select')?.disabled).toBe(true)
     expect(root.querySelector<HTMLElement>('[data-testid="ai-review-agent"]')?.textContent).toBe('Fixed agent: Codex')
-    expect(root.querySelector('[data-testid="ai-mode-badge"]')?.textContent).toBe('Agent mode')
 
     const input = root.querySelector<HTMLTextAreaElement>('.ai-input')!
     input.value = 'Continue this review'
     root.querySelector<HTMLButtonElement>('.ai-send')!.click()
 
-    await vi.waitFor(() => expect(mocks.startAgent).toHaveBeenCalledOnce())
-    expect(mocks.startAgent.mock.calls[0][0]).toMatchObject({
+    await vi.waitFor(() => expect(mocks.askReview).toHaveBeenCalledOnce())
+    expect(mocks.askReview.mock.calls[0][0]).toMatchObject({
+      cwd: 'D:\\work\\repo',
+      branch: 'feat/review',
+      runId: 'run-3',
       agent: 'codex',
-      projectPath: '/managed/feat/review',
-      review: true,
-      sessionId: 'persisted-codex-session',
-      message: 'Continue this review',
+      question: 'Continue this review',
     })
-    mocks.finish()
+    mocks.answer(null)
     await vi.waitFor(() => expect(root.classList.contains('busy')).toBe(false))
-    root.remove()
-  })
-
-  it('requests managed worktree cleanup when an agent follow-up fails', async () => {
-    const memoryRepo = { list: vi.fn(async () => []) } as unknown as MemoryRepository
-    const root = createAiChat(memoryRepo)
-    document.body.appendChild(root)
-    window.dispatchEvent(new CustomEvent(AI_ASK_EVENT, { detail: {
-      text: '',
-      projectPath: '/tmp/review-project',
-      agentType: 'codex',
-      conversationKey: 'tech-review:/tmp/review-project:origin/feat/failure',
-      conversationTitle: 'review-project · origin/feat/failure',
-      conversationBranch: 'origin/feat/failure',
-      conversationCommit: '1111111111111111111111111111111111111111',
-      inject: { role: 'assistant', content: 'Initial review' },
-    } }))
-    await vi.waitFor(() => expect(root.querySelector('.ai-thread')?.textContent).toContain('Initial review'))
-
-    const input = root.querySelector<HTMLTextAreaElement>('.ai-input')!
-    input.value = 'Continue after this review'
-    root.querySelector<HTMLButtonElement>('.ai-send')!.click()
-    await vi.waitFor(() => expect(mocks.startAgent).toHaveBeenCalledOnce())
-    mocks.fail('agent failed')
-
-    await vi.waitFor(() => expect(root.classList.contains('busy')).toBe(false))
-    expect(root.querySelector('.ai-thread')?.textContent).toContain('agent failed')
-    expect(mocks.startAgent.mock.calls[0][0]).toMatchObject({ cleanupProjectPath: true })
-    expect(mocks.invoke).toHaveBeenCalledWith('review_branch_context_release', {
-      path: '/managed/origin/feat/failure',
-    })
     root.remove()
   })
 
@@ -285,7 +210,6 @@ describe('AI chat agent follow-ups', () => {
       conversationKey: 'tech-review:/work/repo:feat/one',
       conversationTitle: 'repo · feat/one',
       conversationBranch: 'feat/one',
-      conversationCommit: '1111111111111111111111111111111111111111',
       inject: { role: 'assistant', content: 'Review for branch one' },
     } }))
     await vi.waitFor(() => expect(root.querySelector('.ai-thread')?.textContent).toContain('Review for branch one'))
@@ -293,7 +217,7 @@ describe('AI chat agent follow-ups', () => {
     const input = root.querySelector<HTMLTextAreaElement>('.ai-input')!
     input.value = 'Analyze branch one further'
     root.querySelector<HTMLButtonElement>('.ai-send')!.click()
-    await vi.waitFor(() => expect(mocks.startAgent).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(mocks.askReview).toHaveBeenCalledOnce())
 
     window.dispatchEvent(new CustomEvent(AI_ASK_EVENT, { detail: {
       text: '',
@@ -302,15 +226,14 @@ describe('AI chat agent follow-ups', () => {
       conversationKey: 'tech-review:/work/repo:feat/two',
       conversationTitle: 'repo · feat/two',
       conversationBranch: 'feat/two',
-      conversationCommit: '2222222222222222222222222222222222222222',
       inject: { role: 'assistant', content: 'Review for branch two' },
     } }))
     await Promise.resolve()
     expect(root.querySelector('.ai-thread')?.textContent).toContain('Review for branch one')
     expect(root.querySelector('.ai-thread')?.textContent).not.toContain('Review for branch two')
 
-    mocks.emitChunk('Completed analysis for branch one')
-    mocks.finish()
+    mocks.answerChunk('Completed analysis for branch one')
+    mocks.answer(null)
     await vi.waitFor(() => expect(root.querySelector('.ai-thread')?.textContent).toContain('Review for branch two'))
 
     const history = root.querySelector<HTMLSelectElement>('[data-testid="ai-history-select"]')!
@@ -318,13 +241,6 @@ describe('AI chat agent follow-ups', () => {
     history.dispatchEvent(new Event('change'))
     expect(root.querySelector('.ai-thread')?.textContent).toContain('Completed analysis for branch one')
     expect(root.querySelector('.ai-thread')?.textContent).not.toContain('Review for branch two')
-    input.value = 'Resume branch one'
-    root.querySelector<HTMLButtonElement>('.ai-send')!.click()
-    await vi.waitFor(() => expect(mocks.startAgent).toHaveBeenCalledTimes(2))
-    expect(mocks.startAgent.mock.calls[1][0]).toMatchObject({ sessionId: 'session-1' })
-    mocks.finish()
-    await vi.waitFor(() => expect(root.classList.contains('busy')).toBe(false))
-    expect(mocks.invoke.mock.calls.some(([command, args]) => command === 'review_branch_context_release' && (args as { path?: string }).path === '/managed/feat/one')).toBe(true)
     root.remove()
   })
 
@@ -338,8 +254,8 @@ describe('AI chat agent follow-ups', () => {
         'tech-review:/work/repo:feat/two': [{ role: 'assistant', content: 'Review for branch two' }],
       },
       contexts: {
-        'tech-review:/work/repo:feat/one': { projectPath: '/work/repo', agentType: 'claude', title: 'repo · feat/one', branch: 'feat/one', commit: '1111111111111111111111111111111111111111' },
-        'tech-review:/work/repo:feat/two': { projectPath: '/work/repo', agentType: 'codex', title: 'repo · feat/two', branch: 'feat/two', commit: '1111111111111111111111111111111111111111' },
+        'tech-review:/work/repo:feat/one': { projectPath: '/work/repo', agentType: 'claude', title: 'repo · feat/one', branch: 'feat/one' },
+        'tech-review:/work/repo:feat/two': { projectPath: '/work/repo', agentType: 'codex', title: 'repo · feat/two', branch: 'feat/two' },
       },
     }))
     const memoryRepo = { list: vi.fn(async () => []) } as unknown as MemoryRepository
@@ -358,7 +274,7 @@ describe('AI chat agent follow-ups', () => {
     history.dispatchEvent(new Event('change'))
     expect(root.querySelector('.ai-thread')?.textContent).toContain('Review for branch one')
     expect(root.querySelector('.ai-thread')?.textContent).not.toContain('Review for branch two')
-    expect(mocks.startAgent).not.toHaveBeenCalled()
+    expect(mocks.askReview).not.toHaveBeenCalled()
 
     root.querySelector<HTMLButtonElement>('[data-testid="ai-history-delete"]')!.click()
     expect(Array.from(history.options).map(option => option.textContent)).toEqual([
@@ -372,60 +288,6 @@ describe('AI chat agent follow-ups', () => {
       const latest = JSON.parse(saves.at(-1)?.[1]?.content as string)
       expect(latest.conversations['tech-review:/work/repo:feat/one']).toBeUndefined()
       expect(latest.conversations['tech-review:/work/repo:feat/two']).toHaveLength(1)
-    })
-    expect(mocks.invoke.mock.calls.some(([command, args]) => command === 'review_branch_context_release' && (args as { path?: string }).path === '/work/repo')).toBe(true)
-    root.remove()
-  })
-
-  it('fetches and updates a review conversation to a newer branch commit', async () => {
-    mocks.setLoadedHistory(JSON.stringify({
-      version: 2,
-      activeConversation: 'tech-review:/work/repo:origin/feat/review',
-      conversations: {
-        'tech-review:/work/repo:origin/feat/review': [{ role: 'assistant', content: 'Original review' }],
-      },
-      contexts: {
-        'tech-review:/work/repo:origin/feat/review': {
-          projectPath: '/work/repo',
-          agentType: 'codex',
-          title: 'repo · origin/feat/review',
-          branch: 'origin/feat/review',
-          commit: '1111111111111111111111111111111111111111',
-          sessionId: 'old-session',
-          sessionAgent: 'codex',
-          sessionCommit: '1111111111111111111111111111111111111111',
-          evidence: ['Read: old.ts'],
-        },
-      },
-    }))
-    const memoryRepo = { list: vi.fn(async () => []) } as unknown as MemoryRepository
-    const root = createAiChat(memoryRepo)
-    document.body.appendChild(root)
-    await vi.waitFor(() => expect(root.querySelector('.ai-thread')?.textContent).toContain('Original review'))
-
-    root.querySelector<HTMLButtonElement>('[data-testid="ai-history-refresh"]')!.click()
-    await vi.waitFor(() => expect(root.querySelector('.ai-thread')?.textContent).toContain('2222222'))
-    expect(mocks.invoke).toHaveBeenCalledWith('review_branch_context_check', {
-      repoPath: '/work/repo',
-      reference: 'origin/feat/review',
-      commit: '1111111111111111111111111111111111111111',
-    })
-    expect(mocks.invoke).toHaveBeenCalledWith('review_branch_context_update', {
-      repoPath: '/work/repo',
-      reference: 'origin/feat/review',
-    })
-    expect(mocks.invoke).toHaveBeenCalledWith('review_branch_context_release', {
-      path: '/managed/origin/feat/review',
-    })
-    await vi.waitFor(() => {
-      const saves = mocks.invoke.mock.calls.filter(([command]) => command === 'chat_history_save')
-      const latest = JSON.parse(saves.at(-1)?.[1]?.content as string)
-      const context = latest.contexts['tech-review:/work/repo:origin/feat/review']
-      expect(context.commit).toBe('2222222222222222222222222222222222222222')
-      expect(context.sessionId).toBeUndefined()
-      expect(context.sessionAgent).toBeUndefined()
-      expect(context.sessionCommit).toBeUndefined()
-      expect(context.evidence).toEqual([])
     })
     root.remove()
   })

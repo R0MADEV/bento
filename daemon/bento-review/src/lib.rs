@@ -28,6 +28,7 @@ pub mod stream;
 pub mod pr;
 pub mod pr_comment;
 pub mod pr_discussion;
+pub mod question;
 pub mod plan;
 pub mod prompt;
 pub mod rebase;

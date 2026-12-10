@@ -6,7 +6,7 @@ import { agentLabel, type AgentType } from '../../core/ai/config'
 import type { MultiAgentReviewRun } from '../../core/ai/techReview'
 import { buildReviewDocument, buildReviewOverview, resolveReviewFollowUpSession, type FollowUpSession } from './reviewDocument'
 import { runReviewOnEngine } from './reviewEngineRun'
-import { askAi } from '../../ui/askAi'
+import { askAboutReview } from '../../ui/askAi'
 import { techReviewConversationKey } from '../../core/ai/chatHistory'
 import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import type { ReviewChangeFile } from './reviewFormat'
@@ -114,7 +114,6 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
     })
     aiReviewBtn.disabled = true
     aiReviewBtn.title = reviewT('reviewing')
-    const reviewEvidence: string[] = []
 
     // Progress box visible from the start
     const progressBox = document.createElement('div')
@@ -173,7 +172,15 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
       }))
       state.showReviewDrawer()
       const followUpAgent = sessionAgent ?? reviewAgent
-      askAi('', false, undefined, undefined, { role: 'assistant', content }, reviewRepoPath, followUpAgent, reviewConversationKey, `${reviewProjectName} · ${reviewBranch}`, reviewBranch, reviewCommit, followUpSession.sessionId ?? undefined, sessionAgent ?? undefined, reviewEvidence)
+      askAboutReview({
+        content,
+        repoPath: reviewRepoPath,
+        agent: followUpAgent,
+        key: reviewConversationKey,
+        title: `${reviewProjectName} · ${reviewBranch}`,
+        branch: reviewBranch,
+        runId: reviewRunId,
+      })
     }
     let reviewCommit = ''
     // Identifies this run among the project's saved reviews: the daemon names
@@ -250,15 +257,8 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
           onRun: (_run, runs) => { lastBatchRuns = runs; persistReviewCheckpoint() },
           onRunId: runId => { reviewRunId = runId },
           onStatus: text => { progressStatus.textContent = text },
-          // What the agent looked at is both the progress line and the
-          // evidence the follow-up chat is given. Redacted, because a tool
-          // call can carry a token in an argument, and deduped, because an
-          // agent reads the same file many times.
-          onTool: tool => {
-            const safeTool = tool.slice(0, 1_000)
-            if (!reviewEvidence.includes(safeTool)) reviewEvidence.push(safeTool)
-            progressStatus.textContent = safeTool
-          },
+          // What the agent is looking at, as the progress line.
+          onTool: tool => { progressStatus.textContent = tool.slice(0, 1_000) },
           onChunk: text => {
             progressStream.textContent = ((progressStream.textContent ?? '') + text).slice(-40_000)
             progressStream.scrollTop = progressStream.scrollHeight

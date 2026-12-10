@@ -76,16 +76,27 @@ async fn answer_with(cp: &Checkpoint, cwd: &str, agent: &str, question: &str, tx
         bento_sessions::resumable_in_place(&bento_sessions::AgentRecord::to_resume(&session_agent, Some(sid), None, cwd.to_string()))
     });
     let first_agent = if resumable.is_some() { session_agent.as_str() } else { agent };
-    let prompt = fresh_prompt(cp, cwd, question);
+    let prompt = bento_review::question::fresh_prompt(cp, question);
+    // A fresh agent reads the branch as it was reviewed, not whatever is
+    // checked out now (`bento_review::question::workspace_of`).
+    let workspace = bento_review::question::workspace_of(cp);
+    let fresh_cwd = workspace.as_ref().map(|w| w.path.clone()).unwrap_or_else(|| cwd.to_string());
     let result = attempts(first_agent, resumable.as_deref(), |who, session| {
-        // A resumed session already has the review: it only needs the question.
-        let text = if session.is_some() { question.to_string() } else { prompt.clone() };
-        let (cwd, tx) = (cwd.to_string(), tx.clone());
+        // A resumed session already has the review: it only needs the question,
+        // and it goes on where it was made.
+        let (text, dir) = match session {
+            Some(_) => (question.to_string(), cwd.to_string()),
+            None => (prompt.clone(), fresh_cwd.clone()),
+        };
+        let tx = tx.clone();
         async move {
-            bento_review::agents::run_collecting(&who, &cwd, &text, session.as_deref(), true, &tx).await.map(|_| ())
+            bento_review::agents::run_collecting(&who, &dir, &text, session.as_deref(), true, &tx).await.map(|_| ())
         }
     })
     .await;
+    if let Some(workspace) = workspace {
+        let _ = bento_review::worktree::release_managed_context_path(std::path::Path::new(&workspace.path));
+    }
     // The reason goes down the same channel as the answer: without it a
     // failed ask showed nothing at all and read as the agent ignoring you.
     if let Err(reason) = result {
@@ -116,21 +127,6 @@ where
         }
     }
     Err(last)
-}
-
-/// The question with the saved analysis around it, for an agent that has not
-/// seen the review.
-fn fresh_prompt(cp: &Checkpoint, cwd: &str, question: &str) -> String {
-    let base = cp.branch.as_deref().unwrap_or(&cp.base);
-    let project = std::path::Path::new(cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| cwd.to_string());
-    let review_content = &cp.content;
-    format!(
-        "Eres un revisor de código experto. Acabas de analizar el diff del proyecto \"{project}\" \
-        desde la rama \"{base}\". Tu análisis previo fue:\n\n\
-        <analisis_previo>\n{review_content}\n</analisis_previo>\n\n\
-        El desarrollador tiene la siguiente pregunta. Responde en español, de forma concisa y técnica.\n\n\
-        Pregunta: {question}"
-    )
 }
 
 pub async fn ask_handler(

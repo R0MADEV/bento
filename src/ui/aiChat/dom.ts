@@ -14,7 +14,6 @@ export interface AiChatDom {
   modal: HTMLElement
   header: HTMLElement
   historySelect: HTMLSelectElement
-  historyRefreshBtn: HTMLButtonElement
   providerSelect: HTMLSelectElement
   modeBadge: HTMLElement
   agentSelect: HTMLSelectElement
@@ -59,11 +58,6 @@ export function buildAiChatDom(root: HTMLElement): AiChatDom {
   historySelect.dataset.testid = 'ai-history-select'
   historySelect.title = i18nT('common.chatHistory')
 
-  const historyRefreshBtn = document.createElement('button')
-  historyRefreshBtn.className = 'ai-icon-btn hidden'
-  historyRefreshBtn.dataset.testid = 'ai-history-refresh'
-  historyRefreshBtn.title = i18nT('common.updateReviewedBranch')
-  historyRefreshBtn.innerHTML = icon('refresh')
 
   const providerSelect = document.createElement('select')
   providerSelect.className = 'ai-select'
@@ -114,7 +108,7 @@ export function buildAiChatDom(root: HTMLElement): AiChatDom {
   closeBtn.title = i18nT('common.close')
   closeBtn.innerHTML = icon('x')
 
-  header.append(historySelect, historyRefreshBtn, providerSelect, modeBadge, agentSelect, reviewAgentBadge, modelSelect, modelList, expandBtn, settingsBtn, clearBtn, closeBtn)
+  header.append(historySelect, providerSelect, modeBadge, agentSelect, reviewAgentBadge, modelSelect, modelList, expandBtn, settingsBtn, clearBtn, closeBtn)
 
   // ── Settings: base URL + API key ─────────────────────────────────────────
   const settings = document.createElement('div')
@@ -178,7 +172,7 @@ export function buildAiChatDom(root: HTMLElement): AiChatDom {
 
   modal.append(header, settings, thread, inputRow)
 
-  return { toggle, modal, header, historySelect, historyRefreshBtn, providerSelect, modeBadge, agentSelect, reviewAgentBadge, modelSelect, modelList, expandBtn, settingsBtn, clearBtn, closeBtn, settings, baseUrlInput, keyInput, systemInput, agentExecutableInput, agentArgsInput, vaultNotice, thread, inputRow, templatesBtn, input, sendBtn }
+  return { toggle, modal, header, historySelect, providerSelect, modeBadge, agentSelect, reviewAgentBadge, modelSelect, modelList, expandBtn, settingsBtn, clearBtn, closeBtn, settings, baseUrlInput, keyInput, systemInput, agentExecutableInput, agentArgsInput, vaultNotice, thread, inputRow, templatesBtn, input, sendBtn }
 }
 
 function labeled(text: string, field: HTMLElement): HTMLElement {

@@ -10,6 +10,7 @@ interface StoredCheckpoint {
   branch?: string | null
   session_id?: string | null
   session_agent?: string | null
+  run_id?: string | null
 }
 
 // Reads a saved review from the store shared with the daemon and the CLI,
@@ -27,6 +28,7 @@ export async function loadReviewCheckpoint(repoPath: string, branch: string, loc
       branch: stored.branch ?? branch,
       sessionId: stored.session_id ?? null,
       sessionAgent: (stored.session_agent ?? null) as AgentType | null,
+      runId: stored.run_id ?? null,
     }
   }
   return parseReviewCheckpoint(localRaw)

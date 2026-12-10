@@ -2,15 +2,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeLocalStorage } from '../../helpers/localStorage'
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(async () => null as unknown), askAi: vi.fn() }))
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(async () => null as unknown), askAboutReview: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
-vi.mock('../../../src/ui/askAi', () => ({ askAi: mocks.askAi }))
+vi.mock('../../../src/ui/askAi', () => ({ askAboutReview: mocks.askAboutReview }))
 
 import { buildReviewDrawerActions } from '../../../src/panels/review/reviewDrawerActions'
 
 const SAVED = {
   content: '# Hallazgos', commit: 'abc1234567', branch: 'feat/x',
-  session_id: null, session_agent: null,
+  session_id: null, session_agent: null, run_id: 'run-5',
 }
 
 function setup(over: { movedOn?: boolean } = {}) {
@@ -36,7 +36,7 @@ function setup(over: { movedOn?: boolean } = {}) {
 }
 
 describe('reopening a saved review', () => {
-  beforeEach(() => { mocks.askAi.mockReset() })
+  beforeEach(() => { mocks.askAboutReview.mockReset() })
 
   it('warns that the branch moved since it was made', async () => {
     const { dom, actions } = setup({ movedOn: true })
@@ -56,5 +56,15 @@ describe('reopening a saved review', () => {
 
     expect(dom.reviewDrawerBody.querySelector('.review-stale')).toBeNull()
     expect(dom.reviewDrawerBody.textContent).toContain('Hallazgos')
+  })
+
+  it('opens the follow-up chat on that saved run', async () => {
+    const { actions } = setup()
+
+    await actions.openSavedReview()
+
+    expect(mocks.askAboutReview).toHaveBeenCalledWith(expect.objectContaining({
+      content: '# Hallazgos', repoPath: '/repo', branch: 'feat/x', runId: 'run-5',
+    }))
   })
 })
