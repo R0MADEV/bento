@@ -1,15 +1,31 @@
 import { reviewT } from './i18n'
 import { esc, highlightCode, wordDiff } from './reviewFormat'
-import { loadSplitRows, type SplitRow } from '../../core/git/splitDiff'
+import { loadDiffLines, loadSplitRows, type DiffLine, type SplitRow } from '../../core/git/splitDiff'
 
 // Pintar el diff de un archivo, en línea o a dos columnas. Lo que cambia entre
 // los dos modos es solo cómo se colocan las líneas: el resto (anclas para
 // comentar, selección por rango) es igual, y por eso reciben los mismos
 // ganchos desde el panel.
 
-// Fired (bubbling) once a side-by-side body has its rows, which come from the
-// backend after the body is already in the DOM.
-export const SPLIT_READY_EVENT = 'bento:split-ready'
+// Fired (bubbling) once a body has its lines, which come from the backend
+// after the body is already in the DOM.
+export const DIFF_READY_EVENT = 'bento:diff-ready'
+
+// The lines are counted in Rust (`bento_review::diff_lines`), shared with the
+// CLI and the phone page, so they land after the body is in the DOM: whoever
+// places comments on them waits for DIFF_READY_EVENT. Without them the body
+// shows the raw patch, which has no line to comment on rather than a wrong one.
+function whenLinesArrive<T>(container: HTMLElement, chunk: string, lines: Promise<T>, fill: (lines: T) => void): void {
+  void lines
+    .then(fill)
+    .catch(() => {
+      const raw = document.createElement('pre')
+      raw.className = 'review-diff-raw'
+      raw.textContent = chunk
+      container.replaceChildren(raw)
+    })
+    .finally(() => container.dispatchEvent(new Event(DIFF_READY_EVENT, { bubbles: true })))
+}
 
 export interface FileDiffDeps {
   makeLineForm: (filePath: string, line: number, startLine?: number) => HTMLElement
@@ -26,36 +42,6 @@ export function buildFileDiffRenderers(deps: FileDiffDeps): {
     container.dataset.filepath = filePath
     const ext = filePath.split('.').pop() ?? ''
     const rangeSelector = createLineRangeSelector(container, filePath, anchorWrap => anchorWrap)
-
-    // Parse diff into typed entries for two-pass rendering with word diff
-    type UEntry =
-      | { kind: 'hunk'; raw: string }
-      | { kind: 'meta' }
-      | { kind: 'add'; lineNo: number; code: string }
-      | { kind: 'del'; code: string }
-      | { kind: 'ctx'; lineNo: number; code: string }
-
-    const entries: UEntry[] = []
-    let newLine = 0
-    for (const raw of chunk.split('\n')) {
-      const isAdd = raw.startsWith('+') && !raw.startsWith('+++')
-      const isDel = raw.startsWith('-') && !raw.startsWith('---')
-      const isHunk = raw.startsWith('@@')
-      const isMeta = raw.startsWith('diff ') || raw.startsWith('index ') || raw.startsWith('--- ') || raw.startsWith('+++ ')
-      if (isHunk) {
-        const m = raw.match(/@@ -\d+(?:,\d+)? \+(\d+)/)
-        if (m) newLine = parseInt(m[1], 10) - 1
-        entries.push({ kind: 'hunk', raw })
-      } else if (isMeta) {
-        entries.push({ kind: 'meta' })
-      } else if (isDel) {
-        entries.push({ kind: 'del', code: raw.slice(1) })
-      } else if (isAdd) {
-        entries.push({ kind: 'add', lineNo: ++newLine, code: raw.slice(1) })
-      } else {
-        entries.push({ kind: 'ctx', lineNo: ++newLine, code: raw.slice(1) })
-      }
-    }
 
     // El HTML de todas las líneas se junta y se asigna de una vez al final:
     // cada línea hacía su propio `innerHTML`, o sea dos mil parseos de HTML
@@ -74,36 +60,53 @@ export function buildFileDiffRenderers(deps: FileDiffDeps): {
       )
     }
 
-    let i = 0
-    while (i < entries.length) {
-      const e = entries[i]
-      if (e.kind === 'meta') { i++; continue }
-      if (e.kind === 'hunk') {
-        html.push(
-          '<div class="review-diff-line-wrap"><div class="tasks-diff-code-line tasks-diff-hunk">'
-          + `<span><span class="tasks-diff-line-no"></span>${esc(e.raw)}</span></div></div>`,
-        )
-        i++; continue
-      }
-      if (e.kind === 'ctx') {
-        mkWrap(e.lineNo, ' ', highlightCode(e.code, ext), '')
-        i++; continue
-      }
-      // Collect consecutive del then add block, apply word diff for paired lines
-      const dels: string[] = []
-      while (i < entries.length && entries[i].kind === 'del') { dels.push((entries[i] as { kind: 'del'; code: string }).code); i++ }
-      const adds: { lineNo: number; code: string }[] = []
-      while (i < entries.length && entries[i].kind === 'add') { adds.push(entries[i] as { kind: 'add'; lineNo: number; code: string }); i++ }
-      for (let j = 0; j < dels.length; j++) {
-        const lineHtml = (adds[j] !== undefined) ? wordDiff(dels[j], adds[j].code).oldHtml : highlightCode(dels[j], ext)
+    // A change block: what was removed, then what replaced it, paired line by
+    // line for the word diff.
+    const paintChange = (removed: DiffLine[], added: DiffLine[]): void => {
+      for (let j = 0; j < removed.length; j++) {
+        const pair = added[j]
+        const lineHtml = pair ? wordDiff(removed[j].text, pair.text).oldHtml : highlightCode(removed[j].text, ext)
         mkWrap(null, '-', lineHtml, 'tasks-diff-line-del')
       }
-      for (let j = 0; j < adds.length; j++) {
-        const lineHtml = (dels[j] !== undefined) ? wordDiff(dels[j], adds[j].code).newHtml : highlightCode(adds[j].code, ext)
-        mkWrap(adds[j].lineNo, '+', lineHtml, 'tasks-diff-line-add')
+      for (let j = 0; j < added.length; j++) {
+        const pair = removed[j]
+        const lineHtml = pair ? wordDiff(pair.text, added[j].text).newHtml : highlightCode(added[j].text, ext)
+        mkWrap(added[j].newNo, '+', lineHtml, 'tasks-diff-line-add')
       }
     }
-    container.innerHTML = html.join('')
+
+    const fill = (lines: DiffLine[]): void => {
+      let removed: DiffLine[] = []
+      let added: DiffLine[] = []
+      const flush = (): void => {
+        paintChange(removed, added)
+        removed = []
+        added = []
+      }
+      for (const line of lines) {
+        if (line.kind === 'removed') {
+          // A removal after additions starts a new change block.
+          if (added.length > 0) flush()
+          removed.push(line)
+          continue
+        }
+        if (line.kind === 'added') { added.push(line); continue }
+        flush()
+        // Git's own header isn't code: the file's summary already names it.
+        if (line.kind === 'header') continue
+        if (line.kind === 'hunk') {
+          html.push(
+            '<div class="review-diff-line-wrap"><div class="tasks-diff-code-line tasks-diff-hunk">'
+            + `<span><span class="tasks-diff-line-no"></span>${esc(line.text)}</span></div></div>`,
+          )
+          continue
+        }
+        mkWrap(line.newNo, ' ', highlightCode(line.text, ext), '')
+      }
+      flush()
+      container.innerHTML = html.join('')
+    }
+
     // El botón de comentar, por delegación: dos mil escuchas era una por
     // línea, y con el bloque armado de golpe ya no hay dónde colgarlas.
     container.addEventListener('mousedown', event => {
@@ -114,6 +117,7 @@ export function buildFileDiffRenderers(deps: FileDiffDeps): {
       event.preventDefault()
       rangeSelector.start(line)
     })
+    whenLinesArrive(container, chunk, loadDiffLines(chunk), fill)
     return container
   }
 
@@ -181,20 +185,7 @@ export function buildFileDiffRenderers(deps: FileDiffDeps): {
       }
     }
 
-    // The rows are counted in Rust, shared with the CLI and the phone page, so
-    // they land after the body is in the DOM: whoever places comments on its
-    // lines waits for SPLIT_READY_EVENT. Without rows the file falls back to
-    // the unified view rather than staying blank.
-    void loadSplitRows(chunk)
-      .then(rows => {
-        fill(rows)
-        container.dispatchEvent(new Event(SPLIT_READY_EVENT, { bubbles: true }))
-      })
-      .catch(() => {
-        const unified = buildFileDiff(chunk, filePath)
-        container.replaceWith(unified)
-        unified.dispatchEvent(new Event(SPLIT_READY_EVENT, { bubbles: true }))
-      })
+    whenLinesArrive(container, chunk, loadSplitRows(chunk), fill)
     return container
   }
 

@@ -6,7 +6,7 @@ import { filterReviewFiles } from '../../core/review/fileFilter'
 import { reviewFileTree, type TreeEntry } from '../../core/review/fileTree'
 import type { FilterCounts } from '../../generated/bindings/FilterCounts'
 import { buildCommentInputRow } from './ReviewCommentBubble'
-import { buildFileDiffRenderers, SPLIT_READY_EVENT } from './reviewFileDiff'
+import { buildFileDiffRenderers, DIFF_READY_EVENT } from './reviewFileDiff'
 
 export interface ReviewDiffDom {
   diffView: HTMLElement
@@ -391,9 +391,9 @@ export function buildReviewDiffView(dom: ReviewDiffDom, state: ReviewDiffState):
     state.updateCommentNav()
   }
 
-  // A side-by-side body gets its rows after it was built; until then its lines
-  // aren't there and its comments would land as orphans. Place them again.
-  diffView.addEventListener(SPLIT_READY_EVENT, () => injectExistingComments())
+  // A body gets its lines after it was built; until then they aren't there
+  // and its comments would land as orphans. Place them again.
+  diffView.addEventListener(DIFF_READY_EVENT, () => injectExistingComments())
 
   return { renderFiles, applyVisibility, injectExistingComments, updateCommentBadges }
 }

@@ -48,29 +48,6 @@ function switchPRTab(name){
   if(name==='comments') loadPRComments();
 }
 
-// A qué fichero y a qué línea del fichero nuevo corresponde cada fila del
-// diff, o null donde GitHub no ancla nada: las cabeceras y las líneas borradas,
-// que ya no están en la versión nueva.
-function diffAnchors(text){
-  const anchors=[];
-  let file=null,line=0,inHunk=false;
-  for(const raw of text.split('\n')){
-    if(raw.startsWith('diff --git')){
-      const match=raw.match(/ b\/(.+)$/);
-      file=match?match[1]:null;inHunk=false;anchors.push(null);continue;
-    }
-    if(raw.startsWith('@@')){
-      const match=raw.match(/\+(\d+)/);
-      line=match?parseInt(match[1],10):0;inHunk=true;anchors.push(null);continue;
-    }
-    if(!inHunk||!file||raw.startsWith('+++')||raw.startsWith('---')){anchors.push(null);continue;}
-    if(raw.startsWith('-')){anchors.push(null);continue;}
-    anchors.push({file,line});
-    line++;
-  }
-  return anchors;
-}
-
 // Un toque en una línea comentable la comenta. El cuerpo por `prompt`, como el
 // resto de lo que se escribe desde el teléfono.
 async function commentOnLine(anchor){
@@ -158,37 +135,29 @@ let prDiffText=null;
 // (cambiar de vista, otro PR), el que llega tarde no pisa al nuevo.
 let prDiffPaint=0;
 
-// Lo comentable se marca aquí y no en `renderDiff`, que lo comparten la review
-// y el PR y solo aquí hay un PR al que comentar. En dos columnas la fila que
-// se comenta es la celda de la derecha, que es la del fichero nuevo.
+// Lo comentable se marca aquí y no al pintar el diff, que lo comparten la
+// review y el PR y solo aquí hay un PR al que comentar. Las dos vistas marcan
+// con `data-line` lo que GitHub deja comentar (en dos columnas, la celda de la
+// derecha, que es la del fichero nuevo); los comentarios van bajo su fila.
 async function paintPRDiff(text){
   prDiffText=text;
   const turn=++prDiffPaint;
-  const {html,split}=await diffHtml(text);
+  const {html}=await diffHtml(text);
   if(turn!==prDiffPaint)return;
   const el=document.getElementById('rv-pr-diff-content');
   el.innerHTML=html;
 
   // Their line is the daemon's to say (`anchor`, `bento_review::pr::comment_line`).
   const commentsOf=(file,line)=>prLineComments.filter(c=>c.path===file && c.anchor===line);
-  const wire=(row,anchor,under)=>{
+  for(const row of el.querySelectorAll('[data-line]')){
+    const anchor={file:row.dataset.file,line:parseInt(row.dataset.line,10)};
     row.classList.add('dl-commentable');
     row.onclick=()=>commentOnLine(anchor);
     const mine=commentsOf(anchor.file,anchor.line);
-    if(mine.length)under.insertAdjacentHTML('afterend',mine.map(commentRow).join(''));
-  };
-
-  if(split){
-    for(const cell of el.querySelectorAll('.split-cell[data-line]')){
-      wire(cell,{file:cell.dataset.file,line:parseInt(cell.dataset.line,10)},cell.parentElement);
-    }
-    return;
+    if(!mine.length)continue;
+    const under=row.closest('.split-row')||row;
+    under.insertAdjacentHTML('afterend',mine.map(commentRow).join(''));
   }
-  const anchors=diffAnchors(text);
-  [...el.children].forEach((row,index)=>{
-    const anchor=anchors[index];
-    if(anchor)wire(row,anchor,row);
-  });
 }
 
 async function loadPRDiff(){

@@ -117,6 +117,7 @@
 .dl-hunk{background:rgba(167,139,250,.08);color:#a78bfa}
 .dl-ctx{color:var(--fg)}
 .dl-hdr{color:var(--dim)}
+.dl-raw{margin:0;color:var(--dim);white-space:pre;overflow-x:auto}
 
 /* ── PR overlay sub-tabs ──────────────── */
 #rv-pr-subtabs{display:flex;border-bottom:1px solid var(--b);flex-shrink:0}

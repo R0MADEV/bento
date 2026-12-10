@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(async (_cmd: string, _args?: unknown) => [] as unknown) }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 
-import { buildFileDiffRenderers, SPLIT_READY_EVENT } from '../../../src/panels/review/reviewFileDiff'
+import { buildFileDiffRenderers, DIFF_READY_EVENT } from '../../../src/panels/review/reviewFileDiff'
 
 const flush = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
 
@@ -17,6 +17,20 @@ const SPLIT_ROWS = [
   { left: line('removed', 2, null, 'const viejo = 2'), right: line('added', null, 2, 'const nuevo = 2') },
   { left: null, right: line('added', null, 3, 'const extra = 3') },
 ]
+
+// What `git_diff_lines` answers for DIFF: the same count, in one column.
+const LINES = [
+  line('hunk', null, null, '@@ -1,3 +1,4 @@'),
+  line('context', 1, 1, 'const sin = 1'),
+  line('removed', 2, null, 'const viejo = 2'),
+  line('added', null, 2, 'const nuevo = 2'),
+  line('added', null, 3, 'const extra = 3'),
+]
+
+// The core's answer to each command, so either view can ask.
+function backend(): void {
+  mocks.invoke.mockImplementation(async (cmd: string) => cmd === 'git_diff_lines' ? LINES : SPLIT_ROWS)
+}
 
 const DIFF = [
   '@@ -1,3 +1,4 @@',
@@ -35,9 +49,11 @@ function setup() {
 }
 
 describe('file diff renderers', () => {
-  it('marks added and removed lines in the unified view', () => {
+  it('marks added and removed lines in the unified view', async () => {
+    backend()
     const { renderers } = setup()
     const el = renderers.buildFileDiff(DIFF, 'src/a.ts')
+    await flush()
     expect(el.querySelectorAll('.tasks-diff-line-add')).toHaveLength(2)
     expect(el.querySelectorAll('.tasks-diff-line-del')).toHaveLength(1)
   })
@@ -48,10 +64,34 @@ describe('file diff renderers', () => {
     expect(renderers.buildFileDiffSideBySide(DIFF, 'src/a.ts').dataset.filepath).toBe('src/a.ts')
   })
 
-  it('numbers the lines of the new file, not of the diff', () => {
+  it('numbers the unified view with the shared count and says when it is in', async () => {
+    backend()
     const { renderers } = setup()
-    const lines = [...renderers.buildFileDiff(DIFF, 'src/a.ts').querySelectorAll<HTMLElement>('[data-line]')]
-    expect(lines.map(l => l.dataset.line)).toEqual(['1', '2', '3'])
+    const el = renderers.buildFileDiff(DIFF, 'src/a.ts')
+    const ready = vi.fn()
+    el.addEventListener(DIFF_READY_EVENT, ready)
+    await flush()
+
+    expect(mocks.invoke).toHaveBeenCalledWith('git_diff_lines', { patch: DIFF })
+    const numbers: string[] = []
+    for (const l of el.querySelectorAll<HTMLElement>('[data-line]')) numbers.push(l.dataset.line ?? '')
+    expect(numbers).toEqual(['1', '2', '3'])
+    expect(ready).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not count git notes as lines: the shared count is what anchors comments', async () => {
+    // `\ No newline at end of file` is about the line before; counting it
+    // put every later comment one line off.
+    mocks.invoke.mockResolvedValue([
+      line('hunk', null, null, '@@ -1 +1,2 @@'),
+      line('removed', 1, null, 'a'),
+      line('added', null, 1, 'b'),
+      line('added', null, 2, 'c'),
+    ])
+    const { renderers } = setup()
+    const el = renderers.buildFileDiff('@@ -1 +1,2 @@\n-a\n\\ No newline at end of file\n+b\n+c', 'src/a.ts')
+    await flush()
+    expect(el.querySelector<HTMLElement>('[data-line="2"]')?.textContent).toContain('c')
   })
 
   it('draws the side-by-side view from the shared rows and says when they are in', async () => {
@@ -59,7 +99,7 @@ describe('file diff renderers', () => {
     const { renderers } = setup()
     const el = renderers.buildFileDiffSideBySide(DIFF, 'src/a.ts')
     const ready = vi.fn()
-    el.addEventListener(SPLIT_READY_EVENT, ready)
+    el.addEventListener(DIFF_READY_EVENT, ready)
     await flush()
 
     expect(mocks.invoke).toHaveBeenCalledWith('git_diff_split_rows', { patch: DIFF })
@@ -71,18 +111,21 @@ describe('file diff renderers', () => {
     expect(ready).toHaveBeenCalledTimes(1)
   })
 
-  it('falls back to the unified view when the rows cannot be had', async () => {
+  it('shows the raw patch, without anchors, when the lines cannot be had', async () => {
     mocks.invoke.mockRejectedValue(new Error('no backend'))
     const { renderers } = setup()
-    const parent = document.createElement('div')
+    const split = renderers.buildFileDiffSideBySide(DIFF, 'src/a.ts')
+    const unified = renderers.buildFileDiff(DIFF, 'src/a.ts')
     const ready = vi.fn()
-    parent.addEventListener(SPLIT_READY_EVENT, ready)
-    parent.append(renderers.buildFileDiffSideBySide(DIFF, 'src/a.ts'))
+    split.addEventListener(DIFF_READY_EVENT, ready)
+    unified.addEventListener(DIFF_READY_EVENT, ready)
     await flush()
 
-    expect(parent.querySelector('.review-split-row')).toBeNull()
-    expect(parent.querySelectorAll('.tasks-diff-line-add')).toHaveLength(2)
-    expect(ready).toHaveBeenCalledTimes(1)
+    for (const el of [split, unified]) {
+      expect(el.querySelector('[data-line]')).toBeNull()
+      expect(el.querySelector('.review-diff-raw')?.textContent).toBe(DIFF)
+    }
+    expect(ready).toHaveBeenCalledTimes(2)
   })
 
   it('wires drag-to-select in both views', () => {
@@ -92,17 +135,22 @@ describe('file diff renderers', () => {
     expect(createLineRangeSelector).toHaveBeenCalledTimes(2)
   })
 
-  it('renders an empty diff without throwing', () => {
+  it('renders an empty diff without throwing', async () => {
+    mocks.invoke.mockResolvedValue([])
     const { renderers } = setup()
-    expect(renderers.buildFileDiff('', 'src/a.ts').querySelectorAll('.tasks-diff-line-add')).toHaveLength(0)
+    const el = renderers.buildFileDiff('', 'src/a.ts')
+    await flush()
+    expect(el.querySelectorAll('.tasks-diff-line-add')).toHaveLength(0)
   })
 })
 describe('cómo se arma el bloque', () => {
-  it('lo monta de una vez y engancha el botón por delegación', () => {
+  it('lo monta de una vez y engancha el botón por delegación', async () => {
     // Una escucha por línea eran dos mil escuchas por fichero. Con el bloque
     // armado de golpe hay una sola, en el contenedor.
+    backend()
     const { renderers, createLineRangeSelector } = setup()
     const el = renderers.buildFileDiff(DIFF, 'src/a.ts')
+    await flush()
     document.body.append(el)
 
     const button = el.querySelector<HTMLElement>('.review-line-comment-btn')!

@@ -36,7 +36,7 @@ use tailnet::Tailnet;
 use review::{
     review_pr_line_comments_handler, review_pr_reply_handler, review_pr_resolve_handler,
     review_pr_threads_handler, review_pr_resolved_handler,
-    ask_handler, diff_split_handler, file_filter_handler, file_tree_handler,
+    ask_handler, diff_lines_handler, diff_split_handler, file_filter_handler, file_tree_handler,
     delete_checkpoint_handler, get_checkpoint_handler, get_viewed_handler, set_viewed_handler,
     list_checkpoints_handler, put_checkpoint_handler,
     review_base_handler, review_branches_handler, review_files_handler, review_file_handler, review_handler,
@@ -231,6 +231,7 @@ pub(super) fn router(state: Arc<RemoteState>) -> Router {
             .route("/api/review/prs", get(review_prs_handler))
             .route("/api/review/pr/diff", get(review_pr_diff_handler))
             // The page sends a diff it already has; a whole PR can pass axum's 2 MB default.
+            .route("/api/review/diff/lines", post(diff_lines_handler).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
             .route("/api/review/diff/split", post(diff_split_handler).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
             .route("/api/review/file_filter", post(file_filter_handler))
             .route("/api/review/file_tree", post(file_tree_handler))

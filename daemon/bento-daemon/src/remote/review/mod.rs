@@ -7,7 +7,7 @@ mod sse;
 mod threads;
 
 pub use ask::ask_handler;
-pub use diff::diff_split_handler;
+pub use diff::{diff_lines_handler, diff_split_handler};
 pub use file_filter::file_filter_handler;
 pub use file_tree::file_tree_handler;
 pub use threads::{

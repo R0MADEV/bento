@@ -25,6 +25,28 @@ function coreFileFilter(args: { files: Array<{ status: string; commented: boolea
   return { shown, counts, filter }
 }
 
+// The core's answer to `git_diff_lines` (`bento_review::diff_lines`) for the
+// plain patches these tests draw: no `\` notes, one file each.
+function coreDiffLines(args: { patch: string }) {
+  const lines: Array<{ kind: string; file: string; oldNo: number | null; newNo: number | null; text: string }> = []
+  let oldNo = 0
+  let newNo = 0
+  let inHunk = false
+  for (const raw of args.patch.split('\n')) {
+    const hunk = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/)
+    if (hunk) {
+      oldNo = Number(hunk[1]); newNo = Number(hunk[2]); inHunk = true
+      lines.push({ kind: 'hunk', file: '', oldNo: null, newNo: null, text: raw })
+      continue
+    }
+    if (!inHunk) { lines.push({ kind: 'header', file: '', oldNo: null, newNo: null, text: raw }); continue }
+    if (raw.startsWith('-')) { lines.push({ kind: 'removed', file: '', oldNo: oldNo++, newNo: null, text: raw.slice(1) }); continue }
+    if (raw.startsWith('+')) { lines.push({ kind: 'added', file: '', oldNo: null, newNo: newNo++, text: raw.slice(1) }); continue }
+    if (raw.startsWith(' ')) lines.push({ kind: 'context', file: '', oldNo: oldNo++, newNo: newNo++, text: raw.slice(1) })
+  }
+  return lines
+}
+
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 
 import { buildReviewDiffView, type ReviewDiffState } from '../../../src/panels/review/ReviewDiffView'
@@ -37,6 +59,7 @@ function setup() {
   mocks.invoke.mockImplementation(async (...args: unknown[]) => {
     const [command, payload] = args as [string, unknown]
     if (command === 'review_file_tree') { if (treeDown) throw new Error('down'); return TREE_ANSWER }
+    if (command === 'git_diff_lines') return coreDiffLines(payload as { patch: string })
     return command === 'review_file_filter' ? coreFileFilter(payload as Parameters<typeof coreFileFilter>[0]) : ''
   })
 }
@@ -194,7 +217,7 @@ describe('renderFiles', () => {
     expect(h.dom.diffView.querySelectorAll('.tasks-diff-line-add')).toHaveLength(0)
   })
 
-  it('builds it the first time the file is opened, and only once', () => {
+  it('builds it the first time the file is opened, and only once', async () => {
     setup()
     const h = makeHarness({ lastFiles: Array.from({ length: 40 }, (_, n) => makeFile({ file: `src/f${n}.ts` })) })
     const view = buildReviewDiffView(h.dom, h.state)
@@ -203,6 +226,7 @@ describe('renderFiles', () => {
 
     details.open = true
     details.dispatchEvent(new Event('toggle'))
+    await settle()
     const first = details.querySelectorAll('.tasks-diff-line-add').length
 
     details.open = false
@@ -214,7 +238,7 @@ describe('renderFiles', () => {
     expect(details.querySelectorAll('.tasks-diff-line-add')).toHaveLength(first)
   })
 
-  it('does build the ones that carry comments, closed or not', () => {
+  it('does build the ones that carry comments, closed or not', async () => {
     // Ir al comentario siguiente los busca en el DOM: sin armar su fichero,
     // los comentarios de un PR desaparecerían del panel.
     setup()
@@ -227,6 +251,7 @@ describe('renderFiles', () => {
     const view = buildReviewDiffView(h.dom, h.state)
 
     view.renderFiles()
+    await settle()
 
     const details = [...h.dom.diffView.querySelectorAll<HTMLElement>('.review-file-detail')]
     const [a, b] = [details[0], details[7]]
@@ -234,7 +259,7 @@ describe('renderFiles', () => {
     expect(b.querySelectorAll('.tasks-diff-line-add').length).toBeGreaterThan(0)
   })
 
-  it('keeps the indentation of the code it shows', () => {
+  it('keeps the indentation of the code it shows', async () => {
     // Sin declararlo, el navegador junta los espacios seguidos y el código
     // sale todo pegado al margen: un diff así no se puede leer.
     setup()
@@ -243,6 +268,7 @@ describe('renderFiles', () => {
     const h = makeHarness({ lastFiles: [makeFile({ file: 'x.rs', chunk })] })
     const view = buildReviewDiffView(h.dom, h.state)
     view.renderFiles()
+    await settle()
 
     const line = [...h.dom.diffView.querySelectorAll('.tasks-diff-code-line')]
       .find(el => el.textContent?.includes('if !ok'))!
@@ -295,11 +321,12 @@ describe('renderFiles', () => {
     expect(h.dom.diffView.querySelectorAll('.review-existing-comment')).toHaveLength(1)
   })
 
-  it('renders unified diff lines with correct add/del markup and line numbers', () => {
+  it('renders unified diff lines with correct add/del markup and line numbers', async () => {
     setup()
     const h = makeHarness()
     const view = buildReviewDiffView(h.dom, h.state)
     view.renderFiles()
+    await settle()
     const detail = h.dom.diffView.querySelector('.review-file-detail')!
     const addWrap = detail.querySelector('.tasks-diff-line-add')!.closest('[data-line]') as HTMLElement
     expect(addWrap.dataset.line).toBe('1')
@@ -471,14 +498,15 @@ describe('file comment button', () => {
 })
 
 describe('injectExistingComments', () => {
-  it('injects a bubble inline next to the matching line and calls updateCommentNav', () => {
+  it('injects a bubble inline next to the matching line once its lines are in, and calls updateCommentNav', async () => {
     setup()
     const h = makeHarness({
       existingComments: [{ id: 7, path: 'src/a.ts', line: 1, body: 'hi', user: { login: 'u' }, html_url: '' }],
     })
     const view = buildReviewDiffView(h.dom, h.state)
     view.renderFiles()
-    view.injectExistingComments()
+    // The body's lines come from the core; their arrival places the comments.
+    await settle()
     expect(h.buildCommentBubble).toHaveBeenCalledTimes(1)
     expect(h.dom.diffView.querySelector('.review-existing-comment')).toBeTruthy()
     expect(h.dom.diffView.querySelector('.review-comment-orphans')).toBeFalsy()

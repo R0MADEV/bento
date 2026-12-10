@@ -184,32 +184,31 @@ function highlight(code, path){
   return out;
 }
 
-// El fichero al que pertenece cada línea del diff, para saber de qué lenguaje
-// es. Un diff de varios ficheros los va anunciando con `diff --git`.
-function renderDiff(text, path){
-  let file=path||'',line=0,inHunk=false;
-  const lineHtml=raw=>{
-    const match=raw.match(/^diff --git .* b\/(.+)$/);
-    if(match){file=match[1];inHunk=false;return `<span class="dl dl-hdr">${esc(raw)}</span>`}
-    if(raw.startsWith('+++')||raw.startsWith('---'))return `<span class="dl dl-hdr">${esc(raw)}</span>`;
-    if(raw.startsWith('@@')){
-      const at=raw.match(/\+(\d+)/);
-      line=at?parseInt(at[1],10):0;inHunk=true;
-      return `<span class="dl dl-hunk">${esc(raw)}</span>`;
-    }
-    // El número de la línea nueva, como en el escritorio: sin él no se sabe de
-    // qué línea hablar al comentar.
-    const no=(inHunk&&!raw.startsWith('-'))?String(line++):'';
-    const gutter=`<span class="dl-no">${no}</span>`;
-    if(!inHunk)return `<span class="dl dl-ctx">${gutter}${esc(raw)}</span>`;
-    const sign=raw.slice(0,1),code=raw.slice(1);
-    const body=`${esc(sign)}${highlight(code,file)}`;
-    if(raw.startsWith('+'))return `<span class="dl dl-add">${gutter}${body}</span>`;
-    if(raw.startsWith('-'))return `<span class="dl dl-del">${gutter}${body}</span>`;
-    return `<span class="dl dl-ctx">${gutter}${body}</span>`;
-  };
+// El diff en una columna, con las líneas que numera el daemon
+// (`bento_review::diff_lines`), igual que para el escritorio y el cli: el
+// número es aquello a lo que se ancla un comentario y no se cuenta aquí.
+async function fetchDiffLines(text){
+  const res=await fetch('/api/review/diff/lines'+q,{method:'POST',body:text});
+  if(!res.ok)throw new Error('lines '+res.status);
+  return res.json();
+}
+
+const LINE_CLASS={added:'dl-add',removed:'dl-del',context:'dl-ctx'};
+const LINE_SIGN={added:'+',removed:'-',context:' '};
+
+// Lleva fichero y línea donde GitHub ancla un comentario: lo añadido y el
+// contexto, que están en la versión nueva. Lo borrado y las cabeceras no.
+function renderLines(lines, path){
   let html='';
-  for(const raw of text.split('\n'))html+=lineHtml(raw);
+  for(const line of lines){
+    if(line.kind==='header'){html+=`<span class="dl dl-hdr">${esc(line.text)}</span>`;continue}
+    if(line.kind==='hunk'){html+=`<span class="dl dl-hunk">${esc(line.text)}</span>`;continue}
+    const file=line.file||path||'';
+    const anchored=line.kind!=='removed';
+    const at=anchored?` data-file="${esc(file)}" data-line="${line.newNo}"`:'';
+    const no=anchored?String(line.newNo):'';
+    html+=`<span class="dl ${LINE_CLASS[line.kind]}"${at}><span class="dl-no">${no}</span>${esc(LINE_SIGN[line.kind])}${highlight(line.text,file)}</span>`;
+  }
   return html;
 }
 
@@ -250,14 +249,14 @@ function renderSplitRows(rows, path){
   return html;
 }
 
-// El diff en la vista que esté puesta. En dos columnas las filas vienen del
-// daemon; si no contesta, se enseña en una en vez de dejar el hueco en blanco,
-// y `split` dice cuál salió, que es lo que decide cómo se marcan los
-// comentarios.
+// El diff en la vista que esté puesta, con las líneas del daemon. Si no
+// contesta se enseña el diff tal cual: sin anclas, que es mejor que comentar
+// en una línea mal contada.
 async function diffHtml(text,path){
-  if(!splitView)return {html:renderDiff(text,path),split:false};
-  try{return {html:renderSplitRows(await fetchSplitRows(text),path),split:true}}
-  catch(_){return {html:renderDiff(text,path),split:false}}
+  try{
+    if(splitView)return {html:renderSplitRows(await fetchSplitRows(text),path)};
+    return {html:renderLines(await fetchDiffLines(text),path)};
+  }catch(_){return {html:`<pre class="dl-raw">${esc(text)}</pre>`}}
 }
 
 function mdToHtml(text){

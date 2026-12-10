@@ -319,6 +319,7 @@ fn main() {
             git::status::git_review_worktree_diff,
             git::commit::git_build_patch,
             git::commit::git_parse_file_patch,
+            git::commit::git_diff_lines,
             git::commit::git_diff_split_rows,
             git::commit::git_commit,
             git::commit::git_fixup,

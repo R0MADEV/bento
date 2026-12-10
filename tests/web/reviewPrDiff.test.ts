@@ -37,22 +37,34 @@ const SPLIT_ROWS = [
   { left: line('removed', 2, null, 'viejo'), right: line('added', null, 2, 'nuevo') },
 ]
 
-function daemonAnswers(rows: unknown) {
-  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve(rows) } as Response)))
+// What the daemon answers for DIFF in one column (`bento_review::diff_lines`).
+const LINES = [
+  line('header', null, null, 'diff --git a/src/a.ts b/src/a.ts'),
+  line('hunk', null, null, '@@ -1,2 +1,2 @@'),
+  line('context', 1, 1, 'const sin = 1'),
+  line('removed', 2, null, 'viejo'),
+  line('added', null, 2, 'nuevo'),
+]
+
+function daemonAnswers() {
+  const answer = (url: string) => url.startsWith('/api/review/diff/lines') ? LINES : SPLIT_ROWS
+  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(answer(url)) } as Response)))
 }
 
 describe('el diff de un PR en el móvil', () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="rv-pr-diff-content"></div>'
-    daemonAnswers(SPLIT_ROWS)
+    daemonAnswers()
   })
 
-  it('deja comentar la línea nueva en una columna', async () => {
+  it('deja comentar la línea nueva en una columna, con el número del daemon', async () => {
     const client = load()
     client.splitView = false
     client.prLineComments = []
     await client.paintPRDiff(DIFF)
-    expect(document.querySelectorAll('.dl-commentable').length).toBeGreaterThan(0)
+    const lines: string[] = []
+    for (const row of document.querySelectorAll<HTMLElement>('.dl-commentable')) lines.push(row.dataset.line ?? '')
+    expect(lines).toEqual(['1', '2'])
   })
 
   it('sigue dejando comentarla en dos columnas', async () => {
@@ -76,13 +88,17 @@ describe('el diff de un PR en el móvil', () => {
     }
   })
 
-  it('si el daemon no da las filas, lo enseña en una columna y se puede comentar igual', async () => {
+  it('si el daemon no da las líneas, enseña el diff tal cual y sin anclas antes que con anclas malas', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('sin red'))))
     const client = load()
-    client.splitView = true
     client.prLineComments = []
-    await client.paintPRDiff(DIFF)
-    expect(document.querySelector('.split-row')).toBeNull()
-    expect(document.querySelectorAll('.dl-commentable').length).toBeGreaterThan(0)
+    for (const split of [false, true]) {
+      document.body.innerHTML = '<div id="rv-pr-diff-content"></div>'
+      client.splitView = split
+      await client.paintPRDiff(DIFF)
+      expect(document.querySelector('.split-row'), `split=${split}`).toBeNull()
+      expect(document.querySelector('.dl-commentable'), `split=${split}`).toBeNull()
+      expect(document.querySelector('.dl-raw')?.textContent, `split=${split}`).toBe(DIFF)
+    }
   })
 })

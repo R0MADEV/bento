@@ -71,6 +71,12 @@ pub fn git_parse_file_patch(chunk: String) -> bento_review::diff::FilePatch {
     bento_review::diff::parse_file_patch(&chunk)
 }
 
+/// A patch as numbered lines, counted by the core like every other client's.
+#[tauri::command]
+pub fn git_diff_lines(patch: String) -> Vec<bento_review::diff_lines::DiffLine> {
+    bento_review::diff_lines::diff_lines(&patch)
+}
+
 /// A patch in two columns (old | new) with each side's real line numbers. The
 /// CLI and the phone page draw from the same rows, so a line number — what a
 /// review comment is anchored to — is the same in every client.
