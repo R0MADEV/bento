@@ -112,6 +112,16 @@ pub fn review_base(cwd: &str) -> String {
     if has_remote { remote } else { branch }
 }
 
+/// The base asked for, else `review_base`: what every endpoint compares
+/// against, never a branch name written in by a client or a handler.
+pub fn base_or_review_base(asked: Option<&str>, cwd: &str) -> String {
+    let asked = asked.filter(|base| !base.is_empty());
+    match asked {
+        Some(base) => base.to_string(),
+        None => review_base(cwd),
+    }
+}
+
 /// Las ramas que se pueden revisar: primero las locales (las tareas), después
 /// las remotas cualificadas tipo `origin/main`.
 pub fn review_branches(cwd: &str) -> Result<Vec<String>, String> {

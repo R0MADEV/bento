@@ -466,12 +466,37 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
     }
 }
 
+impl Request {
+    /// The base a review or a fixup compares against: the one asked for, else
+    /// the repo's own (`bento_review::branches::review_base`), never a name
+    /// written in here.
+    pub(crate) fn base_or_default(&self, cwd: &str) -> String {
+        bento_review::branches::base_or_review_base(self.base.as_deref(), cwd)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn request(body: Value) -> Request {
         serde_json::from_value(body).expect("request")
+    }
+
+    #[test]
+    fn without_a_base_a_review_compares_against_the_repo_s_own() {
+        let root = std::env::temp_dir().join(format!("bento-ipc-base-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").args(args).current_dir(&root).status().unwrap().success());
+        git(&["init", "-q", "-b", "master"]);
+        git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "first"]);
+        let cwd = root.to_string_lossy().to_string();
+
+        assert_eq!(request(json!({ "cmd": "review.files" })).base_or_default(&cwd), "master", "not a \"main\" it does not have");
+        assert_eq!(request(json!({ "cmd": "review.files", "base": "develop" })).base_or_default(&cwd), "develop");
+        assert_eq!(request(json!({ "cmd": "review.files", "base": "" })).base_or_default(&cwd), "master");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The desktop subscribes on every `pty_spawn`, so the same connection asks

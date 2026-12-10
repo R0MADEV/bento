@@ -27,7 +27,7 @@ pub(crate) fn dispatch(
 
         "review.files" => match &req.cwd {
             Some(cwd) => {
-                let base = req.base.as_deref().unwrap_or("main");
+                let base = &req.base_or_default(cwd);
                 match bento_review::vcs::list_files_of(cwd, base, req.branch.as_deref()) {
                     Ok(list) => send(ok(&req.id, json!(list))),
                     Err(e) => send(fail(&req.id, e)),
@@ -38,7 +38,7 @@ pub(crate) fn dispatch(
 
         "review.file" => match (&req.cwd, &req.path) {
             (Some(cwd), Some(path)) => {
-                let base = req.base.as_deref().unwrap_or("main");
+                let base = &req.base_or_default(cwd);
                 match bento_review::vcs::file_diff_of(cwd, path, base, req.branch.as_deref()) {
                     Ok(diff) => send(ok(&req.id, json!(diff))),
                     Err(e) => send(fail(&req.id, e)),
@@ -166,8 +166,8 @@ pub(crate) fn dispatch(
 
         "review.run" => match &req.cwd {
             Some(cwd) => {
+                let base = req.base_or_default(cwd);
                 let cwd = cwd.clone();
-                let base = req.base.clone().unwrap_or_else(|| "main".into());
                 let branch = req.branch.clone();
                 let context = req.context.clone().unwrap_or_default();
                 let agents = req.agents.clone().unwrap_or_default();

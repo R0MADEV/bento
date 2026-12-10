@@ -6,6 +6,9 @@ export const diffGit = {
     invoke<string>('git_diff', { path }),
   branchDiff: (path: string, base: string): Promise<string> =>
     invoke<string>('git_branch_diff', { path, base }),
+  // The repo's main branch, as the core works it out for every client
+  // (`bento_review::branches::default_branch`); the name below only stands in
+  // when the backend cannot be asked at all.
   defaultBranch: (repo: string): Promise<string> =>
     invoke<string>('git_default_branch', { repo }).catch(() => 'main'),
   remoteBranches: (repo: string): Promise<string[]> =>

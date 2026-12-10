@@ -124,8 +124,8 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             }
             Some("fixup") => {
                 let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
-                let base = flag(args, "--base").unwrap_or_else(|| "main".to_string());
-                let mut body = json!({ "id": "1", "cmd": "tasks.fixup", "cwd": cwd, "base": base });
+                // Without --base, the daemon compares against the repo's own.
+                let mut body = json!({ "id": "1", "cmd": "tasks.fixup", "cwd": cwd, "base": flag(args, "--base") });
                 let files = positional(args, 2, &["--cwd", "--base"]);
                 if !files.is_empty() {
                     body["paths"] = json!(files);
@@ -161,14 +161,12 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             }
             Some("files") => {
                 let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
-                let base = flag(args, "--base").unwrap_or_else(|| "main".to_string());
-                request(json!({ "id": "1", "cmd": "review.files", "cwd": cwd, "base": base })).await
+                request(json!({ "id": "1", "cmd": "review.files", "cwd": cwd, "base": flag(args, "--base") })).await
             }
             Some("file") => match args.get(2) {
                 Some(path) => {
                     let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
-                    let base = flag(args, "--base").unwrap_or_else(|| "main".to_string());
-                    let data = request_data(json!({ "id": "1", "cmd": "review.file", "cwd": cwd, "base": base, "path": path })).await?;
+                    let data = request_data(json!({ "id": "1", "cmd": "review.file", "cwd": cwd, "base": flag(args, "--base"), "path": path })).await?;
                     print_text(data.as_str().unwrap_or_default());
                     Ok(())
                 }
@@ -177,19 +175,18 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             Some("ask") => match args.get(2) {
                 Some(question) => {
                     let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
-                    let base = flag(args, "--base").unwrap_or_else(|| "main".to_string());
+                    // Without --base, the review asked about is the checked-out branch's.
                     let agent = flag(args, "--agent").unwrap_or_else(|| "claude".to_string());
                     stream_review(json!({
-                        "id": "1", "cmd": "review.ask", "cwd": cwd, "base": base, "agent": agent, "question": question,
+                        "id": "1", "cmd": "review.ask", "cwd": cwd, "base": flag(args, "--base"), "agent": agent, "question": question,
                     })).await
                 }
                 None => { eprintln!("{}", crate::i18n::t("uso: bento review ask <pregunta> [--cwd <dir>] [--base <ref>] [--agent claude|codex|opencode]")); Ok(()) }
             },
             Some("run") => {
                 let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
-                let base = flag(args, "--base").unwrap_or_else(|| "main".to_string());
                 let mut body = json!({
-                    "id": "1", "cmd": "review.run", "cwd": cwd, "base": base,
+                    "id": "1", "cmd": "review.run", "cwd": cwd, "base": flag(args, "--base"),
                     "context": flag(args, "--context").unwrap_or_default(),
                     "agents": flag(args, "--agents").unwrap_or_default(),
                 });

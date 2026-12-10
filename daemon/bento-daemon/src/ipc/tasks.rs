@@ -211,18 +211,18 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
 
         // A qué commit de la tarea le pega el cambio que tienes sin commitear.
         // Sin `data` se usa el diff del worktree, que es el caso normal.
-        "tasks.fixup" => match (&req.cwd, &req.base) {
-            (Some(cwd), Some(base)) => {
+        "tasks.fixup" => match &req.cwd {
+            Some(cwd) => {
                 let patch = match &req.data {
                     Some(patch) => patch.clone(),
                     None => bento_review::status::worktree_diff(cwd).unwrap_or_default(),
                 };
-                match bento_review::recommend::fixup_targets(cwd, base, &patch, req.paths.as_deref()) {
+                match bento_review::recommend::fixup_targets(cwd, &req.base_or_default(cwd), &patch, req.paths.as_deref()) {
                     Ok(targets) => send(ok(&req.id, json!(targets))),
                     Err(e) => send(fail(&req.id, e)),
                 }
             }
-            _ => send(fail(&req.id, "cwd and base required".into())),
+            None => send(fail(&req.id, "cwd required".into())),
         },
 
         "tasks.backups" => match &req.cwd {

@@ -117,7 +117,7 @@ describe('los agentes que corre el móvil', () => {
 
 describe('el stream de la review, ya tipado por el daemon', () => {
   // The daemon sends each line as the core's `StreamLine`: {kind, value}.
-  function startWithStream() {
+  function startWithStream(base = 'main') {
     const client = loadRun() as unknown as {
       startReview: () => void
       reviewRunId: string | null
@@ -125,7 +125,7 @@ describe('el stream de la review, ya tipado por el daemon', () => {
       reviewSessionAgent: string | null
     }
     document.body.insertAdjacentHTML('beforeend', `
-      <input id="rv-base" value="main"><input id="rv-branch" value=""><textarea id="rv-context"></textarea>
+      <input id="rv-base" value="${base}"><input id="rv-branch" value=""><textarea id="rv-context"></textarea>
       <div id="rv-output"></div><div id="rv-progress"></div><div id="rv-progress-status"></div>
       <div id="rv-progress-meta"></div><div id="rv-progress-stream"></div><div id="rv-progress-toggle"></div>
       <button id="rv-start"></button><button id="rv-stop"></button>`)
@@ -135,11 +135,17 @@ describe('el stream de la review, ya tipado por el daemon', () => {
     vi.stubGlobal('mdToHtml', (text: string) => `<p>${text}</p>`)
     vi.stubGlobal('appendPinned', (_el: HTMLElement, render: () => void) => render())
     let source: { onmessage: (e: { data: string }) => void } | null = null
-    vi.stubGlobal('EventSource', class { onmessage = () => {}; onerror = () => {}; constructor() { source = this as never } close() {} })
+    const urls: string[] = []
+    vi.stubGlobal('EventSource', class { onmessage = () => {}; onerror = () => {}; constructor(url: string) { urls.push(url); source = this as never } close() {} })
     client.startReview()
     const send = (event: object) => source!.onmessage({ data: JSON.stringify(event) })
-    return { client, send }
+    return { client, send, urls }
   }
+
+  it('sin base deja que el daemon compare contra la del repo, sin inventarse main', () => {
+    const { urls } = startWithStream('')
+    expect(urls[0]).not.toContain('base=main')
+  })
 
   it('se queda con la run y la sesión que nombra el daemon', () => {
     const { client, send } = startWithStream()

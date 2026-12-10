@@ -37,7 +37,7 @@ async function renderReviewHistory(dir){
     if(res.ok)items=await res.json();
   }catch(_){}
   if(!items.length){hist.style.display='none';return;}
-  const currentBase=(document.getElementById('rv-base').value||'').trim()||'main';
+  const currentBase=(document.getElementById('rv-base').value||'').trim();
   hist.innerHTML='';
   hist.style.display='flex';
   items.forEach(item=>{
@@ -295,8 +295,10 @@ function onProjectChange(){
   loadBranches(dir);
   // What to compare against is the daemon's to say, as for every client.
   void fetch('/api/review/base'+q+'&cwd='+encodeURIComponent(dir))
-    .then(res=>res.ok?res.json():'main')
+    .then(res=>res.ok?res.json():null)
     .then(base=>{
+      // Without an answer the field stays empty and the daemon decides.
+      if(!base)return;
       document.getElementById('rv-base').value=base;
       document.getElementById('rv-files-base').value=base;
     })

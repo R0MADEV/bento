@@ -97,7 +97,7 @@ function stopReview(){
 
 function startReview(){
   const dir=cwd();
-  const base=document.getElementById('rv-base').value.trim()||'main';
+  const base=document.getElementById('rv-base').value.trim();
   const branch=(document.getElementById('rv-branch').value||'').trim();
   const context=document.getElementById('rv-context').value.trim();
   const agents=selectedAgents();
@@ -296,7 +296,7 @@ function toggleFileTree(){
 async function renderFiles(){
   const turn=++filesTurn;
   const el=document.getElementById('rv-files-list');
-  const base=document.getElementById('rv-files-base').value.trim()||'main';
+  const base=document.getElementById('rv-files-base').value.trim();
   const searched=searchedFiles();
   // Sin respuesta del daemon no se filtra: se ve todo antes que nada.
   const filtered=await filterFiles(searched,fileFilter).catch(()=>null);
@@ -343,13 +343,13 @@ async function renderFiles(){
 async function toggleViewed(path,event){
   event.stopPropagation();
   const dir=cwd();
-  const base=document.getElementById('rv-files-base').value.trim()||'main';
+  const base=document.getElementById('rv-files-base').value.trim();
   reviewViewed=isViewed(path)?reviewViewed.filter(p=>p!==path):[...reviewViewed,path];
   try{
     await fetch('/api/review/viewed'+q,{
       method:'PUT',
       headers:{'content-type':'application/json'},
-      body:JSON.stringify({cwd:dir,base,paths:reviewViewed}),
+      body:JSON.stringify({cwd:dir,base:base||undefined,paths:reviewViewed}),
     });
   }catch(_){}
   // La lista ya está en memoria: repintar en vez de volver a pedirla, que
@@ -359,7 +359,7 @@ async function toggleViewed(path,event){
 
 async function loadFiles(){
   const dir=cwd();
-  const base=document.getElementById('rv-files-base').value.trim()||'main';
+  const base=document.getElementById('rv-files-base').value.trim();
   if(!dir)return;
 
   const el=document.getElementById('rv-files-list');
@@ -382,7 +382,7 @@ async function loadFiles(){
     const forBranch=branch?'&branch='+encodeURIComponent(branch):'';
     const [filesRes,viewedRes]=await Promise.all([
       fetch('/api/review/files'+q+'&cwd='+encodeURIComponent(dir)+'&base='+encodeURIComponent(base)+forBranch),
-      fetch('/api/review/viewed'+q+'&cwd='+encodeURIComponent(dir)+'&base='+encodeURIComponent(base)),
+      fetch('/api/review/viewed'+q+'&cwd='+encodeURIComponent(dir)+(base?'&base='+encodeURIComponent(base):'')),
     ]);
     if(!filesRes.ok){el.innerHTML='<div class="empty err-msg">'+esc(await filesRes.text())+'</div>';info.style.display='none';return}
     reviewFiles=await filesRes.json();

@@ -111,7 +111,7 @@ pub async fn review_handler(
         Some(c) if !c.is_empty() => c,
         _ => return (StatusCode::BAD_REQUEST, "missing cwd").into_response(),
     };
-    let base = q.base.unwrap_or_else(|| "main".into());
+    let base = bento_review::branches::base_or_review_base(q.base.as_deref(), &cwd);
     if !is_safe_branch(&base) {
         return (StatusCode::BAD_REQUEST, "unsafe base").into_response();
     }
@@ -236,7 +236,7 @@ pub async fn review_files_handler(
         Some(c) => c,
         None => return (StatusCode::BAD_REQUEST, "missing cwd").into_response(),
     };
-    let base = q.base.unwrap_or_else(|| "main".into());
+    let base = bento_review::branches::base_or_review_base(q.base.as_deref(), &cwd);
     if !is_safe_branch(&base) {
         return (StatusCode::BAD_REQUEST, "unsafe base").into_response();
     }
@@ -263,7 +263,7 @@ pub async fn review_file_handler(
         Some(p) => p,
         None => return (StatusCode::BAD_REQUEST, "missing path").into_response(),
     };
-    let base = q.base.unwrap_or_else(|| "main".into());
+    let base = bento_review::branches::base_or_review_base(q.base.as_deref(), &cwd);
     match bento_review::vcs::file_diff_of(&cwd, &path, &base, q.branch.as_deref()) {
         Ok(diff) => (StatusCode::OK, [("content-type", "text/plain")], diff).into_response(),
         Err(_) => (StatusCode::BAD_REQUEST, "unsafe path or base").into_response(),

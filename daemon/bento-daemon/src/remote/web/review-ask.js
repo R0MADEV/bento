@@ -24,7 +24,7 @@ function sendAsk(){
   if(askSse){askSse.close();askSse=null;}
 
   const dir=cwd();
-  const base=(document.getElementById('rv-base').value||'').trim()||'main';
+  const base=(document.getElementById('rv-base').value||'').trim();
   const agent=document.getElementById('rv-agent')?.value||'claude';
 
   const msgs=document.getElementById('rv-chat-msgs');

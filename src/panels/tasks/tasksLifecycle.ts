@@ -5,6 +5,7 @@ import type { Worktree } from '../../core/git/worktree'
 import { fetchTaskIssue } from './taskJiraClient'
 import { taskT } from './i18n'
 import { taskGit } from './taskGitClient'
+import { diffGit } from '../diff/diffGitClient'
 import type { IsolateResult } from './TaskDockerView'
 import { loadTaskData } from './TaskDataLoader'
 import { applyOverview, loadTaskOverview } from './taskOverview'
@@ -67,7 +68,7 @@ export async function deleteWorktree(ctx: TasksPanelCtx, wt: Worktree): Promise<
 async function loadRepo(repo: string) {
   return {
     repo,
-    base: await invoke<string>('git_default_branch', { repo }).catch(() => 'main'),
+    base: await diffGit.defaultBranch(repo),
     worktrees: await taskGit.worktrees(repo),
   }
 }
