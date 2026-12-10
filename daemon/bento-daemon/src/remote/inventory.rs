@@ -61,10 +61,15 @@ pub(super) async fn tasks_handler(
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
     // Several `git`s per task: off the async workers.
-    let listed = tokio::task::spawn_blocking(|| {
+    let manager = state.manager.clone();
+    let listed = tokio::task::spawn_blocking(move || {
         let repos = bento_core::task_repos::list().unwrap_or_default();
         let containers = bento_docker::list();
-        task_projects(&repos, |repo| overview(repo, &containers))
+        task_projects(&repos, |repo| {
+            let mut rows = overview(repo, &containers);
+            crate::task_agents::fill(&mut rows, &manager);
+            rows
+        })
     })
     .await;
     match listed {
@@ -75,19 +80,21 @@ pub(super) async fn tasks_handler(
 
 /// `repos` with their tasks, as `overview_of` reads them.
 fn task_projects(repos: &[String], overview_of: impl Fn(&str) -> Vec<TaskOverview>) -> Vec<TaskProject> {
-    repos
-        .iter()
-        .map(|repo| TaskProject {
-            repo: repo.clone(),
-            name: bento_core::task_repos::project_name(repo).to_string(),
-            tasks: overview_of(repo).into_iter().map(summary).collect(),
-        })
-        .collect()
+    let mut projects = Vec::new();
+    for repo in repos {
+        let mut tasks = Vec::new();
+        for row in overview_of(repo) {
+            tasks.push(summary(row));
+        }
+        let name = bento_core::task_repos::project_name(repo).to_string();
+        projects.push(TaskProject { repo: repo.clone(), name, tasks });
+    }
+    projects
 }
 
 fn summary(row: TaskOverview) -> TaskSummary {
     let badges = task_badges(&row.facts);
-    TaskSummary { path: row.task.path, branch: row.task.branch, is_main: row.task.is_main, running: row.running, badges }
+    TaskSummary { path: row.task.path, branch: row.task.branch, is_main: row.task.is_main, running: row.running, badges, agents: row.agents }
 }
 
 pub(super) async fn projects_handler(

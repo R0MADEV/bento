@@ -43,24 +43,37 @@ pub(super) async fn terminals(
 
 /// The terminals listed where `task` (none: the general ones) has them.
 fn summaries(manager: &PtyManager, task: Option<&str>) -> Vec<TerminalSummary> {
-    manager
-        .list()
-        .into_iter()
-        .filter(|info| bento_core::belongs(info.scope.as_deref(), task))
-        .map(|info| {
-            // An agent's folder and branch win over the ones the terminal was
-            // born in: it is what the app and the CLI show too.
-            let agent = crate::agents::of(&info.id);
-            let cwd = agent.as_ref().and_then(|agent| agent.cwd.clone()).unwrap_or_else(|| info.cwd.clone());
-            let branch = match agent.as_ref().and_then(|agent| agent.branch.clone()) {
-                Some(branch) => Some(branch),
-                None if cwd.is_empty() => None,
-                None => branch_of(&cwd),
-            };
-            let (activity, attention) = manager.activity(&info.id).unwrap_or((Activity::Idle, None));
-            TerminalSummary { id: info.id, title: info.title, cwd, branch, agent: agent.map(|agent| agent.agent), scope: info.scope, activity, attention }
-        })
-        .collect()
+    let mut listed = Vec::new();
+    for info in manager.list() {
+        if !bento_core::belongs(info.scope.as_deref(), task) {
+            continue;
+        }
+        listed.push(summary(manager, info));
+    }
+    listed
+}
+
+/// One terminal as the clients list it. An agent's folder and branch win over
+/// the ones the terminal was born in: it is what the app and the CLI show too.
+fn summary(manager: &PtyManager, info: bento_core::PtyInfo) -> TerminalSummary {
+    let agent = crate::agents::of(&info.id);
+    let agent_cwd = agent.as_ref().and_then(|agent| agent.cwd.clone());
+    let cwd = agent_cwd.unwrap_or_else(|| info.cwd.clone());
+    let branch = branch_shown(agent.as_ref().and_then(|agent| agent.branch.clone()), &cwd);
+    let (activity, attention) = manager.activity(&info.id).unwrap_or((Activity::Idle, None));
+    let agent = agent.map(|agent| agent.agent);
+    TerminalSummary { id: info.id, title: info.title, cwd, branch, agent, scope: info.scope, activity, attention }
+}
+
+/// The agent's branch, else the one checked out where the terminal is.
+fn branch_shown(agent_branch: Option<String>, cwd: &str) -> Option<String> {
+    if agent_branch.is_some() {
+        return agent_branch;
+    }
+    if cwd.is_empty() {
+        return None;
+    }
+    branch_of(cwd)
 }
 
 // PATCH /api/terminals/:id  (body: { title })

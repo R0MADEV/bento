@@ -11,6 +11,7 @@ import dev.bento.mobile.domain.JiraPerson
 import dev.bento.mobile.domain.JiraIssueView
 import dev.bento.mobile.domain.JiraTransition
 import dev.bento.mobile.domain.AgentSession
+import dev.bento.mobile.domain.TaskAgent
 import dev.bento.mobile.domain.TaskBadge
 import dev.bento.mobile.domain.TaskChange
 import dev.bento.mobile.domain.TaskProject
@@ -54,6 +55,8 @@ class ContractTest {
         assertEquals(TaskBadge(kind = "pr", state = "OPEN", failed = 1, pending = 0, attention = true), tasks[1].badges[1])
         assertEquals(TaskBadge(kind = "rebase", current = 2, total = 5), tasks[1].badges[2])
         assertEquals(TaskBadge(kind = "backup"), tasks[1].badges[4])
+        assertEquals(TaskAgent(id = "pty-mobile-2", agent = "claude", activity = "waiting", attention = "bell"), tasks[1].agents.single())
+        assertEquals(emptyList(), tasks[0].agents)
     }
 
     @Test

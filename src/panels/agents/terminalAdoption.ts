@@ -35,12 +35,16 @@ export function shouldAdoptTerminal(terminal: DaemonTerminal, knownIds: Set<stri
 // resume) or one already marked exited. A desktop agent that just lost its
 // terminal stays, to be resumed.
 export function slotsToDrop(slots: Array<{ ptyId: string; exited?: boolean }>, listed: DaemonTerminal[]): number[] {
-  const daemonIds = new Set(listed.map(terminal => terminal.id))
-  return slots.flatMap((slot, index) => {
+  const daemonIds = new Set<string>()
+  for (const terminal of listed) daemonIds.add(terminal.id)
+  const dropped: number[] = []
+  for (let index = slots.length - 1; index >= 0; index--) {
+    const slot = slots[index]
     const isGone = !daemonIds.has(slot.ptyId)
     const canGo = slot.ptyId.startsWith('pty-mobile-') || Boolean(slot.exited)
-    return isGone && canGo ? [index] : []
-  }).reverse()
+    if (isGone && canGo) dropped.push(index)
+  }
+  return dropped
 }
 
 // A task hub's scope as the daemon spells it (`bento_core::task_scope`), asked

@@ -17,6 +17,8 @@ pub(crate) struct TaskOverview {
     pub running: bool,
     /// What its badges are worked out from (`TaskOverview::new`).
     pub facts: TaskFacts,
+    /// The agents at work in it (`task_agents::fill`).
+    pub agents: Vec<crate::task_agents::TaskAgent>,
 }
 
 impl TaskOverview {
@@ -33,7 +35,7 @@ impl TaskOverview {
             ..TaskFacts::default()
         }
         .with_worktree_state(&task.path);
-        TaskOverview { task, running, facts }
+        TaskOverview { task, running, facts, agents: Vec::new() }
     }
 }
 

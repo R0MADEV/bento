@@ -102,18 +102,25 @@ async fn read_task<T: Serialize + Send + 'static>(
 
 /// The files `patch` changes, stated as `porcelain` says.
 fn task_changes(patch: &str, porcelain: &str) -> Vec<TaskChange> {
-    changed_files(patch, porcelain)
-        .into_iter()
-        .map(|file| TaskChange { path: file.path, state: file.state, added: file.added, removed: file.removed })
-        .collect()
+    let mut changes = Vec::new();
+    for file in changed_files(patch, porcelain) {
+        changes.push(TaskChange { path: file.path, state: file.state, added: file.added, removed: file.removed });
+    }
+    changes
 }
 
 /// The lines `patch` changes in `path`, but git's own header lines, which the
 /// phone has no use for; None when `patch` does not change it.
 fn file_lines(patch: &str, path: &str) -> Option<Vec<ChangeLine>> {
     let file = changed_files(patch, "").into_iter().find(|file| file.path == path)?;
-    let lines = diff_lines(&file.patch).into_iter().filter(|line| line.kind != DiffLineKind::Header);
-    Some(lines.map(|line| ChangeLine::of(line, path)).collect())
+    let mut lines = Vec::new();
+    for line in diff_lines(&file.patch) {
+        if line.kind == DiffLineKind::Header {
+            continue;
+        }
+        lines.push(ChangeLine::of(line, path));
+    }
+    Some(lines)
 }
 
 #[cfg(test)]

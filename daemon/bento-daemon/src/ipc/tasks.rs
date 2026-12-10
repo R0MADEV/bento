@@ -18,7 +18,11 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         // The list with each row's counts and docker state: what the CLI's
         // rail shows, in one answer instead of one request per task.
         "tasks.overview" => match &req.cwd {
-            Some(cwd) => send(ok(&req.id, json!(super::task_overview::overview(cwd, &bento_docker::list())))),
+            Some(cwd) => {
+                let mut rows = super::task_overview::overview(cwd, &bento_docker::list());
+                crate::task_agents::fill(&mut rows, manager);
+                send(ok(&req.id, json!(rows)))
+            }
             None => send(fail(&req.id, "cwd required".into())),
         },
 

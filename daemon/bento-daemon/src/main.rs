@@ -5,6 +5,7 @@
 mod agents;
 mod ipc;
 mod pull_requests;
+mod task_agents;
 mod remote;
 
 use bento_core::PtyManager;

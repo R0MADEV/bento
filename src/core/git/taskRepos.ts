@@ -50,7 +50,9 @@ function legacyRepos(): string[] {
     if (key.startsWith(LIST_PREFIX)) panels.add(key.slice(LIST_PREFIX.length))
     if (key.startsWith(SINGLE_PREFIX)) panels.add(key.slice(SINGLE_PREFIX.length))
   }
-  return [...panels].flatMap(panelRepos)
+  const repos: string[] = []
+  for (const panel of panels) repos.push(...panelRepos(panel))
+  return repos
 }
 
 function panelRepos(panel: string): string[] {

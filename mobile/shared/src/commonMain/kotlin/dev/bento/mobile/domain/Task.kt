@@ -15,6 +15,19 @@ data class Task(
     /** Whether a container of its stack is running. */
     val running: Boolean,
     val badges: List<TaskBadge>,
+    /** The agents at work in it, to go straight into one. */
+    val agents: List<TaskAgent> = emptyList(),
+)
+
+/** An agent at work in a task: its terminal, and what it is doing as the core says. */
+@Serializable
+data class TaskAgent(
+    val id: String,
+    val agent: String,
+    /** `working`, `waiting` or `idle`. */
+    val activity: String,
+    /** `bell` (it rang) or `waiting` (it went quiet mid-work); none when it does not call. */
+    val attention: String? = null,
 )
 
 /** A badge, worked out by the daemon; the app only words it. A [kind] it does not know

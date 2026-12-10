@@ -18,13 +18,18 @@ pub const SHARED: [(&str, &str); 3] = [
 pub type Stamps = BTreeMap<&'static str, Option<(SystemTime, u64)>>;
 
 pub fn stamps_in(dir: &Path) -> Stamps {
-    SHARED
-        .iter()
-        .map(|(name, file)| {
-            let stamp = std::fs::metadata(dir.join(file)).ok().and_then(|meta| Some((meta.modified().ok()?, meta.len())));
-            (*name, stamp)
-        })
-        .collect()
+    let mut stamps = Stamps::new();
+    for (name, file) in SHARED {
+        stamps.insert(name, stamp_of(&dir.join(file)));
+    }
+    stamps
+}
+
+/// When the file was last written and how long it is; none when it is not there.
+fn stamp_of(file: &Path) -> Option<(SystemTime, u64)> {
+    let meta = std::fs::metadata(file).ok()?;
+    let written = meta.modified().ok()?;
+    Some((written, meta.len()))
 }
 
 /// The shared files in `~/.bento` as they stand now.
@@ -35,7 +40,15 @@ pub fn stamps() -> Stamps {
 
 /// The shared things whose file is not as it was.
 pub fn changed(before: &Stamps, now: &Stamps) -> Vec<&'static str> {
-    now.iter().filter(|(name, stamp)| before.get(*name) != Some(*stamp)).map(|(name, _)| *name).collect()
+    let mut changed = Vec::new();
+    for (name, stamp) in now {
+        let is_as_it_was = before.get(name) == Some(stamp);
+        if is_as_it_was {
+            continue;
+        }
+        changed.push(*name);
+    }
+    changed
 }
 
 #[cfg(test)]

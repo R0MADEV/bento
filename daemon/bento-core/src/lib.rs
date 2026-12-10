@@ -13,6 +13,7 @@ mod output;
 mod process_tree;
 pub mod profiles;
 pub mod shared;
+pub mod task_of;
 pub mod task_repos;
 mod pty;
 mod screen_state;

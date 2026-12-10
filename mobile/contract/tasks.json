@@ -8,7 +8,8 @@
         "branch": "main",
         "isMain": true,
         "running": false,
-        "badges": [{ "kind": "clean" }]
+        "badges": [{ "kind": "clean" }],
+        "agents": []
       },
       {
         "path": "/Users/ana/code/bento-login",
@@ -22,6 +23,9 @@
           { "kind": "unpublished" },
           { "kind": "backup" },
           { "kind": "changes", "count": 3 }
+        ],
+        "agents": [
+          { "id": "pty-mobile-2", "agent": "claude", "activity": "waiting", "attention": "bell" }
         ]
       }
     ]

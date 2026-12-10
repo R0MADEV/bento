@@ -22,7 +22,10 @@ pub fn list_in(path: &Path) -> Option<Vec<String>> {
 /// repeats, nothing blank); says what was kept. Written to a sibling file and
 /// renamed over the old one, so a reader never sees half a list.
 pub fn save_in(path: &Path, repos: &[String]) -> Result<Vec<String>, String> {
-    let kept = repos.iter().fold(Vec::new(), |kept, repo| with_added(&kept, repo));
+    let mut kept = Vec::new();
+    for repo in repos {
+        kept = with_added(&kept, repo);
+    }
     let raw = serde_json::to_string(&kept).map_err(|e| e.to_string())?;
     crate::atomic::write(path, &raw)?;
     Ok(kept)
@@ -48,7 +51,14 @@ pub fn with_added(repos: &[String], repo: &str) -> Vec<String> {
 /// `repos` without `repo`, however it is written.
 pub fn without(repos: &[String], repo: &str) -> Vec<String> {
     let repo = normalized(repo);
-    repos.iter().filter(|known| known.as_str() != repo).cloned().collect()
+    let mut kept = Vec::new();
+    for known in repos {
+        if known == repo {
+            continue;
+        }
+        kept.push(known.clone());
+    }
+    kept
 }
 
 /// Adds `repo` to the shared list, starting from `otherwise` while the list

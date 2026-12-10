@@ -64,11 +64,12 @@ fn repos_to_ask() -> BTreeSet<String> {
 }
 
 fn ask_all() {
-    let paths = repos_to_ask().into_iter().flat_map(|repo| bento_review::worktrees::list(&repo)).map(|task| task.path);
-    for path in paths {
-        // GitHub out of reach is no answer: what was known stays.
-        let Ok(pr) = bento_review::pr::status(&path) else { continue };
-        remember(&path, pr);
+    for repo in repos_to_ask() {
+        for task in bento_review::worktrees::list(&repo) {
+            // GitHub out of reach is no answer: what was known stays.
+            let Ok(pr) = bento_review::pr::status(&task.path) else { continue };
+            remember(&task.path, pr);
+        }
     }
 }
 

@@ -76,7 +76,12 @@ fn push(pieces: &mut Vec<Token>, kind: TokenKind, text: &str) {
 /// What the innermost scope that says anything makes a piece: `string.quoted`
 /// is a string, `entity.name.function` a name, and so on.
 fn kind_of(stack: &ScopeStack) -> TokenKind {
-    stack.as_slice().iter().rev().find_map(|scope| kind_of_scope(&scope.build_string())).unwrap_or(TokenKind::Plain)
+    for scope in stack.as_slice().iter().rev() {
+        if let Some(kind) = kind_of_scope(&scope.build_string()) {
+            return kind;
+        }
+    }
+    TokenKind::Plain
 }
 
 fn kind_of_scope(scope: &str) -> Option<TokenKind> {

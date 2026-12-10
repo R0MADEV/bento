@@ -34,15 +34,12 @@ pub(super) struct AccountView {
 }
 
 fn account_views(accounts: &[Account], last: Option<&str>, board_of: impl Fn(&str) -> Option<AgileBoard>) -> Vec<AccountView> {
-    accounts
-        .iter()
-        .map(|account| AccountView {
-            id: account.id.clone(),
-            site: account.site.clone(),
-            board: board_of(&account.id),
-            last: last == Some(account.id.as_str()),
-        })
-        .collect()
+    let mut views = Vec::new();
+    for account in accounts {
+        let is_last = last == Some(account.id.as_str());
+        views.push(AccountView { id: account.id.clone(), site: account.site.clone(), board: board_of(&account.id), last: is_last });
+    }
+    views
 }
 
 /// A board as the phone draws it (`mobile/contract/jira-board.json`): its
@@ -78,7 +75,11 @@ pub(super) struct IssueView {
 
 impl IssueView {
     fn of(header: TaskIssue, detail: IssueDetail, comments: Vec<Comment>, transitions: Vec<Transition>) -> IssueView {
-        let comments = comments.into_iter().map(|comment| Comment { body: to_markdown(&comment.body), ..comment }).collect();
+        let mut worded = Vec::new();
+        for comment in comments {
+            worded.push(Comment { body: to_markdown(&comment.body), ..comment });
+        }
+        let comments = worded;
         IssueView {
             key: header.key,
             summary: header.summary,

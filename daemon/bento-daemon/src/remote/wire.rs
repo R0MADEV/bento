@@ -44,6 +44,8 @@ pub(super) struct TaskSummary {
     /// Whether a container of its stack is running.
     pub(super) running: bool,
     pub(super) badges: Vec<TaskBadge>,
+    /// The agents at work in it, to go straight into one (`task_agents`).
+    pub(super) agents: Vec<crate::task_agents::TaskAgent>,
 }
 
 /// The answer to opening a terminal.
@@ -130,6 +132,7 @@ mod tests {
             is_main: true,
             running: false,
             badges: vec![TaskBadge::Clean],
+            agents: vec![],
         };
         let login = TaskSummary {
             path: "/Users/ana/code/bento-login".into(),
@@ -144,6 +147,12 @@ mod tests {
                 TaskBadge::Backup,
                 TaskBadge::Changes { count: 3 },
             ],
+            agents: vec![crate::task_agents::TaskAgent {
+                id: "pty-mobile-2".into(),
+                agent: "claude".into(),
+                activity: Activity::Waiting,
+                attention: Some(Attention::Bell),
+            }],
         };
         let projects = [TaskProject { repo: "/Users/ana/code/bento".into(), name: "bento".into(), tasks: vec![main, login] }];
         assert_eq!(serde_json::to_value(projects).unwrap(), contract("tasks.json"));
