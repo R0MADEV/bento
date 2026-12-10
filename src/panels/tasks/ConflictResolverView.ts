@@ -87,14 +87,14 @@ export function buildConflictResolverView({ path, file, onBack }: ConflictResolv
   save.addEventListener('click', async () => {
     save.disabled = true
     try {
-      await invoke('git_write_file', { path, file, content: reconstructFromHunks(segments) })
+      await invoke('git_write_file', { path, file, content: await reconstructFromHunks(segments) })
       await invoke('git_add_files', { path, files: [file] })
       onBack()
     } catch (error) { progress.textContent = errorMessage(error).slice(0, 240); save.disabled = false }
   })
   body.textContent = taskT('loading')
-  invoke<string>('git_read_file', { path, file }).then(content => {
-    segments = parseConflictHunks(content); render(); refresh()
+  invoke<string>('git_read_file', { path, file }).then(parseConflictHunks).then(hunks => {
+    segments = hunks; render(); refresh()
   }).catch(error => { body.textContent = errorMessage(error) })
   return wrap
 }

@@ -59,3 +59,15 @@ pub async fn git_reset(path: String, target: String, mode: Option<String>) -> Re
 pub async fn open_in_editor(path: String) -> Result<(), String> {
     blocking(move || bento_core::editor::open(&path)).await
 }
+
+/// A file in conflict, hunk by hunk (`bento_review::conflicts`, diff3 included).
+#[tauri::command]
+pub fn conflict_hunks(content: String) -> Vec<bento_review::conflicts::ConflictSegment> {
+    bento_review::conflicts::parse_hunks(&content)
+}
+
+/// The file put back together from the side chosen for each hunk.
+#[tauri::command]
+pub fn conflict_rebuild(segments: Vec<bento_review::conflicts::ConflictSegment>) -> String {
+    bento_review::conflicts::rebuild(&segments)
+}
