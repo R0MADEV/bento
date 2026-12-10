@@ -7,6 +7,7 @@ const { invokeMock, taskGitMock } = vi.hoisted(() => ({
     remoteBranches: vi.fn(),
     worktrees: vi.fn(),
     safeStatus: vi.fn(),
+    aheadBehind: vi.fn(),
   },
 }))
 
@@ -24,6 +25,7 @@ describe('loadTaskData', () => {
       { path: 'C:/tarea unicode ñ', branch: 'task/e2e', head: 'def', bare: false },
     ])
     taskGitMock.safeStatus.mockResolvedValue({ raw: '', staged: 0, unstaged: 0, untracked: 0, total: 0 })
+    taskGitMock.aheadBehind.mockResolvedValue({ ahead: 0, behind: 0 })
   })
 
   it('renders discovered worktrees before optional integrations finish', async () => {
@@ -78,7 +80,6 @@ describe('loadTaskData', () => {
       if (command === 'git_fetch_info') return Promise.resolve({ fetchedAt: 0 })
       if (command === 'docker_list') return Promise.resolve([])
       if (command === 'docker_running_tasks') return Promise.resolve([false, false])
-      if (command === 'git_ahead_behind') return Promise.resolve('')
       if (command === 'git_backup_status') return Promise.resolve({ available: false, different: null, hash: null, short: null, subject: null })
       if (command === 'git_rebase_status') return Promise.resolve({ active: false })
       return Promise.resolve(null)
@@ -135,7 +136,6 @@ describe('loadTaskData', () => {
       if (command === 'git_fetch_info') return Promise.resolve({ fetchedAt: 0 })
       if (command === 'docker_list') return Promise.resolve([])
       if (command === 'docker_running_tasks') return Promise.resolve([false, false])
-      if (command === 'git_ahead_behind') return Promise.resolve('')
       if (command === 'git_rebase_status') return Promise.resolve({ active: false })
       if (command === 'jira_task_issue') return Promise.resolve(args?.branch === 'task/e2e' ? taskIssue : null)
       return Promise.resolve(null)

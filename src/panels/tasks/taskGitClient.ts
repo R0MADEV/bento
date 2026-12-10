@@ -4,6 +4,8 @@ import type { FixupTarget } from '../../generated/bindings/FixupTarget'
 
 const emptyStatus = (): GitStatus => ({ raw: '', staged: 0, unstaged: 0, untracked: 0, total: 0 })
 
+export interface AheadBehind { ahead: number; behind: number }
+
 export const taskGit = {
   fixupTargets: (path: string, base: string, patch: string, files?: string[]): Promise<FixupTarget[]> =>
     invoke<FixupTarget[]>('git_fixup_targets', { path, base, patch, files: files ?? null }),
@@ -11,6 +13,9 @@ export const taskGit = {
   worktrees: (repo: string): Promise<WorktreeInfo[]> => invoke<WorktreeInfo[]>('git_worktree_list', { repo }),
   status: (path: string): Promise<GitStatus> => invoke<GitStatus>('git_status', { path }),
   safeStatus: (path: string): Promise<GitStatus> => invoke<GitStatus>('git_status', { path }).catch(emptyStatus),
+  // Counted by the core; nothing to count when origin has no such base.
+  aheadBehind: (path: string, base: string): Promise<AheadBehind> =>
+    invoke<AheadBehind>('git_ahead_behind', { path, base }).catch(() => ({ ahead: 0, behind: 0 })),
   remoteBranches: (repo: string): Promise<string[]> => invoke<string[]>('git_remote_branches', { repo }),
   log: (path: string, limit = 50): Promise<CommitEntry[]> =>
     invoke<CommitEntry[]>('git_log', { path, limit, noMerges: false }),

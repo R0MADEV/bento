@@ -37,7 +37,15 @@ pub async fn git_fetch_info(path: String) -> Result<FetchInfo, String> {
     blocking(move || bento_review::sync::fetch_info(&path)).await
 }
 
+/// Commits the task has that `origin/<base>` does not, and the other way round.
+#[derive(serde::Serialize)]
+pub struct AheadBehind {
+    ahead: u32,
+    behind: u32,
+}
+
+/// Counted by the core (`ahead_behind_of`); an error when origin has no such base.
 #[tauri::command]
-pub async fn git_ahead_behind(path: String, base: String) -> Result<String, String> {
-    blocking(move || bento_review::sync::ahead_behind(&path, &base)).await
+pub async fn git_ahead_behind(path: String, base: String) -> Result<AheadBehind, String> {
+    blocking(move || bento_review::tasks::ahead_behind_of(&path, Some(&base)).map(|(ahead, behind)| AheadBehind { ahead, behind })).await
 }

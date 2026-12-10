@@ -1,7 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { Worktree } from '../../core/git/worktree'
 import { loadContainers, runningTaskPaths } from '../../core/docker/containers'
-import { parseAheadBehind } from '../../core/git/taskJira'
 import { mapWithConcurrency } from '../../core/git/rebaseWorkflow'
 import { fetchTaskIssue, type TaskIssue } from './taskJiraClient'
 import type { BackupStatus, PrStatus, RebaseStatus, UpstreamStatus } from '../../core/git/gitTypes'
@@ -69,7 +68,7 @@ export async function loadTaskData(options: {
       loadContainers(),
     ])
     await mapWithConcurrency(worktrees, 4, async wt => {
-      maps.aheadBehind.set(wt.path, parseAheadBehind(await invoke<string>('git_ahead_behind', { path: wt.path, base: baseBranch }).catch(() => '')))
+      maps.aheadBehind.set(wt.path, await taskGit.aheadBehind(wt.path, baseBranch))
       maps.issue.set(wt.path, await fetchTaskIssue(wt.branch))
       maps.pr.set(wt.path, await invoke<PrStatus | null>('git_pr_status', { path: wt.path }).catch(() => null))
       maps.backup.set(wt.path, await invoke<BackupStatus>('git_backup_status', { path: wt.path }).catch(() => ({ available: false, different: null, hash: null, short: null, subject: null })))

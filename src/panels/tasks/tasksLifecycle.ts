@@ -2,7 +2,6 @@ import { invoke } from '@tauri-apps/api/core'
 import { loadTaskRepos } from '../../core/git/taskRepos'
 import { confirm as askConfirm } from '@tauri-apps/plugin-dialog'
 import type { Worktree } from '../../core/git/worktree'
-import { parseAheadBehind } from '../../core/git/taskJira'
 import { fetchTaskIssue } from './taskJiraClient'
 import type { BackupStatus, PrStatus, RebaseStatus, UpstreamStatus } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
@@ -93,7 +92,7 @@ export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promis
       const base = baseFor(ctx, wt)
       const [status, aheadBehind, issue, pr, backup, rebase, upstream] = await Promise.all([
         taskGit.safeStatus(wt.path),
-        invoke<string>('git_ahead_behind', { path: wt.path, base }).catch(() => ''),
+        taskGit.aheadBehind(wt.path, base),
         fetchTaskIssue(wt.branch),
         invoke<PrStatus | null>('git_pr_status', { path: wt.path }).catch(() => null),
         invoke<BackupStatus>('git_backup_status', { path: wt.path }).catch(() => ({ available: false, different: null, hash: null, short: null, subject: null })),
@@ -101,7 +100,7 @@ export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promis
         invoke<UpstreamStatus | null>('git_upstream_status', { path: wt.path }).catch(() => null),
       ])
       statuses.set(wt.path, status.total)
-      ctx.aheadBehindMap.set(wt.path, parseAheadBehind(aheadBehind))
+      ctx.aheadBehindMap.set(wt.path, aheadBehind)
       ctx.issueMap.set(wt.path, issue)
       ctx.prStatusMap.set(wt.path, pr)
       ctx.backupStatusMap.set(wt.path, backup)

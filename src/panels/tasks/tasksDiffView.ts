@@ -2,7 +2,6 @@ import { invoke } from '@tauri-apps/api/core'
 import { confirm as askConfirm } from '@tauri-apps/plugin-dialog'
 import type { Worktree } from '../../core/git/worktree'
 import { buildSelectedPatch } from './taskPatch'
-import { parseAheadBehind } from '../../core/git/taskJira'
 import type { RebaseStatus, RewritePreflight } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
 import { buildChangesFileView, RERENDER_DIFF_EVENT } from './ChangesFileView'
@@ -190,8 +189,7 @@ export function buildDiffView(ctx: TasksPanelCtx, raw: string, wt: Worktree, opt
       showCommitStatus(wasAmend ? taskT('commitAmended') : taskT('commitCreated'))
       // Update sidebar badge and ahead/behind
       ctx.lastStatuses.set(wt.path, (await taskGit.safeStatus(wt.path)).total)
-      const abRaw = await invoke<string>('git_ahead_behind', { path: wt.path, base: baseFor(ctx, wt) }).catch(() => '')
-      ctx.aheadBehindMap.set(wt.path, parseAheadBehind(abRaw))
+      ctx.aheadBehindMap.set(wt.path, await taskGit.aheadBehind(wt.path, baseFor(ctx, wt)))
       void applyFilter(ctx)
     } catch (e) {
       recordOperation(ctx, wt, doAmend ? 'commit --amend' : 'commit', 'error', String(e))
