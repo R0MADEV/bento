@@ -95,11 +95,40 @@ function stopReview(){
   stopBtn.style.display='none';
 }
 
+// What was last said about the branch before reviewing it: the daemon keeps it
+// (`bento_review::author_context`), whichever client said it. Only what it
+// brought is replaced on another branch, never what is typed and not sent yet.
+let contextKept='';
+let contextKnown=false;
+async function loadReviewContext(){
+  const box=document.getElementById('rv-context');
+  const branchOf=()=>(document.getElementById('rv-branch').value||'').trim();
+  const dir=cwd(),branch=branchOf();
+  if(box.value===contextKept)box.value='';
+  contextKept='';contextKnown=false;
+  if(!dir)return;
+  try{
+    const res=await fetch('/api/review/context'+q+'&cwd='+encodeURIComponent(dir)+(branch?'&branch='+encodeURIComponent(branch):''));
+    const isAnotherNow=cwd()!==dir||branchOf()!==branch;
+    if(!res.ok||isAnotherNow)return;
+    const kept=await res.json();
+    if(box.value===contextKept)box.value=kept;
+    contextKept=kept;contextKnown=true;
+  }catch(_){}
+}
+// What a review sends: nothing until the kept one has landed, so running
+// before it does not empty it.
+function contextParam(){
+  const context=document.getElementById('rv-context').value.trim();
+  if(!context&&!contextKnown)return '';
+  contextKept=document.getElementById('rv-context').value;
+  return '&context='+encodeURIComponent(context);
+}
+
 function startReview(){
   const dir=cwd();
   const base=document.getElementById('rv-base').value.trim();
   const branch=(document.getElementById('rv-branch').value||'').trim();
-  const context=document.getElementById('rv-context').value.trim();
   const agents=selectedAgents();
   if(!dir)return;
 
@@ -157,7 +186,7 @@ function startReview(){
 
   let url='/api/review'+q+'&cwd='+encodeURIComponent(dir)+'&base='+encodeURIComponent(base)+'&agents='+encodeURIComponent(agents.join(','));
   if(branch)url+='&branch='+encodeURIComponent(branch);
-  if(context)url+='&context='+encodeURIComponent(context);
+  url+=contextParam();
   reviewSse=new EventSource(url);
 
   // Each line arrives already typed by the daemon (`bento_review::stream::StreamLine`,

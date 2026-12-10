@@ -86,6 +86,22 @@ pub async fn get_viewed_handler(
     Ok(Json(bento_review::viewed::of_review(cwd, branch, base)))
 }
 
+// GET /api/review/context?cwd=…[&branch=…]
+//
+// What was last said about the branch before reviewing it, in any client
+// (`bento_review::author_context`). Running a review is what keeps it.
+pub async fn get_context_handler(
+    State(state): State<Arc<RemoteState>>,
+    Query(auth): Query<Auth>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<String>, StatusCode> {
+    if !authorized(&state, &auth) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let cwd = params.get("cwd").ok_or(StatusCode::BAD_REQUEST)?;
+    Ok(Json(bento_review::author_context::of_review(cwd, params.get("branch").map(String::as_str))))
+}
+
 // PUT /api/review/viewed  (body: { cwd, branch?, base?, paths })
 pub async fn set_viewed_handler(
     State(state): State<Arc<RemoteState>>,
@@ -238,5 +254,16 @@ mod tests {
         let answer = get_viewed_handler(State(state("s3cr3t")), Query(auth(Some("s3cr3t"))), Query(std::collections::HashMap::new())).await;
 
         assert!(matches!(answer, Err(StatusCode::BAD_REQUEST)));
+    }
+
+    #[tokio::test]
+    async fn the_author_s_context_needs_the_token_and_the_project() {
+        let params = || Query(std::collections::HashMap::from([("cwd".to_string(), "/no/repo".to_string())]));
+        let refused = get_context_handler(State(state("s3cr3t")), Query(auth(None)), params()).await;
+        assert!(matches!(refused, Err(StatusCode::UNAUTHORIZED)));
+        let nowhere = get_context_handler(State(state("s3cr3t")), Query(auth(Some("s3cr3t"))), Query(std::collections::HashMap::new())).await;
+        assert!(matches!(nowhere, Err(StatusCode::BAD_REQUEST)));
+        let nothing_said = get_context_handler(State(state("s3cr3t")), Query(auth(Some("s3cr3t"))), params()).await;
+        assert!(matches!(nothing_said, Ok(Json(text)) if text.is_empty()));
     }
 }

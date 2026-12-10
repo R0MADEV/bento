@@ -137,6 +137,7 @@ fn main() {
             review::git_patch_files,
             review::review_resolved_comments,
             review::review_viewed_set,
+            review::review_context_get,
             review::review_pr_threads,
             review::review_pr_thread_resolve,
             review::review_checkpoint_delete,

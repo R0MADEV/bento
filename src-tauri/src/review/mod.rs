@@ -173,6 +173,13 @@ pub fn review_is_retryable(message: String) -> bool {
 }
 
 
+/// What was last said about `branch` before reviewing it, from any client.
+/// Running a review is what keeps it (`bento_review::author_context`).
+#[tauri::command]
+pub fn review_context_get(cwd: String, branch: String) -> String {
+    bento_review::author_context::of_review(&cwd, Some(&branch))
+}
+
 /// The settings of the project `folder` is in, from the store every client
 /// reads (`bento_review::project_settings`).
 #[tauri::command]

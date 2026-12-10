@@ -19,11 +19,12 @@ impl ReviewState {
         let agents = self.review_agents();
         let mut body = json!({
             "id": "1", "cmd": "review.run", "cwd": self.cwd, "base": self.base,
-            "context": self.context, "agents": agents,
+            "context": self.context_to_send(), "agents": agents,
         });
         if let Some(branch) = &self.branch {
             body["branch"] = json!(branch);
         }
+        self.context_sent();
         self.begin_stream(body, true);
     }
 

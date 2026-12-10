@@ -17,7 +17,7 @@ pub use threads::{
 };
 pub(crate) use ask::ask;
 pub use checkpoints::{
-    delete_checkpoint_handler, get_checkpoint_handler, get_viewed_handler,
+    delete_checkpoint_handler, get_checkpoint_handler, get_context_handler, get_viewed_handler,
     list_checkpoints_handler, put_checkpoint_handler, set_viewed_handler,
 };
 pub(crate) use checkpoints::{
@@ -122,7 +122,7 @@ pub async fn review_handler(
             return (StatusCode::BAD_REQUEST, "unsafe branch").into_response();
         }
     }
-    let context = q.context.unwrap_or_default();
+    let context = q.context;
     let agents = q.agents.unwrap_or_default();
 
     let (tx, rx) = tokio::sync::mpsc::channel::<String>(64);
@@ -154,13 +154,14 @@ pub async fn review_handler(
 /// A client that goes away cancels the review. The agents are minutes long and
 /// billable: leaving them running for a stream nobody reads is what made "c"
 /// in the CLI say "cancelado" while the work carried on.
-pub(crate) async fn run_review(cwd: String, base: String, branch: Option<String>, context: String, agents_raw: String, tx: tokio::sync::mpsc::Sender<String>) {
+pub(crate) async fn run_review(cwd: String, base: String, branch: Option<String>, context: Option<String>, agents_raw: String, tx: tokio::sync::mpsc::Sender<String>) {
     use bento_review::engine::{run_review_cancellable as engine_run, Agents, ReviewEvent, ReviewRequest};
 
     // The run is named and filed here, for every client: they used to make
     // up its id and save the document themselves, each its own way.
     let run_id = bento_review::checkpoints::new_run_id();
     let filing = filing::Filing { cwd: cwd.clone(), base: base.clone(), branch: branch.clone(), run_id: run_id.clone() };
+    let context = bento_review::author_context::for_run(&cwd, branch.as_deref(), context);
     let request = ReviewRequest {
         cwd,
         base,

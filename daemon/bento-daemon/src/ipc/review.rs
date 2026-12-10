@@ -169,7 +169,7 @@ pub(crate) fn dispatch(
                 let base = req.base_or_default(cwd);
                 let cwd = cwd.clone();
                 let branch = req.branch.clone();
-                let context = req.context.clone().unwrap_or_default();
+                let context = req.context.clone();
                 let agents = req.agents.clone().unwrap_or_default();
                 send(ok(&req.id, json!({ "started": true })));
                 let tx = spawn_review_stream(out.clone());
@@ -204,6 +204,13 @@ pub(crate) fn dispatch(
                 }
             }
             _ => send(fail(&req.id, "cwd, base and content required".into())),
+        },
+
+        // What was last said about the branch before reviewing it; running a
+        // review is what keeps it (`bento_review::author_context`).
+        "review.context" => match &req.cwd {
+            Some(cwd) => send(ok(&req.id, json!(bento_review::author_context::of_review(cwd, req.branch.as_deref())))),
+            None => send(fail(&req.id, "cwd required".into())),
         },
 
         // Kept by the branch reviewed (`branch`, or none for the checked-out
@@ -357,6 +364,7 @@ mod tests {
             "review.checkpoint_save",
             "review.checkpoint_get",
             "review.checkpoint_delete",
+            "review.context",
             "review.viewed",
             "review.viewed_set",
             "review.checkpoints",

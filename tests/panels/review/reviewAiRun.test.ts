@@ -216,11 +216,32 @@ describe('review context form', () => {
   it('shows the context form on first click without starting a run', async () => {
     setup()
     const h = makeHarness()
+    mockInvoke({ review_context_get: '' })
     const loader = makeLoader(h)
     await loader.handleAiReviewClick()
     expect(h.dom.reviewDrawerBody.querySelector('.review-context-form')).toBeTruthy()
     expect(h.showReviewDrawer).toHaveBeenCalled()
-    expect(mocks.invoke).not.toHaveBeenCalled()
+    expect(mocks.invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['review_context_get'])
+  })
+
+  it('opens with what was last said about the branch, from any client', async () => {
+    setup()
+    const h = makeHarness()
+    mockInvoke({ review_context_get: 'look at the rebase' })
+    await makeLoader(h).handleAiReviewClick()
+    expect(mocks.invoke).toHaveBeenCalledWith('review_context_get', { cwd: '/repo', branch: 'origin/feat' })
+    expect(h.dom.reviewDrawerBody.querySelector<HTMLTextAreaElement>('.review-context-input')!.value).toBe('look at the rebase')
+  })
+
+  it('offers what this window remembered on its own until the core has something', async () => {
+    setup()
+    const h = makeHarness()
+    localStorage.setItem('bento.review.context:/repo:origin/feat', 'from before')
+    mockInvoke({ review_context_get: '' })
+    await makeLoader(h).handleAiReviewClick()
+    expect(h.dom.reviewDrawerBody.querySelector<HTMLTextAreaElement>('.review-context-input')!.value).toBe('from before')
+    h.dom.reviewDrawerBody.querySelector<HTMLButtonElement>('.review-context-run')!.click()
+    expect(localStorage.getItem('bento.review.context:/repo:origin/feat')).toBeNull()
   })
 })
 

@@ -37,7 +37,7 @@ use review::{
     review_pr_line_comments_handler, review_pr_reply_handler, review_pr_resolve_handler,
     review_pr_threads_handler, review_pr_resolved_handler,
     ask_handler, diff_lines_handler, diff_split_handler, file_filter_handler, file_tree_handler,
-    delete_checkpoint_handler, get_checkpoint_handler, get_viewed_handler, set_viewed_handler,
+    delete_checkpoint_handler, get_checkpoint_handler, get_context_handler, get_viewed_handler, set_viewed_handler,
     list_checkpoints_handler, put_checkpoint_handler,
     review_base_handler, review_branches_handler, review_files_handler, review_file_handler, review_handler,
     review_pr_add_comment_handler, review_pr_comments_handler,
@@ -247,6 +247,7 @@ pub(super) fn router(state: Arc<RemoteState>) -> Router {
             .route("/api/review/pr/comment/:id", axum::routing::put(review_pr_update_comment_handler))
             .route("/api/review/pr/comment/:id", delete(review_pr_delete_comment_handler))
             .route("/api/review/ask", get(ask_handler))
+        .route("/api/review/context", get(get_context_handler))
         .route("/api/review/viewed", get(get_viewed_handler))
         .route("/api/review/viewed", axum::routing::put(set_viewed_handler))
         .route("/api/review/checkpoints", get(list_checkpoints_handler))

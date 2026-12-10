@@ -278,6 +278,7 @@ function onProjectChange(){
   document.getElementById('rv-files-list').innerHTML='<div class="empty">Selecciona un proyecto y pulsa Ver.</div>';
   // The working tree's review: of the branch checked out, which the daemon knows.
   void restoreReviewCheckpoint(dir,'');
+  void loadReviewContext();
   void renderReviewHistory(dir);
   initAgentUi();
   const tab=document.querySelector('.rv-tab.active');

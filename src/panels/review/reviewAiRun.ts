@@ -41,23 +41,29 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
   const { aiReviewBtn, reviewCompareAgentsToggle, reviewDrawer, reviewDrawerMeta, reviewDrawerBody, diffView } = dom
 
   // Optional author context typed before a review (what the branch does / what to
-  // focus on). Persisted per branch and injected into the review prompt.
-  const reviewContextKey = (): string => `bento.review.context:${state.getRepoPath()}:${state.getSelectedBranch()}`
+  // focus on), injected into the review prompt. The daemon keeps it per branch
+  // when the review runs (`bento_review::author_context`), for every client.
+  const legacyContextKey = (): string => `bento.review.context:${state.getRepoPath()}:${state.getSelectedBranch()}`
+  const keptContext = async (): Promise<string> => {
+    const kept = await invoke<string>('review_context_get', { cwd: state.getRepoPath(), branch: state.getSelectedBranch() }).catch(() => '')
+    // What this window remembered on its own, until a review hands it over.
+    return kept || localStorage.getItem(legacyContextKey()) || ''
+  }
   let pendingReviewContext: string | null = null
-  const showReviewContextForm = (): void => {
+  const showReviewContextForm = async (): Promise<void> => {
+    const value = await keptContext()
     const form = document.createElement('div')
     form.className = 'review-context-form'
     const label = Object.assign(document.createElement('label'), { className: 'review-context-label', textContent: reviewT('contextLabel') })
     const ta = Object.assign(document.createElement('textarea'), {
       className: 'review-context-input',
-      value: (() => { try { return localStorage.getItem(reviewContextKey()) ?? '' } catch { return '' } })(),
+      value,
       placeholder: reviewT('contextPlaceholder'),
     })
     const runBtn = Object.assign(document.createElement('button'), { className: 'review-context-run', textContent: reviewT('review') })
     runBtn.addEventListener('click', () => {
-      const value = ta.value.trim()
-      try { if (value) localStorage.setItem(reviewContextKey(), value); else localStorage.removeItem(reviewContextKey()) } catch { /* storage full */ }
-      pendingReviewContext = value
+      localStorage.removeItem(legacyContextKey())
+      pendingReviewContext = ta.value.trim()
       aiReviewBtn.click()
     })
     const actions = Object.assign(document.createElement('div'), { className: 'review-context-actions' })
@@ -94,7 +100,7 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
     }
     // First click shows the optional context form; its "Review" button re-triggers this
     // with the context set. Reset after reading so the next review asks again.
-    if (pendingReviewContext === null) { showReviewContextForm(); return }
+    if (pendingReviewContext === null) { await showReviewContextForm(); return }
     const reviewContext = pendingReviewContext
     pendingReviewContext = null
     const reviewRepoPath = repoPath

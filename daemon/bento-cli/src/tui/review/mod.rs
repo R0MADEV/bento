@@ -5,6 +5,7 @@
 //! diff/comments, and a running/loaded review — all via the same
 //! `review.*`/`projects.*` IPC commands the one-shot `bento review`
 
+mod context;
 mod draw;
 mod drawer_state;
 mod format;
@@ -95,6 +96,8 @@ pub(super) enum ReviewUpdate {
 
 pub(super) enum Fetched {
     Files { files: Vec<Value>, viewed: Vec<String> },
+    /// What was last said about a branch before reviewing it.
+    Context { of: context::ContextOf, text: String },
     Branches(Vec<String>),
     Prs(Vec<Value>),
     Checkpoints(Vec<Value>),
@@ -150,6 +153,11 @@ pub(super) struct ReviewState {
     /// Author-supplied focus notes injected into the review prompt —
     /// mirrors desktop's "Contexto para la review" textarea.
     context: String,
+    /// Whose `context` is, and whether what was kept of it has landed.
+    context_of: Option<context::ContextOf>,
+    context_known: bool,
+    /// It as the daemon has it: anything else in `context` was typed here.
+    context_kept: String,
 
     focus: Focus,
     sidebar_tab: SidebarTab,
@@ -303,6 +311,9 @@ impl ReviewState {
             tertiary: None,
             compare: false,
             context: String::new(),
+            context_of: None,
+            context_known: false,
+            context_kept: String::new(),
             focus: Focus::Files,
             sidebar_tab: SidebarTab::Branches,
             files: Vec::new(),
@@ -397,6 +408,7 @@ impl ReviewState {
                 self.reviewed = viewed.into_iter().collect();
                 self.status.clear();
             }
+            Fetched::Context { of, text } => self.apply_context(of, text),
             Fetched::Branches(branches) => { self.branches = branches; self.branches_selected = 0; self.status.clear() }
             Fetched::Prs(prs) => { self.prs = prs; self.prs_selected = 0; self.status.clear() }
             Fetched::Checkpoints(checkpoints) => {
@@ -481,6 +493,7 @@ impl ReviewState {
     /// the list and the per-file "reviewed" marks are always shown together,
     /// so applying them separately would flash a list with no marks.
     pub(super) fn request_files(&mut self) {
+        self.request_context();
         self.begin_request();
         let (tx, cwd, base, branch) = (self.work_tx.clone(), self.cwd.clone(), self.base.clone(), self.branch.clone());
         // The open diffs belong to the previous comparison: leaving them there
