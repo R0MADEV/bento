@@ -58,12 +58,23 @@
         <item quantity="one">%1$d cambio</item>
         <item quantity="other">%1$d cambios</item>
     </plurals>
-    <string name="task_tab_agents">Agentes</string>
-    <string name="agents_empty">Ningún agente dejó sesiones en esta tarea.</string>
     <string name="agents_resume">Retomar</string>
     <string name="activity_working">trabajando</string>
     <string name="activity_waiting">esperándote</string>
     <string name="activity_bell">te llama</string>
+    <string name="task_to_resume">Retomar una conversación</string>
+    <plurals name="ago_minutes">
+        <item quantity="one">hace %1$d minuto</item>
+        <item quantity="other">hace %1$d minutos</item>
+    </plurals>
+    <plurals name="ago_hours">
+        <item quantity="one">hace %1$d hora</item>
+        <item quantity="other">hace %1$d horas</item>
+    </plurals>
+    <plurals name="ago_days">
+        <item quantity="one">hace %1$d día</item>
+        <item quantity="other">hace %1$d días</item>
+    </plurals>
     <string name="task_tab_terminals">Terminales</string>
     <string name="task_tab_changes">Cambios</string>
     <string name="changes_empty">Sin cambios: la tarea está limpia.</string>

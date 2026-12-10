@@ -109,6 +109,7 @@ fun BentoApp(store: PairingStore, preferences: Preferences) {
                         model = viewModel { TaskListModel(daemon) },
                         bar = { SectionBar(Section.Tasks, onSelect = sections::show) },
                         onOpen = { navigation.navigate(TaskRoute(it.path, it.branch)) },
+                        onAgent = { navigation.navigate(TerminalRoute(it.id, it.agent)) },
                         onUnpair = unpair,
                     )
                 }

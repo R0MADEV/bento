@@ -1,10 +1,5 @@
 package dev.bento.mobile.ui.list
 
-import androidx.compose.ui.graphics.Color
-import org.jetbrains.compose.resources.StringResource
-import dev.bento.mobile.resources.activity_bell
-import dev.bento.mobile.resources.activity_waiting
-import dev.bento.mobile.resources.activity_working
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +28,7 @@ import dev.bento.mobile.resources.terminals_new
 import dev.bento.mobile.resources.terminals_refresh
 import dev.bento.mobile.resources.terminals_title
 import dev.bento.mobile.resources.terminals_unpair
+import dev.bento.mobile.ui.ActivityText
 import dev.bento.mobile.ui.ListBody
 import org.jetbrains.compose.resources.stringResource
 
@@ -75,38 +71,20 @@ fun TerminalList(model: TerminalListModel, empty: String, onOpen: (Terminal) -> 
     ListBody(state, empty, onRetry = model::refresh, onUnpair = onUnpair) { terminals ->
         LazyColumn(Modifier.fillMaxSize()) {
             items(terminals, key = Terminal::id) { terminal ->
-                ListItem(
-                    modifier = Modifier.clickable { onOpen(terminal) },
-                    headlineContent = { Text(terminal.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(terminal.place, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingContent = { ActivityLabel(terminal) },
-                )
+                TerminalRow(terminal, onOpen)
                 HorizontalDivider()
             }
         }
     }
 }
 
-/** The terminal's agent and what it is doing, as the core says (`bento_core::activity`):
- *  calling for the user first, the thing to see from afar. */
+/** One terminal: its name, where it is, and what its agent is doing. */
 @Composable
-private fun ActivityLabel(terminal: Terminal) {
-    val doing = doingOf(terminal) ?: return
-    val words = listOfNotNull(terminal.agent, doing.first?.let { stringResource(it) }).joinToString(" · ")
-    if (words.isEmpty()) return
-    Text(words, color = doing.second, maxLines = 1)
+fun TerminalRow(terminal: Terminal, onOpen: (Terminal) -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable { onOpen(terminal) },
+        headlineContent = { Text(terminal.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(terminal.place, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingContent = { ActivityText(terminal.agent, terminal.activity, terminal.attention) },
+    )
 }
-
-/** What to say of the terminal and in which colour; none when there is nothing to say. */
-@Composable
-private fun doingOf(terminal: Terminal): Pair<StringResource?, Color>? {
-    if (terminal.attention == "bell") return Res.string.activity_bell to CALLING
-    if (terminal.attention == "waiting") return Res.string.activity_waiting to WAITING
-    if (terminal.activity == "working") return Res.string.activity_working to WORKING
-    if (terminal.agent == null) return null
-    return null to MaterialTheme.colorScheme.primary
-}
-
-private val CALLING = Color(0xFFF87171)
-private val WAITING = Color(0xFFFB923C)
-private val WORKING = Color(0xFF9ECE6A)

@@ -20,22 +20,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import dev.bento.mobile.domain.Terminal
 import dev.bento.mobile.resources.Res
-import dev.bento.mobile.resources.task_tab_agents
 import dev.bento.mobile.resources.task_tab_changes
 import dev.bento.mobile.resources.task_tab_terminals
 import dev.bento.mobile.resources.task_terminals_empty
 import dev.bento.mobile.resources.terminals_refresh
 import dev.bento.mobile.ui.BackButton
 import dev.bento.mobile.ui.list.NewTerminalButton
-import dev.bento.mobile.ui.list.TerminalList
 import dev.bento.mobile.ui.list.TerminalListModel
 import org.jetbrains.compose.resources.stringResource
 
-/** What a task's screen shows: its terminals, its uncommitted changes, or its agents' sessions. */
-enum class TaskTab { Terminals, Changes, Agents }
+/** What a task's screen shows: its terminals (with the sessions to resume) or its changes. */
+enum class TaskTab { Terminals, Changes }
 
-/** One task, called [title]: its terminals (and opening one in it), its changes, or the
- *  sessions its agents left (and resuming one). */
+/** One task, called [title]: its terminals (opening one, or resuming a session its agents
+ *  left) or its uncommitted changes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskScreen(
@@ -49,9 +47,11 @@ fun TaskScreen(
 ) {
     var tab by rememberSaveable { mutableStateOf(TaskTab.Terminals) }
     val refresh = when (tab) {
-        TaskTab.Terminals -> terminals::refresh
+        TaskTab.Terminals -> { ->
+            terminals.refresh()
+            agents.refresh()
+        }
         TaskTab.Changes -> changes::refresh
-        TaskTab.Agents -> agents::refresh
     }
 
     Scaffold(
@@ -68,13 +68,11 @@ fun TaskScreen(
             PrimaryTabRow(selectedTabIndex = tab.ordinal) {
                 Tab(selected = tab == TaskTab.Terminals, onClick = { tab = TaskTab.Terminals }, text = { Text(stringResource(Res.string.task_tab_terminals)) })
                 Tab(selected = tab == TaskTab.Changes, onClick = { tab = TaskTab.Changes }, text = { Text(stringResource(Res.string.task_tab_changes)) })
-                Tab(selected = tab == TaskTab.Agents, onClick = { tab = TaskTab.Agents }, text = { Text(stringResource(Res.string.task_tab_agents)) })
             }
             Box(Modifier.fillMaxSize()) {
                 when (tab) {
-                    TaskTab.Terminals -> TerminalList(terminals, stringResource(Res.string.task_terminals_empty), onOpen, onUnpair)
+                    TaskTab.Terminals -> TaskTerminals(terminals, agents, stringResource(Res.string.task_terminals_empty), onOpen, onUnpair)
                     TaskTab.Changes -> ChangesList(changes, onUnpair)
-                    TaskTab.Agents -> AgentsList(agents, onOpen, onUnpair)
                 }
             }
         }

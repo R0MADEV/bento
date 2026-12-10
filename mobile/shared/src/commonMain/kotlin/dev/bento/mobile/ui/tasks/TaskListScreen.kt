@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.bento.mobile.domain.Task
+import dev.bento.mobile.domain.TaskAgent
 import dev.bento.mobile.domain.TaskProject
 import dev.bento.mobile.resources.Res
 import dev.bento.mobile.resources.task_main
@@ -44,6 +45,7 @@ import dev.bento.mobile.resources.tasks_project_empty
 import dev.bento.mobile.resources.tasks_title
 import dev.bento.mobile.resources.terminals_refresh
 import dev.bento.mobile.resources.terminals_unpair
+import dev.bento.mobile.ui.ActivityText
 import dev.bento.mobile.ui.ListBody
 import org.jetbrains.compose.resources.stringResource
 
@@ -52,7 +54,7 @@ private val RUNNING = Color(0xFF4ADE80)
 /** Each project's tasks, as the desktop's Tasks panel lists them: tap one for its terminals. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TaskListScreen(model: TaskListModel, bar: @Composable () -> Unit, onOpen: (Task) -> Unit, onUnpair: () -> Unit) {
+fun TaskListScreen(model: TaskListModel, bar: @Composable () -> Unit, onOpen: (Task) -> Unit, onAgent: (TaskAgent) -> Unit, onUnpair: () -> Unit) {
     val state by model.state.collectAsState()
 
     // Each time the list is shown, coming back from a task included.
@@ -74,14 +76,14 @@ fun TaskListScreen(model: TaskListModel, bar: @Composable () -> Unit, onOpen: (T
             ListBody(state, stringResource(Res.string.tasks_empty), onRetry = model::refresh, onUnpair = onUnpair) { projects ->
                 val noTasks = stringResource(Res.string.tasks_project_empty)
                 LazyColumn(Modifier.fillMaxSize()) {
-                    projects.forEach { project -> project(project, noTasks, onOpen) }
+                    projects.forEach { project -> project(project, noTasks, onOpen, onAgent) }
                 }
             }
         }
     }
 }
 
-private fun LazyListScope.project(project: TaskProject, noTasks: String, onOpen: (Task) -> Unit) {
+private fun LazyListScope.project(project: TaskProject, noTasks: String, onOpen: (Task) -> Unit, onAgent: (TaskAgent) -> Unit) {
     // The main task's folder is the project's: each kind of row keys its own way.
     stickyHeader(key = "project:" + project.repo) { Heading(project.name) }
     if (project.tasks.isEmpty()) {
@@ -90,6 +92,7 @@ private fun LazyListScope.project(project: TaskProject, noTasks: String, onOpen:
     }
     items(project.tasks, key = { task -> "task:" + task.path }) { task ->
         TaskRow(task, onOpen)
+        for (agent in task.agents) AgentRow(agent, onAgent)
         HorizontalDivider()
     }
 }
@@ -112,6 +115,18 @@ private fun TaskRow(task: Task, onOpen: (Task) -> Unit) {
         supportingContent = { TaskBadges(task.badges) },
         trailingContent = if (task.isMain) ({ Text(stringResource(Res.string.task_main), style = MaterialTheme.typography.labelSmall) }) else null,
     )
+}
+
+/** An agent at work in the task, under it: tapped, straight into its terminal. */
+@Composable
+private fun AgentRow(agent: TaskAgent, onAgent: (TaskAgent) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onAgent(agent) }.padding(start = 32.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ActivityText(agent.agent, agent.activity, agent.attention, Modifier.weight(1f))
+        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
