@@ -76,7 +76,7 @@ pub(super) fn spawn_delete(sender: tokio::sync::mpsc::UnboundedSender<Deleted>, 
 async fn delete(deleting: Deleting) -> Deleted {
     let request = serde_json::json!({
         "id": "1", "cmd": "tasks.delete", "cwd": deleting.repo, "path": deleting.path,
-        "force": deleting.changes > 0, "data": deleting.branch,
+        "force": deleting.changes > 0,
     });
     crate::request_data(request).await.map_err(|error| error.to_string())?;
     Ok(deleting.path)

@@ -441,7 +441,7 @@
   "uso: bento review pr diff <número>": "usage: bento review pr diff <number>",
   "uso: bento review pr submit <número> <approve|request-changes|comment> [texto]": "usage: bento review pr submit <number> <approve|request-changes|comment> [text]",
   "uso: bento tasks commit <mensaje> [--amend]": "usage: bento tasks commit <message> [--amend]",
-  "uso: bento tasks new <nombre> [--base <rama>]": "usage: bento tasks new <name> [--base <branch>]",
+  "uso: bento tasks new <nombre>": "usage: bento tasks new <name>",
   "uso: bento tasks rebase <rama base>|status|continue|abort": "usage: bento tasks rebase <base branch>|status|continue|abort",
   "uso: bento tasks rm <ruta> [--force]": "usage: bento tasks rm <path> [--force]",
   "varias, una por línea": "several, one per line",

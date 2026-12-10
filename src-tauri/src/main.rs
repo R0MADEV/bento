@@ -307,7 +307,6 @@ fn main() {
             git::pr::gh_pr_reply_comment,
             git::pr::gh_pr_submit_review,
             git::worktree::git_worktree_add,
-            git::worktree::git_worktree_remove,
             git::worktree::task_delete,
             git::worktree::task_new,
             git::sync::git_sync,

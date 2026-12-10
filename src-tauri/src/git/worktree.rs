@@ -43,20 +43,10 @@ pub async fn task_delete(
     repo: String,
     path: String,
     force: bool,
-    branch: Option<String>,
     daemon: tauri::State<'_, std::sync::Arc<crate::pty::PtyManager>>,
 ) -> Result<(), String> {
-    let request = serde_json::json!({ "cmd": "tasks.delete", "cwd": repo, "path": path, "force": force, "data": branch });
+    // The branch it is on goes too: the daemon reads it from the task.
+    let request = serde_json::json!({ "cmd": "tasks.delete", "cwd": repo, "path": path, "force": force });
     daemon.request_within(request, std::time::Duration::from_secs(180)).await.map(|_| ())
 }
 
-#[tauri::command]
-pub async fn git_worktree_remove(
-    repo: String,
-    path: String,
-    force: bool,
-    branch: Option<String>,
-) -> Result<(), String> {
-    blocking(move || bento_review::tasks::remove_with_branch(&repo, &path, force, branch.as_deref()))
-        .await
-}

@@ -54,7 +54,7 @@ export async function deleteWorktree(ctx: TasksPanelCtx, wt: Worktree): Promise<
   try {
     // The daemon deletes it as every client does: stack stopped, worktree and
     // branch gone, its terminals closed, its agents' history dropped.
-    await invoke('task_delete', { repo: repositoryFor(ctx, wt), path: wt.path, force: total > 0, branch: wt.branch ?? null })
+    await invoke('task_delete', { repo: repositoryFor(ctx, wt), path: wt.path, force: total > 0 })
     // What only this window holds: the worktree's agents hub and its list.
     ctx.forgetTerminal(wt.path)
     try { localStorage.removeItem(`bento.agents.wt:${wt.path}.sessions`) } catch { /* ignore */ }

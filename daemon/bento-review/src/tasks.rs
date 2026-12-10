@@ -214,6 +214,14 @@ pub fn remove_with_branch(
     Ok(())
 }
 
+/// Deletes the task at `path` with the branch it is on, read from the task
+/// itself: no client has to know it (`bento tasks rm` only has the folder).
+pub fn delete(repo: &str, path: &str, force: bool) -> Result<(), String> {
+    // A detached task is on no branch: there is none to take.
+    let branch = crate::vcs::current_branch(path).ok().filter(|name| name != "HEAD");
+    remove_with_branch(repo, path, force, branch.as_deref())
+}
+
 /// Commitea todo lo que hay en la tarea.
 pub fn commit(cwd: &str, message: &str, amend: bool) -> Result<(), String> {
     check_message(message)?;
@@ -327,6 +335,21 @@ mod tests {
         remove_with_branch(root, task_path, true, Some("tarea")).unwrap();
         assert!(!task.exists());
         assert!(!crate::vcs::list_branches(root).contains(&"tarea".to_string()));
+    }
+
+    #[test]
+    fn deleting_a_task_takes_its_branch_with_it_without_being_told_which() {
+        use crate::test_support::{commit_file, repo, run};
+        let repo = repo("task-delete");
+        commit_file(&repo.0, "root\n", "root");
+        let root = repo.0.to_str().unwrap();
+        let task = repo.0.parent().unwrap().join(format!("{}-gone", repo.0.file_name().unwrap().to_string_lossy()));
+        run(&repo.0, &["worktree", "add", "-b", "borrable", task.to_str().unwrap()]);
+
+        delete(root, task.to_str().unwrap(), false).unwrap();
+
+        assert!(!task.exists());
+        assert!(!crate::vcs::list_branches(root).contains(&"borrable".to_string()));
     }
 
     #[test]

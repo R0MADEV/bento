@@ -212,7 +212,7 @@ const HELP: &[(&str, &str)] = &[
     ("bento agent sessions [--cwd <dir>] [--config-dir <dir>]", n_("sesiones de agentes que puedes retomar aquí")),
     ("bento agent resume <agent> <id> [--config-dir <dir>] [--attach]", n_("reabre una de ellas en una terminal")),
     ("bento tasks", n_("lista las tareas (worktrees) con su estado")),
-    ("bento tasks new <name> [--base <ref>]", n_("crea una tarea en su propio worktree")),
+    ("bento tasks new <name>", n_("crea una tarea en su propio worktree")),
     ("bento tasks rm <path> [--force]", n_("elimina una tarea")),
     ("bento tasks commit <msg> [--amend]", n_("añade todo al índice y hace commit")),
     ("bento tasks rebase <base>|status|continue|abort", n_("rebase sobre origin/<base> (hace antes una copia)")),

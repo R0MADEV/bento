@@ -34,14 +34,6 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
             send(ok(&req.id, json!(placed)))
         }
 
-        "tasks.create" => match (&req.cwd, &req.base, &req.data) {
-            (Some(cwd), Some(base), Some(name)) => match bento_review::tasks::create(cwd, name, base) {
-                Ok(path) => send(ok(&req.id, json!({ "path": path }))),
-                Err(e) => send(fail(&req.id, e)),
-            },
-            _ => send(fail(&req.id, "cwd, base and data (name) required".into())),
-        },
-
         // A task from just its name, as the app's "Nueva tarea…" makes it.
         // `cwd` is the repo.
         // Its Docker stack is isolated with it, for every client: `isolate`
@@ -56,13 +48,13 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         },
 
         // Deleting a task, for every client: its stack stopped, the worktree
-        // and its branch (`data`) gone, its terminals closed (they have no
+        // and the branch it is on gone, its terminals closed (they have no
         // folder left) and its agents' history dropped. `cwd` is the repo;
         // `force` deletes it with uncommitted changes.
         "tasks.delete" => match (&req.cwd, &req.path) {
             (Some(repo), Some(path)) => {
                 let _ = bento_docker::compose::down_task(path);
-                match bento_review::tasks::remove_with_branch(repo, path, req.force.unwrap_or(false), req.data.as_deref()) {
+                match bento_review::tasks::delete(repo, path, req.force.unwrap_or(false)) {
                     Ok(()) => {
                         manager.close_scope(&bento_core::task_scope(path));
                         let _ = bento_sessions::history_clear(&format!("bento.agents.wt:{path}"));
@@ -82,14 +74,6 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
                 Err(e) => send(fail(&req.id, e)),
             },
             _ => send(fail(&req.id, "cwd and data (query) required".into())),
-        },
-
-        "tasks.remove" => match (&req.cwd, &req.path) {
-            (Some(cwd), Some(path)) => match bento_review::tasks::remove(cwd, path, req.force.unwrap_or(false)) {
-                Ok(()) => send(ok(&req.id, Value::Null)),
-                Err(e) => send(fail(&req.id, e)),
-            },
-            _ => send(fail(&req.id, "cwd and path required".into())),
         },
 
         "tasks.commit" => match (&req.cwd, &req.data) {

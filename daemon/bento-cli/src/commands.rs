@@ -36,16 +36,15 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             Some("new") => match args.get(2) {
                 Some(name) => {
                     let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
-                    let base = flag(args, "--base").unwrap_or_else(|| "main".to_string());
-                    request(json!({ "id": "1", "cmd": "tasks.create", "cwd": cwd, "base": base, "data": name })).await
+                    request(new_task_request(&cwd, name)).await
                 }
-                None => { eprintln!("{}", crate::i18n::t("uso: bento tasks new <nombre> [--base <rama>]")); Ok(()) }
+                None => { eprintln!("{}", crate::i18n::t("uso: bento tasks new <nombre>")); Ok(()) }
             },
             Some("rm") => match args.get(2) {
                 Some(path) => {
                     let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
                     let force = args.iter().any(|a| a == "--force");
-                    request(json!({ "id": "1", "cmd": "tasks.remove", "cwd": cwd, "path": path, "force": force })).await
+                    request(delete_task_request(&cwd, path, force)).await
                 }
                 None => { eprintln!("{}", crate::i18n::t("uso: bento tasks rm <ruta> [--force]")); Ok(()) }
             },
@@ -299,6 +298,18 @@ fn set_language(code: Option<&String>) -> std::io::Result<()> {
     Ok(())
 }
 
+/// A task named `name` in the repo at `repo`, made as every client makes it
+/// (`tasks.new`: the core's naming, its stack isolated with it).
+fn new_task_request(repo: &str, name: &str) -> Value {
+    json!({ "id": "1", "cmd": "tasks.new", "cwd": repo, "data": name })
+}
+
+/// The task at `path` deleted as every client deletes it (`tasks.delete`:
+/// its stack stopped, the branch it is on and its terminals gone).
+fn delete_task_request(repo: &str, path: &str, force: bool) -> Value {
+    json!({ "id": "1", "cmd": "tasks.delete", "cwd": repo, "path": path, "force": force })
+}
+
 /// What the rail shows for each task, in plain lines (`tui::tasks::plain_listing`).
 fn print_tasks(data: &Value, repo: &str) {
     let lines = crate::tui::tasks::plain_listing(data, repo);
@@ -404,5 +415,24 @@ fn print_backups(data: &Value) {
     for entry in entries {
         let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("");
         println!("{:<10} {:<52} {}", field("short"), field("subject"), field("reference"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `bento tasks new|rm` make and delete a task as every client does: the
+    /// daemon's `tasks.new` (its name rules, its stack isolated) and
+    /// `tasks.delete` (stack stopped, branch and terminals gone).
+    #[test]
+    fn tasks_are_made_and_deleted_as_in_every_client() {
+        let made = new_task_request("/r/deitu", "login");
+        assert_eq!(made["cmd"], "tasks.new");
+        assert_eq!((made["cwd"].as_str(), made["data"].as_str()), (Some("/r/deitu"), Some("login")));
+
+        let deleted = delete_task_request("/r/deitu", "/r/deitu-login", true);
+        assert_eq!(deleted["cmd"], "tasks.delete");
+        assert_eq!((deleted["path"].as_str(), deleted["force"].as_bool()), (Some("/r/deitu-login"), Some(true)));
     }
 }
