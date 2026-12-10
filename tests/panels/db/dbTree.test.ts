@@ -67,7 +67,7 @@ describe('expanding a server', () => {
     const { el, api } = tree()
     api.renderServers([docker()])
     mocks.invoke
-      .mockResolvedValueOnce(['MYSQL_ROOT_PASSWORD=pw'])
+      .mockResolvedValueOnce({ user: 'root', password: 'pw', connectDb: null })
       .mockResolvedValueOnce(['app', 'other'])
     ;(el.querySelector('.db-row') as HTMLButtonElement).click()
     await flush()
@@ -77,7 +77,7 @@ describe('expanding a server', () => {
   it('offers credentials again when the connection fails', async () => {
     const { el, api } = tree()
     api.renderServers([docker()])
-    mocks.invoke.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('access denied'))
+    mocks.invoke.mockResolvedValueOnce({ user: 'root', password: '', connectDb: null }).mockRejectedValueOnce(new Error('access denied'))
     ;(el.querySelector('.db-row') as HTMLButtonElement).click()
     await flush()
     expect(el.querySelector('.db-error')).not.toBeNull()
@@ -87,7 +87,7 @@ describe('expanding a server', () => {
   it('retries with the credentials the user typed', async () => {
     const { el, api } = tree()
     api.renderServers([docker()])
-    mocks.invoke.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('access denied'))
+    mocks.invoke.mockResolvedValueOnce({ user: 'root', password: '', connectDb: null }).mockRejectedValueOnce(new Error('access denied'))
     ;(el.querySelector('.db-row') as HTMLButtonElement).click()
     await flush()
     const [userIn, passIn] = [...el.querySelectorAll('.db-input')] as HTMLInputElement[]
@@ -113,7 +113,7 @@ describe('expanding a server', () => {
 describe('expanding a database', () => {
   const openDb = async (el: HTMLElement, api: { renderServers: (s: DbServer[]) => void }, tables: string[]): Promise<void> => {
     api.renderServers([docker()])
-    mocks.invoke.mockResolvedValueOnce([]).mockResolvedValueOnce(['app'])
+    mocks.invoke.mockResolvedValueOnce({ user: 'root', password: '', connectDb: null }).mockResolvedValueOnce(['app'])
     ;(el.querySelector('.db-row') as HTMLButtonElement).click()
     await flush()
     mocks.invoke.mockResolvedValueOnce(tables)

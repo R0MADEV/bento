@@ -2,7 +2,7 @@ import { t as i18nT } from '../../i18n'
 import { icon } from '../../ui/helpers/icons'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { note } from './dbWidgets'
-import { detectDocker, detectLocal } from './dbDetect'
+import { detectServers } from './dbDetect'
 import { createDetailHost } from './dbDetailHost'
 import { openData } from './dbOpenData'
 import { openQuery } from './dbQueryView'
@@ -51,9 +51,7 @@ export function createDbPanel(): { element: HTMLElement } {
 
   const detect = async (): Promise<void> => {
     tree.replaceChildren(note(i18nT('db.detecting')))
-    const docker = await detectDocker()
-    const local = await detectLocal(new Set(docker.map(srv => srv.port)))
-    renderServers([...docker, ...local])
+    renderServers(await detectServers())
   }
 
   refreshBtn.addEventListener('click', detect)

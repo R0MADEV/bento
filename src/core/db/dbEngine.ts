@@ -12,9 +12,6 @@ export const isMongo = (s: DbServer): boolean => s.kind === 'mongodb'
 export const isPg = (s: DbServer): boolean => s.kind === 'postgres'
 export const isRedis = (s: DbServer): boolean => s.kind === 'redis'
 
-export const envValue = (env: string[], key: string): string =>
-  env.find(e => e.startsWith(`${key}=`))?.slice(key.length + 1) ?? ''
-
 // SQL engines share the same grid logic; only the command prefix differs.
 export const sqlCmd = (s: DbServer, op: string): string => `db_docker_${isPg(s) ? 'pg' : 'mysql'}_${op}`
 

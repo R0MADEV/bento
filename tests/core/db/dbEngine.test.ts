@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  KIND_LABEL, isMongo, isPg, isRedis, envValue, sqlCmd, creds, target,
+  KIND_LABEL, isMongo, isPg, isRedis, sqlCmd, creds, target,
 } from '../../../src/core/db/dbEngine'
 import type { DbServer, DbKind } from '../../../src/core/db/dbServer'
 
@@ -39,16 +39,5 @@ describe('invoke argument helpers', () => {
     expect(target(server({ container: 'c1' }))).toEqual({ container: 'c1', host: '127.0.0.1', port: 3306 })
     expect(target(server({ source: 'local', container: undefined, host: 'localhost', port: 5432 })))
       .toEqual({ container: '', host: 'localhost', port: 5432 })
-  })
-})
-
-describe('envValue', () => {
-  it('reads the value after the first equals sign', () => {
-    expect(envValue(['A=1', 'MYSQL_ROOT_PASSWORD=p=ss'], 'MYSQL_ROOT_PASSWORD')).toBe('p=ss')
-  })
-
-  it('returns empty for a missing key and does not match a key that merely shares a prefix', () => {
-    expect(envValue(['REDIS_PASSWORD_FILE=/x'], 'REDIS_PASSWORD')).toBe('')
-    expect(envValue([], 'ANY')).toBe('')
   })
 })

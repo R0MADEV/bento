@@ -1,6 +1,6 @@
 // Detect database servers (Docker containers + local ports) and explore them:
 // list databases/tables/collections/keys, read rows, edit and delete.
-// Detection parsing lives in the frontend (src/core/db, TDD'd); here we do the I/O.
+// What counts as a server and how to enter it is in `detect`; here is the I/O.
 //
 // One runner (`run_client`) serves both targets: a Docker container (run the
 // client inside it) and a local server (run the host's own client with -h/-p).
@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub mod columns;
+pub mod detect;
 pub mod mysql;
 pub mod mongo;
 pub mod query;
@@ -208,7 +209,7 @@ fn parse_fks(out: String) -> Vec<ForeignKey> {
 
 // ---------------- detection (Docker + local ports) ----------------
 
-pub fn db_inspect_env(container: String) -> Vec<String> {
+fn db_inspect_env(container: String) -> Vec<String> {
     if !is_safe_container(&container) {
         return Vec::new();
     }
@@ -232,10 +233,6 @@ pub fn db_inspect_env(container: String) -> Vec<String> {
 fn is_open(port: u16) -> bool {
     let addr: SocketAddr = ([127, 0, 0, 1], port).into();
     TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
-}
-
-pub fn db_check_ports(ports: Vec<u16>) -> Vec<u16> {
-    ports.into_iter().filter(|p| is_open(*p)).collect()
 }
 
 // ---------------- MySQL / MariaDB ----------------
