@@ -16,6 +16,14 @@ pub fn agent_resumable_session(agent: String, cwd: String, session_id: String) -
     bento_sessions::resumable_in_place(&bento_sessions::AgentRecord::to_resume(&agent, Some(session_id), None, cwd))
 }
 
+/// The agents to ask, in order, after `agent` failed with `error`: the others
+/// when it ran out of capacity, none otherwise (`bento_review::failover`, the
+/// rule the daemon follows for the phone's questions too).
+#[tauri::command]
+pub fn agent_failover(agent: String, error: String) -> Vec<&'static str> {
+    bento_review::failover::failover_agents(&agent, &error)
+}
+
 #[tauri::command]
 pub fn agent_find_opencode_session(
     cwd: String,

@@ -65,40 +65,72 @@ async fn forward_keeping(mut chunks: tokio::sync::mpsc::Receiver<String>, tx: to
 }
 
 /// The answer, streamed through `tx`: from the review's own session when it
-/// can still be resumed, else from a prompt carrying the saved analysis.
+/// can still be resumed, else from a prompt carrying the saved analysis —
+/// and from another agent when the one asked ran out of capacity
+/// (`attempts`).
 async fn answer_with(cp: &Checkpoint, cwd: &str, agent: &str, question: &str, tx: &tokio::sync::mpsc::Sender<String>) {
-    let base = cp.branch.as_deref().unwrap_or(&cp.base);
-    let review_content = cp.content.clone();
-    let session_id = cp.session_id.clone();
     let session_agent = cp.session_agent.clone().unwrap_or_else(|| agent.to_string());
-
     // A session that is no longer on disk cannot be continued: asking it would
-    // only fail, so the question falls back to the saved analysis, as in the app.
-    let resumable = session_id.and_then(|sid| {
+    // only fail, so the question goes with the saved analysis, as in the app.
+    let resumable = cp.session_id.clone().and_then(|sid| {
         bento_sessions::resumable_in_place(&bento_sessions::AgentRecord::to_resume(&session_agent, Some(sid), None, cwd.to_string()))
     });
-    if let Some(sid) = resumable {
-        // Resume the actual synthesis session — it already has full review context
-        resume_agent(&session_agent, cwd, &sid, question, tx).await;
-    } else {
-        // Fallback: build prompt with review context (no session to resume)
-        let project = std::path::Path::new(cwd)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| cwd.to_string());
-        let prompt = format!(
-            "Eres un revisor de código experto. Acabas de analizar el diff del proyecto \"{project}\" \
-            desde la rama \"{base}\". Tu análisis previo fue:\n\n\
-            <analisis_previo>\n{review_content}\n</analisis_previo>\n\n\
-            El desarrollador tiene la siguiente pregunta. Responde en español, de forma concisa y técnica.\n\n\
-            Pregunta: {question}"
-        );
-        // The reason goes down the same channel as the answer: without it a
-        // failed ask showed nothing at all and read as the agent ignoring you.
-        if let Err(reason) = bento_review::agents::run_collecting(agent, cwd, &prompt, None, true, tx).await {
-            let _ = tx.send(format!("\n\n**No se pudo responder:** {reason}\n")).await;
+    let first_agent = if resumable.is_some() { session_agent.as_str() } else { agent };
+    let prompt = fresh_prompt(cp, cwd, question);
+    let result = attempts(first_agent, resumable.as_deref(), |who, session| {
+        // A resumed session already has the review: it only needs the question.
+        let text = if session.is_some() { question.to_string() } else { prompt.clone() };
+        let (cwd, tx) = (cwd.to_string(), tx.clone());
+        async move {
+            bento_review::agents::run_collecting(&who, &cwd, &text, session.as_deref(), true, &tx).await.map(|_| ())
+        }
+    })
+    .await;
+    // The reason goes down the same channel as the answer: without it a
+    // failed ask showed nothing at all and read as the agent ignoring you.
+    if let Err(reason) = result {
+        let _ = tx.send(format!("\n\n**No se pudo responder:** {reason}\n")).await;
+    }
+}
+
+/// Who is asked, in turn, until one answers: the review's session first when
+/// there is one, then `agent` afresh, then — only when it ran out of
+/// capacity — the other agents (`bento_review::failover`). `run` asks one
+/// agent, with the session to resume or none; the last failure is the answer.
+async fn attempts<R, Fut>(agent: &str, resume: Option<&str>, mut run: R) -> Result<(), String>
+where
+    R: FnMut(String, Option<String>) -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
+    if let Some(session) = resume {
+        if run(agent.to_string(), Some(session.to_string())).await.is_ok() {
+            return Ok(());
         }
     }
+    let Err(reason) = run(agent.to_string(), None).await else { return Ok(()) };
+    let mut last = reason.clone();
+    for fallback in bento_review::failover::failover_agents(agent, &reason) {
+        match run(fallback.to_string(), None).await {
+            Ok(()) => return Ok(()),
+            Err(failure) => last = failure,
+        }
+    }
+    Err(last)
+}
+
+/// The question with the saved analysis around it, for an agent that has not
+/// seen the review.
+fn fresh_prompt(cp: &Checkpoint, cwd: &str, question: &str) -> String {
+    let base = cp.branch.as_deref().unwrap_or(&cp.base);
+    let project = std::path::Path::new(cwd).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| cwd.to_string());
+    let review_content = &cp.content;
+    format!(
+        "Eres un revisor de código experto. Acabas de analizar el diff del proyecto \"{project}\" \
+        desde la rama \"{base}\". Tu análisis previo fue:\n\n\
+        <analisis_previo>\n{review_content}\n</analisis_previo>\n\n\
+        El desarrollador tiene la siguiente pregunta. Responde en español, de forma concisa y técnica.\n\n\
+        Pregunta: {question}"
+    )
 }
 
 pub async fn ask_handler(
@@ -149,20 +181,6 @@ pub async fn ask_handler(
         .unwrap()
 }
 
-/// Continues the saved review session with a follow-up question. Read-only,
-/// like the review itself.
-async fn resume_agent(
-    agent: &str,
-    cwd: &str,
-    session_id: &str,
-    question: &str,
-    tx: &tokio::sync::mpsc::Sender<String>,
-) {
-    if let Err(reason) = bento_review::agents::run_collecting(agent, cwd, question, Some(session_id), true, tx).await {
-        let _ = tx.send(format!("\n\n**No se pudo responder:** {reason}\n")).await;
-    }
-}
-
 fn bad_request(msg: &str) -> Response {
     Response::builder()
         .status(StatusCode::BAD_REQUEST)
@@ -173,6 +191,42 @@ fn bad_request(msg: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    /// Runs `attempts` with a runner that answers from `outcomes` in turn,
+    /// and says who was asked, with which session.
+    async fn tried(agent: &str, resume: Option<&str>, outcomes: Vec<Result<(), String>>) -> (Result<(), String>, Vec<(String, Option<String>)>) {
+        let asked = Mutex::new(Vec::new());
+        let outcomes = Mutex::new(outcomes.into_iter());
+        let result = attempts(agent, resume, |who, session| {
+            asked.lock().unwrap().push((who, session));
+            let next = outcomes.lock().unwrap().next().unwrap_or(Ok(()));
+            async move { next }
+        })
+        .await;
+        (result, asked.into_inner().unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_session_that_fails_is_asked_again_afresh() {
+        let (result, asked) = tried("claude", Some("s1"), vec![Err("No conversation found".into()), Ok(())]).await;
+        assert!(result.is_ok());
+        assert_eq!(asked, [("claude".into(), Some("s1".into())), ("claude".into(), None)]);
+    }
+
+    #[tokio::test]
+    async fn an_agent_out_of_capacity_hands_the_question_to_the_next() {
+        let (result, asked) = tried("claude", None, vec![Err("rate limit exceeded".into()), Err("429".into()), Ok(())]).await;
+        assert!(result.is_ok());
+        assert_eq!(asked, [("claude".into(), None), ("codex".into(), None), ("opencode".into(), None)]);
+    }
+
+    #[tokio::test]
+    async fn any_other_failure_is_the_answer() {
+        let (result, asked) = tried("codex", None, vec![Err("executable not found".into())]).await;
+        assert_eq!(result, Err("executable not found".into()));
+        assert_eq!(asked.len(), 1);
+    }
 
     #[tokio::test]
     async fn the_answer_reaches_the_client_as_it_comes_and_is_kept_whole() {

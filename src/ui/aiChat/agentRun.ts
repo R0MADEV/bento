@@ -4,7 +4,6 @@ import { agentLabel, toAgentType, type AgentType, type ChatMessage } from '../..
 import { expandInput } from '../../core/ai/prompts'
 import { redact, resolvePersistedSessionId, buildReviewMessage } from '../../core/ai/agentClient'
 import { startAgent } from '../../adapters/agentRunner'
-import { isCapacityError } from '../../core/ai/capacityError'
 import { pinnedFollowUpHistory, type ChatConversationContext } from '../../core/ai/chatHistory'
 
 // Mandar un mensaje a un agente de CLI: preparar el worktree si la
@@ -24,10 +23,14 @@ interface ReviewBranchContextResult {
 const verifyResumableSession = (agent: AgentType, cwd: string, sessionId: string): Promise<string | null> =>
   invoke<string | null>('agent_resumable_session', { agent, cwd, sessionId }).catch(() => null)
 
-// Orden en el que ir cayendo cuando un agente se queda sin capacidad (custom
-// no entra: necesita un ejecutable explícito). La transcripción lleva el
-// contexto de uno a otro.
-const FAILOVER_AGENTS: AgentType[] = ['claude', 'codex', 'opencode']
+// The agents to ask, in order, after `agent` failed with `error`: the others
+// when it ran out of capacity, none otherwise (`bento_review::failover`, the
+// rule the daemon follows for the phone's questions too). The transcript
+// carries the context from one to the next.
+const failoverAgents = (agent: AgentType, error: string): Promise<AgentType[]> =>
+  invoke<AgentType[]>('agent_failover', { agent, error })
+    .then(agents => Array.isArray(agents) ? agents : [])
+    .catch(() => [])
 
 export interface AgentRunDeps {
   input: HTMLTextAreaElement
@@ -165,14 +168,12 @@ export function buildAgentRun(deps: AgentRunDeps): (text: string) => Promise<voi
       // (incl. the review report) travels as context, so no session transfer is needed.
       let runError = await runAttempt(agent, resumeSessionId)
       if (runError && resumeSessionId) runError = await runAttempt(agent, null)
-      if (runError && isCapacityError(runError)) {
-        for (const fallback of FAILOVER_AGENTS) {
-          if (fallback === agent) continue
-          assistant.content = i18nT('common.agentWorking', { agent: agentLabel(fallback) })
-          deps.renderThread()
-          runError = await runAttempt(fallback, null)
-          if (!runError) { if (conversationContext?.branch) deps.agentSelect.value = fallback; break }
-        }
+      const fallbacks = runError ? await failoverAgents(agent, runError) : []
+      for (const fallback of fallbacks) {
+        assistant.content = i18nT('common.agentWorking', { agent: agentLabel(fallback) })
+        deps.renderThread()
+        runError = await runAttempt(fallback, null)
+        if (!runError) { if (conversationContext?.branch) deps.agentSelect.value = fallback; break }
       }
       if (runError) { assistant.content = `⚠️ ${runError}`; deps.renderThread() }
     } finally {

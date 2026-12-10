@@ -15,6 +15,7 @@ pub mod commit;
 pub mod diff;
 pub mod diff_lines;
 pub mod edit;
+pub mod failover;
 pub mod log;
 pub mod engine;
 pub mod grep;
