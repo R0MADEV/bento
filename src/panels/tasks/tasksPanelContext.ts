@@ -3,6 +3,7 @@ import type { AppSettings } from '../../ports/AppSettingsRepository'
 import { TauriAppSettingsRepository } from '../../adapters/TauriAppSettingsRepository'
 import { TaskPanelStore } from './TaskPanelStore'
 import { createTaskDockerView } from './TaskDockerView'
+import { taskGit } from './taskGitClient'
 import type { TaskIssue } from './taskJiraClient'
 import type { BackupStatus, PrStatus, RebaseStatus } from '../../core/git/gitTypes'
 import type { TaskFacts } from '../../generated/bindings/TaskFacts'
@@ -191,8 +192,8 @@ export function baseFor(ctx: TasksPanelCtx, wt: Worktree): string {
   return ctx.baseOf.get(wt.path) ?? ctx.baseBranch
 }
 
-export function recordOperation(ctx: TasksPanelCtx, wt: Worktree, operation: string, status: 'success' | 'error', detail: string): void {
-  ctx.panelStore.recordOperation(repositoryFor(ctx, wt), wt.branch ?? '(detached)', operation, status, detail)
+export function recordOperation(wt: Worktree, operation: string, status: 'success' | 'error', detail: string): void {
+  void taskGit.recordOperation(wt.path, operation, status, detail)
 }
 
 export function selectRow(ctx: TasksPanelCtx, row: HTMLElement): void {

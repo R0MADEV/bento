@@ -33,4 +33,23 @@ describe('task Git typed adapters', () => {
 
     expect(await taskGit.aheadBehind('/r/task', 'main')).toEqual({ ahead: 0, behind: 0 })
   })
+
+  // Filed by the core (`bento_review::operations`), next to what the CLI did to the same task.
+  it('files and reads what was done to a task in the core, by its folder', async () => {
+    const pushed = { timestamp: 1, operation: 'push', status: 'error', detail: 'rejected' }
+    invoke.mockResolvedValue([pushed])
+
+    await taskGit.recordOperation('/r/task', 'push', 'error', 'rejected')
+    expect(invoke).toHaveBeenLastCalledWith('git_operation_record', { path: '/r/task', operation: 'push', status: 'error', detail: 'rejected' })
+    expect(await taskGit.operations('/r/task')).toEqual([pushed])
+    expect(invoke).toHaveBeenLastCalledWith('git_operations', { path: '/r/task' })
+    await taskGit.clearOperations('/r/task')
+    expect(invoke).toHaveBeenLastCalledWith('git_operations_clear', { path: '/r/task' })
+  })
+
+  it('does not fail what git already did when the log cannot be written', async () => {
+    invoke.mockRejectedValue(new Error('disk full'))
+
+    await expect(taskGit.recordOperation('/r/task', 'push', 'success', 'origin')).resolves.toBeUndefined()
+  })
 })

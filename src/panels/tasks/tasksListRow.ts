@@ -151,11 +151,11 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     flashBadge(taskT('syncing'), '', 60000)
     try {
       const out = await invoke<string>('git_sync', { path: wt.path, base: worktreeBase, mode, autostash })
-      recordOperation(ctx, wt, mode, 'success', `origin/${worktreeBase}${out.trim() ? ` · ${out.trim()}` : ''}`)
+      recordOperation(wt, mode, 'success', `origin/${worktreeBase}${out.trim() ? ` · ${out.trim()}` : ''}`)
       flashBadge(out.trim() || taskT('upToDate'), 'tasks-badge--ok', 3000)
       void load(ctx)
     } catch (e) {
-      recordOperation(ctx, wt, mode, 'error', String(e))
+      recordOperation(wt, mode, 'error', String(e))
       flashBadge(taskT('syncError'), 'tasks-badge--error', 4000)
       selectRow(ctx, row)
       showSyncError(ctx, mode, String(e), wt)
@@ -203,11 +203,11 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
       flashBadge(taskT('pushingLease'), '', 60000)
       try {
         await invoke('git_push', { path: wt.path, forceWithLease: true })
-        recordOperation(ctx, wt, 'push --force-with-lease', 'success', upstream.name ?? 'origin')
+        recordOperation(wt, 'push --force-with-lease', 'success', upstream.name ?? 'origin')
         flashBadge(taskT('leaseOk'), 'tasks-badge--ok', 3500)
         void load(ctx)
       } catch (e) {
-        recordOperation(ctx, wt, 'push --force-with-lease', 'error', String(e))
+        recordOperation(wt, 'push --force-with-lease', 'error', String(e))
         flashBadge(taskT('pushRejected'), 'tasks-badge--error', 4000)
         selectRow(ctx, row); showSyncError(ctx, 'push --force-with-lease', String(e), wt)
       }
@@ -216,7 +216,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     flashBadge(taskT('pushing'), '', 60000)
     try {
       await invoke('git_push', { path: wt.path })
-      recordOperation(ctx, wt, 'push', 'success', upstream?.name ?? 'origin')
+      recordOperation(wt, 'push', 'success', upstream?.name ?? 'origin')
       flashBadge(taskT('pushOk'), 'tasks-badge--ok', 3000)
       void load(ctx)
     } catch (e) {
@@ -229,12 +229,12 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
         if (force) {
           try {
             await invoke('git_push', { path: wt.path, forceWithLease: true })
-            recordOperation(ctx, wt, 'push --force-with-lease', 'success', upstream?.name ?? 'origin')
+            recordOperation(wt, 'push --force-with-lease', 'success', upstream?.name ?? 'origin')
             flashBadge(taskT('leaseOk'), 'tasks-badge--ok', 3500)
             void load(ctx)
             return
           } catch (forceError) {
-            recordOperation(ctx, wt, 'push --force-with-lease', 'error', String(forceError))
+            recordOperation(wt, 'push --force-with-lease', 'error', String(forceError))
             flashBadge(taskT('pushRejected'), 'tasks-badge--error', 4000)
             selectRow(ctx, row)
             showSyncError(ctx, 'push --force-with-lease', String(forceError), wt)
@@ -242,7 +242,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
           }
         }
       }
-      recordOperation(ctx, wt, 'push', 'error', message)
+      recordOperation(wt, 'push', 'error', message)
       flashBadge(taskT('pushError'), 'tasks-badge--error', 4000)
       selectRow(ctx, row)
       showSyncError(ctx, 'push', message, wt)
@@ -258,12 +258,12 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     if (!ok) return
     try {
       await invoke('git_restore_backup', { path: wt.path })
-      recordOperation(ctx, wt, taskT('restoringBackup'), 'success', backup.short ?? '')
+      recordOperation(wt, taskT('restoringBackup'), 'success', backup.short ?? '')
       flashBadge(taskT('restoredHistory'), 'tasks-badge--ok', 3500)
       await load(ctx)
       void showChanges(ctx, wt)
     } catch (e) {
-      recordOperation(ctx, wt, taskT('restoringBackup'), 'error', String(e))
+      recordOperation(wt, taskT('restoringBackup'), 'error', String(e))
       selectRow(ctx, row)
       showSyncError(ctx, taskT('restoringBackup'), String(e), wt)
     }
@@ -304,7 +304,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     selectRow: r => selectRow(ctx, r), showRebasePaused: (worktree, status) => showRebasePaused(ctx, worktree, status),
     showChanges: worktree => void showChanges(ctx, worktree), showHistory: worktree => void showCommitLog(ctx, worktree), showGraph: worktree => void showCommitGraph(ctx, worktree),
     showInteractiveRebase: worktree => void showInteractiveRebase(ctx, worktree), showTerminal: worktree => ctx.revealTerminal(worktree), showPrDetails: (worktree, status) => showPrDetails(ctx, worktree, status), showReset: worktree => showResetView(ctx, worktree),
-    showBackups: worktree => void showBackupHistory(ctx, worktree), showOperations: worktree => showOperationHistory(ctx, worktree),
+    showBackups: worktree => void showBackupHistory(ctx, worktree), showOperations: worktree => void showOperationHistory(ctx, worktree),
     isolateDocker: wt => { void ctx.dockerView.isolate(wt) },
     prepareDevcontainer: wt => { if (ctx.repoPath) void prepareTaskDevcontainer(ctx, wt).then(ok => { if (!ok) showDetail(ctx, note(taskT('noDevcontainer'), 'db-detail-hint')) }) },
     runSync, copyBranch, openJira: openInJira,

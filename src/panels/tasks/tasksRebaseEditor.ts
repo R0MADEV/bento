@@ -264,7 +264,7 @@ export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: Comm
     }
     try {
       await invoke('git_rebase_start', { path: wt.path, base: baseFor(ctx, wt), todoLines })
-      recordOperation(ctx, wt, 'rebase interactivo', 'success', `${items.length} instrucciones sobre origin/${baseFor(ctx, wt)}`)
+      recordOperation(wt, 'rebase interactivo', 'success', `${items.length} instrucciones sobre origin/${baseFor(ctx, wt)}`)
       const st = await invoke<RebaseStatus>('git_rebase_status', { path: wt.path })
       if (st.active) {
         // If this commit was a reword, pre-fill the message with the new title
@@ -275,7 +275,7 @@ export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: Comm
       statusEl.textContent = taskT('rebaseComplete')
       setTimeout(() => { void showChanges(ctx, wt); void load(ctx) }, 1200)
     } catch (e) {
-      recordOperation(ctx, wt, 'rebase interactivo', 'error', String(e))
+      recordOperation(wt, 'rebase interactivo', 'error', String(e))
       statusEl.textContent = String(e).slice(0, 120)
       startBtn.disabled = false
     }

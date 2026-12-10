@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appendOperation, mapWithConcurrency, previewRebase, type RebasePlanItem, reorderByDrop, swapItems } from '../../../src/core/git/rebaseWorkflow'
+import { mapWithConcurrency, previewRebase, type RebasePlanItem, reorderByDrop, swapItems } from '../../../src/core/git/rebaseWorkflow'
 
 const item = (short: string, action: RebasePlanItem['action'] = 'pick'): RebasePlanItem => ({
   action, hash: short.padEnd(40, '0'), short, subject: `Commit ${short}`,
@@ -14,15 +14,6 @@ describe('previewRebase', () => {
 
   it('warns when a fixup has no destination', () => {
     expect(previewRebase([item('aaaaaaa', 'fixup')]).warnings[0]).toContain('no tiene')
-  })
-})
-
-describe('operation history', () => {
-  it('keeps newest entries first and applies the limit', () => {
-    let entries = appendOperation([], { repository: '/repo', branch: 'task', operation: 'rebase', status: 'success', detail: 'ok' }, 1, 2)
-    entries = appendOperation(entries, { repository: '/repo', branch: 'task', operation: 'push', status: 'error', detail: 'no' }, 2, 2)
-    entries = appendOperation(entries, { repository: '/repo', branch: 'task', operation: 'fixup', status: 'success', detail: 'ok' }, 3, 2)
-    expect(entries.map(entry => entry.operation)).toEqual(['fixup', 'push'])
   })
 })
 

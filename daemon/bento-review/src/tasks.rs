@@ -219,7 +219,11 @@ pub fn remove_with_branch(
 pub fn delete(repo: &str, path: &str, force: bool) -> Result<(), String> {
     // A detached task is on no branch: there is none to take.
     let branch = crate::vcs::current_branch(path).ok().filter(|name| name != "HEAD");
-    remove_with_branch(repo, path, force, branch.as_deref())
+    // Read while the folder is still there; a task made in it later starts clean.
+    let filed_under = crate::operations::task_of(path);
+    remove_with_branch(repo, path, force, branch.as_deref())?;
+    let _ = crate::operations::clear(&filed_under);
+    Ok(())
 }
 
 /// Commits everything in the task.

@@ -175,7 +175,7 @@ export function buildDiffView(ctx: TasksPanelCtx, raw: string, wt: Worktree, opt
     try {
       const selectedPatch = await buildSelectedPatch(raw, checkedFiles, selectedHunks)
       await invoke('git_commit', { path: wt.path, message: msg, amend: doAmend || undefined, patch: selectedPatch || undefined })
-      recordOperation(ctx, wt, doAmend ? 'commit --amend' : 'commit', 'success', msg || taskT('keptMessage'))
+      recordOperation(wt, doAmend ? 'commit --amend' : 'commit', 'success', msg || taskT('keptMessage'))
       const wasAmend = doAmend
       msgInput.value = ''
       doAmend = false
@@ -193,7 +193,7 @@ export function buildDiffView(ctx: TasksPanelCtx, raw: string, wt: Worktree, opt
       ctx.aheadBehindMap.set(wt.path, await taskGit.aheadBehind(wt.path, baseFor(ctx, wt)))
       void applyFilter(ctx)
     } catch (e) {
-      recordOperation(ctx, wt, doAmend ? 'commit --amend' : 'commit', 'error', String(e))
+      recordOperation(wt, doAmend ? 'commit --amend' : 'commit', 'error', String(e))
       commitBtn.textContent = doAmend ? taskT('amendCommit') : taskT('commit')
       commitBtn.disabled = false
       amendToggle.disabled = false
@@ -303,7 +303,7 @@ export async function showFixupPicker(ctx: TasksPanelCtx, wt: Worktree, files: s
         statusEl.textContent = taskT('fixupRunning')
         try {
           const result = await invoke<string>('git_fixup', { path: wt.path, target: entry.hash, base: worktreeBase, files, patch: selectedPatch })
-          recordOperation(ctx, wt, 'fixup + autosquash', 'success', `${entry.short} ${entry.subject}`)
+          recordOperation(wt, 'fixup + autosquash', 'success', `${entry.short} ${entry.subject}`)
           if (result === 'paused') {
             showRebasePaused(ctx, wt, await invoke<RebaseStatus>('git_rebase_status', { path: wt.path }))
             return
@@ -311,7 +311,7 @@ export async function showFixupPicker(ctx: TasksPanelCtx, wt: Worktree, files: s
           statusEl.textContent = taskT('changesIntegrated')
           setTimeout(() => { void showChanges(ctx, wt); void load(ctx) }, 900)
         } catch (e) {
-          recordOperation(ctx, wt, 'fixup + autosquash', 'error', String(e))
+          recordOperation(wt, 'fixup + autosquash', 'error', String(e))
           statusEl.textContent = String(e).slice(0, 160)
           list.querySelectorAll('button').forEach(button => { button.disabled = false })
         }

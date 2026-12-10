@@ -50,7 +50,7 @@ export function showMergeRebaseWarning(ctx: TasksPanelCtx, wt: Worktree, entries
     showDetail: (...nodes) => showDetail(ctx, ...nodes),
     showRebaseEditor: (worktree, items) => showRebaseEditor(ctx, worktree, items),
     showRebasePaused: (worktree, status) => showRebasePaused(ctx, worktree, status),
-    recordOperation: (operation, status, detail) => recordOperation(ctx, wt, operation, status, detail),
+    recordOperation: (operation, status, detail) => recordOperation(wt, operation, status, detail),
     onComplete: () => { void showChanges(ctx, wt); void load(ctx) },
   })
 }
@@ -116,10 +116,10 @@ export function showRebasePaused(ctx: TasksPanelCtx, wt: Worktree, st: RebaseSta
     splitBtn.disabled = true
     try {
       await invoke('git_rebase_split', { path: wt.path })
-      recordOperation(ctx, wt, 'dividir commit', 'success', st.short ?? st.subject ?? '')
+      recordOperation(wt, 'dividir commit', 'success', st.short ?? st.subject ?? '')
       void showChanges(ctx, wt)
     } catch (e) {
-      recordOperation(ctx, wt, 'dividir commit', 'error', String(e))
+      recordOperation(wt, 'dividir commit', 'error', String(e))
       statusEl.textContent = String(e).slice(0, 140)
       splitBtn.disabled = false
     }

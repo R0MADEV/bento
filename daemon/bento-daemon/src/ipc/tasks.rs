@@ -4,6 +4,7 @@
 
 use serde_json::{json, Value};
 
+use super::task_log::logged;
 use super::{fail, ok, Request};
 
 /// Handles a `tasks.*` command. `cmd` is already known to start with `tasks.`;
@@ -80,7 +81,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         },
 
         "tasks.commit" => match (&req.cwd, &req.data) {
-            (Some(cwd), Some(message)) => match bento_review::tasks::commit(cwd, message, req.force.unwrap_or(false)) {
+            (Some(cwd), Some(message)) => match logged(req, bento_review::tasks::commit(cwd, message, req.force.unwrap_or(false))) {
                 Ok(()) => send(ok(&req.id, Value::Null)),
                 Err(e) => send(fail(&req.id, e)),
             },
@@ -88,7 +89,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         },
 
         "tasks.sync" => match &req.cwd {
-            Some(cwd) => match bento_review::tasks::sync(cwd) {
+            Some(cwd) => match logged(req, bento_review::tasks::sync(cwd)) {
                 Ok(out) => send(ok(&req.id, json!(out))),
                 Err(e) => send(fail(&req.id, e)),
             },
@@ -96,7 +97,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         },
 
         "tasks.push" => match &req.cwd {
-            Some(cwd) => match bento_review::tasks::push(cwd, req.force.unwrap_or(false)) {
+            Some(cwd) => match logged(req, bento_review::tasks::push(cwd, req.force.unwrap_or(false))) {
                 Ok(out) => send(ok(&req.id, json!(out))),
                 Err(e) => send(fail(&req.id, e)),
             },
@@ -110,7 +111,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
                     Some(lines) if !lines.is_empty() => Ok(lines.clone()),
                     _ => bento_review::rebase::plain_todo(cwd, base),
                 };
-                match todo.and_then(|todo| bento_review::rebase::start(cwd, base, &todo)) {
+                match logged(req, todo.and_then(|todo| bento_review::rebase::start(cwd, base, &todo))) {
                     Ok(()) => send(ok(&req.id, Value::Null)),
                     Err(e) => send(fail(&req.id, e)),
                 }
@@ -127,7 +128,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         },
 
         "tasks.rebase_continue" => match &req.cwd {
-            Some(cwd) => match bento_review::rebase::continue_rebase(cwd) {
+            Some(cwd) => match logged(req, bento_review::rebase::continue_rebase(cwd)) {
                 Ok(out) => send(ok(&req.id, json!(out))),
                 Err(e) => send(fail(&req.id, e)),
             },
@@ -135,7 +136,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         },
 
         "tasks.rebase_abort" => match &req.cwd {
-            Some(cwd) => match bento_review::rebase::abort(cwd) {
+            Some(cwd) => match logged(req, bento_review::rebase::abort(cwd)) {
                 Ok(()) => send(ok(&req.id, Value::Null)),
                 Err(e) => send(fail(&req.id, e)),
             },
@@ -237,7 +238,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         },
 
         "tasks.restore" => match &req.cwd {
-            Some(cwd) => match bento_review::backup::restore(cwd, req.data.clone()) {
+            Some(cwd) => match logged(req, bento_review::backup::restore(cwd, req.data.clone())) {
                 Ok(()) => send(ok(&req.id, Value::Null)),
                 Err(e) => send(fail(&req.id, e)),
             },

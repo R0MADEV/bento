@@ -38,15 +38,6 @@ describe('TaskPanelStore', () => {
     expect(second.selected()).toBeNull()
   })
 
-  it('redacts credentials and clears one branch operation history', () => {
-    const store = new TaskPanelStore('one')
-    store.recordOperation('/repo', 'feat/a', 'push', 'error', 'token=secret-value')
-    store.recordOperation('/repo', 'feat/b', 'push', 'success', 'ok')
-    expect(store.operations()[0].detail).not.toContain('secret-value')
-    store.clearOperations('/repo', 'feat/a')
-    expect(store.operations().map(entry => entry.branch)).toEqual(['feat/b'])
-  })
-
   it("keeps a project's base, stack key and devcontainer in the core, for the phone and the CLI too", async () => {
     const store = new TaskPanelStore('one')
     await store.loadSettings('/repo-a')

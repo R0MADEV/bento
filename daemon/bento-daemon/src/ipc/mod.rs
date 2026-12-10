@@ -2,6 +2,7 @@ mod docker;
 mod review;
 pub(crate) mod shared;
 mod tasks;
+mod task_log;
 pub(crate) mod task_overview;
 
 use crate::remote::RemoteControl;

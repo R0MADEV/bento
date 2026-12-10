@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { CommitEntry, CommitFile, CommitRecommendation, GitStatus, WorktreeInfo } from '../../core/git/gitTypes'
 import type { FixupTarget } from '../../generated/bindings/FixupTarget'
+import type { GitOperation } from '../../generated/bindings/GitOperation'
+import type { OperationStatus } from '../../generated/bindings/OperationStatus'
 
 const emptyStatus = (): GitStatus => ({ raw: '', staged: 0, unstaged: 0, untracked: 0, total: 0 })
 
@@ -29,6 +31,13 @@ export const taskGit = {
     invoke<CommitRecommendation[]>('git_recommend_commits', { path, base, files }),
   blameRecommendations: (path: string, base: string, patch: string): Promise<CommitRecommendation[]> =>
     invoke<CommitRecommendation[]>('git_blame_recommend', { path, base, patch }),
+
+  // What was done to the task, from here or from the CLI, filed by the core.
+  operations: (path: string): Promise<GitOperation[]> => invoke<GitOperation[]>('git_operations', { path }),
+  // A log that cannot be written does not undo what git already did.
+  recordOperation: (path: string, operation: string, status: OperationStatus, detail: string): Promise<void> =>
+    invoke<void>('git_operation_record', { path, operation, status, detail }).catch(() => {}),
+  clearOperations: (path: string): Promise<void> => invoke<void>('git_operations_clear', { path }),
 }
 
 export function commitFilesRaw(files: CommitFile[]): string {

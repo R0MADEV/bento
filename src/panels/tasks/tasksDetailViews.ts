@@ -16,7 +16,7 @@ import { buildGraphView } from './GraphView'
 import { buildCommitLogView } from './CommitLogView'
 import { buildSyncErrorView } from './TaskAuxiliaryViews'
 import type { TasksPanelCtx } from './tasksPanelContext'
-import { baseFor, disposeDetail, projectKey, defaultProjectKey, recordOperation, repositoryFor, stopDiffRefresh } from './tasksPanelContext'
+import { baseFor, disposeDetail, projectKey, defaultProjectKey, recordOperation, stopDiffRefresh } from './tasksPanelContext'
 import { buildSubHead, iconBtn, note, showDetail } from './tasksPanelHelpers'
 import { load } from './tasksLifecycle'
 
@@ -159,26 +159,29 @@ export async function showBackupHistory(ctx: TasksPanelCtx, wt: Worktree): Promi
       path: wt.path, branch: wt.branch ?? '', renderPatch: renderPatchHtml,
       onBack: () => void showChanges(ctx, wt),
       onRestored: async () => { await load(ctx); void showChanges(ctx, wt) },
-      onOperation: (status, detail) => recordOperation(ctx, wt, taskT('restoreBackup'), status, detail),
+      onOperation: (status, detail) => recordOperation(wt, taskT('restoreBackup'), status, detail),
     }))
   } catch (e) { showDetail(ctx, note(String(e), 'db-detail-error')) }
 }
 
-export function showOperationHistory(ctx: TasksPanelCtx, wt: Worktree): void {
+export async function showOperationHistory(ctx: TasksPanelCtx, wt: Worktree): Promise<void> {
   stopDiffRefresh(ctx)
   disposeDetail(ctx)
-  const branch = wt.branch ?? taskT('detached')
-  const repository = repositoryFor(ctx, wt)
-  showDetail(ctx, buildOperationHistoryView({
-    branch,
-    repository,
-    entries: ctx.panelStore.operations(),
-    onBack: () => void showChanges(ctx, wt),
-    onClear: () => {
-      ctx.panelStore.clearOperations(repository, branch)
-      showOperationHistory(ctx, wt)
-    },
-  }))
+  try {
+    showDetail(ctx, buildOperationHistoryView({
+      branch: wt.branch ?? taskT('detached'),
+      entries: await taskGit.operations(wt.path),
+      onBack: () => void showChanges(ctx, wt),
+      onClear: () => void clearOperationHistory(ctx, wt),
+    }))
+  } catch (e) { showDetail(ctx, note(String(e), 'db-detail-error')) }
+}
+
+async function clearOperationHistory(ctx: TasksPanelCtx, wt: Worktree): Promise<void> {
+  try {
+    await taskGit.clearOperations(wt.path)
+    await showOperationHistory(ctx, wt)
+  } catch (e) { showDetail(ctx, note(String(e), 'db-detail-error')) }
 }
 
 // ---- detail: reset commits ----
@@ -192,7 +195,7 @@ export function showResetView(ctx: TasksPanelCtx, wt: Worktree): void {
     buildSubHead,
     onBack: () => void showChanges(ctx, wt),
     onComplete: () => { void showChanges(ctx, wt); void load(ctx) },
-    recordOperation: (operation, status, detail) => recordOperation(ctx, wt, operation, status, detail),
+    recordOperation: (operation, status, detail) => recordOperation(wt, operation, status, detail),
   }))
 }
 

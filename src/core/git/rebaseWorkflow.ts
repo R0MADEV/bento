@@ -70,25 +70,6 @@ function keptVerb(action: RebaseAction): string {
   return 'Pausar'
 }
 
-export interface GitOperationEntry {
-  id: string
-  timestamp: number
-  repository: string
-  branch: string
-  operation: string
-  status: 'success' | 'error'
-  detail: string
-}
-
-export function appendOperation(
-  entries: GitOperationEntry[],
-  entry: Omit<GitOperationEntry, 'id' | 'timestamp'>,
-  now = Date.now(),
-  limit = 100,
-): GitOperationEntry[] {
-  return [{ ...entry, id: `${now}-${entries.length}`, timestamp: now }, ...entries].slice(0, limit)
-}
-
 export async function mapWithConcurrency<T, R>(
   values: readonly T[],
   limit: number,

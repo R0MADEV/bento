@@ -318,6 +318,7 @@ dependencies = [
 name = "bento-review"
 version = "0.1.0"
 dependencies = [
+ "bento-core",
  "futures",
  "serde",
  "serde_json",

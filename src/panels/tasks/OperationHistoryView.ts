@@ -1,10 +1,9 @@
-import type { GitOperationEntry } from '../../core/git/rebaseWorkflow'
+import type { GitOperation } from '../../generated/bindings/GitOperation'
 import { taskT } from './i18n'
 
 interface OperationHistoryOptions {
   branch: string
-  repository: string
-  entries: GitOperationEntry[]
+  entries: GitOperation[]
   onBack: () => void
   onClear: () => void
 }
@@ -25,7 +24,7 @@ export function buildOperationHistoryView(options: OperationHistoryOptions): HTM
     textContent: taskT('operationHint'),
   }))
 
-  const entries = options.entries.filter(entry => entry.repository === options.repository && entry.branch === options.branch)
+  const { entries } = options
   const list = document.createElement('div')
   list.className = 'tasks-backup-list'
   if (!entries.length) list.appendChild(Object.assign(document.createElement('div'), {

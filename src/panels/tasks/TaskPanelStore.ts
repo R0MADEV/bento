@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { appendOperation, type GitOperationEntry } from '../../core/git/rebaseWorkflow'
+import { addTaskRepo, removeTaskRepo, taskRepos } from '../../core/git/taskRepos'
 
 /** A project's settings, kept by the core for every client (`bento_review::project_settings`). */
 interface ProjectSettings {
@@ -9,7 +9,6 @@ interface ProjectSettings {
 }
 
 const LEGACY_SETTINGS = ['base', 'projectKey', 'devcontainerDir'] as const
-import { addTaskRepo, removeTaskRepo, taskRepos } from '../../core/git/taskRepos'
 
 export class TaskPanelStore {
   private readonly prefix: string
@@ -85,25 +84,4 @@ export class TaskPanelStore {
     return isValidWidth ? width : null
   }
   setSidebarWidth(width: number): void { localStorage.setItem(this.key('sidebarWidth'), String(Math.round(width))) }
-
-  operations(): GitOperationEntry[] {
-    try { return JSON.parse(localStorage.getItem(this.key('gitOperations')) ?? '[]') as GitOperationEntry[] }
-    catch { return [] }
-  }
-
-  recordOperation(repository: string, branch: string, operation: string, status: 'success' | 'error', detail: string): void {
-    const entries = appendOperation(this.operations(), {
-      repository,
-      branch,
-      operation,
-      status,
-      detail: detail.replace(/(token|password|authorization)\s*[:=]\s*\S+/gi, '$1=[hidden]').slice(0, 500),
-    })
-    localStorage.setItem(this.key('gitOperations'), JSON.stringify(entries))
-  }
-
-  clearOperations(repository: string, branch: string): void {
-    const remaining = this.operations().filter(entry => entry.repository !== repository || entry.branch !== branch)
-    localStorage.setItem(this.key('gitOperations'), JSON.stringify(remaining))
-  }
 }
