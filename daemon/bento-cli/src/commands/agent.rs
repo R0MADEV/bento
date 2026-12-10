@@ -109,11 +109,11 @@ fn ago(updated_at: u64) -> String {
     }
 }
 
-/// El `terminal.open` que abre un agente, según sus flags:
+/// The `terminal.open` that starts an agent, by its flags:
 ///
 /// - `claude --message <msg>` → `["claude", "-p", "<msg>"]`
-/// - `codex  --message <msg>` → `["codex", "-a", "full-auto", "-q", "<msg>"]`
-/// - cualquier otro `--message <msg>` → `["<agente>", "<msg>"]`
+/// - any other `--message <msg>` → `["<agent>", "<msg>"]`: codex starts on the
+///   message and asks for approval as it always does
 fn build_agent_open_cmd(args: &[String]) -> Value {
     let agent = args.first().map(String::as_str).unwrap_or("claude");
     let cwd = flag(args, "--cwd");
@@ -121,7 +121,6 @@ fn build_agent_open_cmd(args: &[String]) -> Value {
 
     let command: Vec<String> = match (agent, message.as_deref()) {
         ("claude", Some(msg)) => vec!["claude".into(), "-p".into(), msg.into()],
-        ("codex",  Some(msg)) => vec!["codex".into(), "-a".into(), "full-auto".into(), "-q".into(), msg.into()],
         (name,     Some(msg)) => vec![name.into(), msg.into()],
         (name,     None)      => vec![name.into()],
     };
@@ -172,13 +171,15 @@ mod tests {
     }
 
     #[test]
-    fn agent_run_codex_with_message_uses_full_auto() {
+    fn agent_run_codex_with_message_starts_on_it_asking_as_usual() {
+        // Its own approval policy, as when opened by hand: `-a full-auto -q`
+        // is not valid for codex any more and it exited at once.
         let args = [
             "codex".to_string(),
             "--message".to_string(), "add tests".to_string(),
         ];
         let cmd = build_agent_open_cmd(&args);
-        assert_eq!(cmd["command"], json!(["codex", "-a", "full-auto", "-q", "add tests"]));
+        assert_eq!(cmd["command"], json!(["codex", "add tests"]));
         assert!(cmd["cwd"].is_null());
     }
 
