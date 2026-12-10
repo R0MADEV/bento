@@ -25,16 +25,16 @@ use crate::ipc::task_overview::{overview, TaskOverview};
 /// (`projects.list`, for the TUI panel's project picker).
 pub(crate) fn list_projects(manager: &PtyManager) -> Vec<serde_json::Value> {
     let mut seen = std::collections::HashSet::new();
-    manager
-        .list()
-        .into_iter()
-        .filter(|info| !info.cwd.is_empty())
-        .filter(|info| seen.insert(info.cwd.clone()))
-        .map(|info| {
-            let branch = branch_of(&info.cwd);
-            json!({ "cwd": info.cwd, "branch": branch })
-        })
-        .collect()
+    let mut projects = Vec::new();
+    for info in manager.list() {
+        let is_new_project = !info.cwd.is_empty() && seen.insert(info.cwd.clone());
+        if !is_new_project {
+            continue;
+        }
+        let branch = branch_of(&info.cwd);
+        projects.push(json!({ "cwd": info.cwd, "branch": branch }));
+    }
+    projects
 }
 
 /// Los contenedores, corriendo o no. Solo lectura: arrancar y parar se queda
@@ -115,7 +115,13 @@ pub(super) async fn projects_handler(
 /// Whether `path` is one of the tasks of the projects shared with the app.
 pub(super) fn is_known_task(path: &str) -> bool {
     let repos = bento_core::task_repos::list().unwrap_or_default();
-    repos.iter().any(|repo| bento_review::worktrees::list(repo).iter().any(|task| task.path == path))
+    for repo in &repos {
+        let has_task = bento_review::worktrees::list(repo).iter().any(|task| task.path == path);
+        if has_task {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]

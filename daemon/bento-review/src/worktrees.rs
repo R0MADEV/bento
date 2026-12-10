@@ -24,41 +24,46 @@ pub struct WorktreeInfo {
 pub fn parse_worktrees(raw: &str) -> Vec<WorktreeInfo> {
     // Git for Windows may emit CRLF even when stdout is captured through a
     // pipe. Normalize record separators before splitting porcelain blocks.
-    raw.replace("\r\n", "\n")
-        .trim()
-        .split("\n\n")
-        .enumerate()
-        .filter_map(|(index, block)| {
-            let mut path = None;
-            let mut head = None;
-            let mut branch = None;
-            let mut bare = false;
-            for line in block.lines() {
-                if let Some(value) = line.strip_prefix("worktree ") {
-                    path = Some(value.to_string());
-                }
-                if let Some(value) = line.strip_prefix("HEAD ") {
-                    head = Some(value.to_string());
-                }
-                if let Some(value) = line.strip_prefix("branch refs/heads/") {
-                    branch = Some(value.to_string());
-                }
-                if line == "bare" {
-                    bare = true;
-                }
-            }
-            if bare {
-                return None;
-            }
-            Some(WorktreeInfo {
-                path: path?,
-                head: head?,
-                branch,
-                bare,
-                is_main: index == 0,
-            })
-        })
-        .collect()
+    let normalized = raw.replace("\r\n", "\n");
+    let mut worktrees = Vec::new();
+    for (index, block) in normalized.trim().split("\n\n").enumerate() {
+        let Some(worktree) = parse_block(index, block) else { continue };
+        worktrees.push(worktree);
+    }
+    worktrees
+}
+
+/// One porcelain block; none for a bare repository or one missing its path
+/// or HEAD. The first block is the main worktree.
+fn parse_block(index: usize, block: &str) -> Option<WorktreeInfo> {
+    let mut path = None;
+    let mut head = None;
+    let mut branch = None;
+    let mut bare = false;
+    for line in block.lines() {
+        if let Some(value) = line.strip_prefix("worktree ") {
+            path = Some(value.to_string());
+        }
+        if let Some(value) = line.strip_prefix("HEAD ") {
+            head = Some(value.to_string());
+        }
+        if let Some(value) = line.strip_prefix("branch refs/heads/") {
+            branch = Some(value.to_string());
+        }
+        if line == "bare" {
+            bare = true;
+        }
+    }
+    if bare {
+        return None;
+    }
+    Some(WorktreeInfo {
+        path: path?,
+        head: head?,
+        branch,
+        bare,
+        is_main: index == 0,
+    })
 }
 
 /// Los worktrees de `cwd`, limpiando antes las referencias muertas (carpetas

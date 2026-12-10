@@ -1,15 +1,14 @@
 // Headers typed as "Key: Value" lines → ordered pairs (split on the first colon).
 export function parseHeaders(text: string): [string, string][] {
-  return text
-    .split('\n')
-    .map(line => {
-      const i = line.indexOf(':')
-      if (i === -1) return null
-      const key = line.slice(0, i).trim()
-      const value = line.slice(i + 1).trim()
-      return key ? ([key, value] as [string, string]) : null
-    })
-    .filter((p): p is [string, string] => p !== null)
+  const pairs: [string, string][] = []
+  for (const line of text.split('\n')) {
+    const i = line.indexOf(':')
+    if (i === -1) continue
+    const key = line.slice(0, i).trim()
+    if (!key) continue
+    pairs.push([key, line.slice(i + 1).trim()])
+  }
+  return pairs
 }
 
 // Pretty-print a response body when it is JSON; otherwise return it unchanged.

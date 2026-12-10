@@ -77,22 +77,38 @@ fn claude_session_folder_in(root: &Path, session_id: &str) -> Option<String> {
     if !running::is_safe_id(session_id) {
         return None;
     }
-    let transcript = std::fs::read_dir(root.join("projects"))
-        .ok()?
-        .flatten()
-        .map(|project| project.path().join(format!("{session_id}.jsonl")))
-        .find(|path| path.is_file())?;
+    let transcript = claude_transcript(root, session_id)?;
     let project = transcript.parent()?.to_path_buf();
     // Each line records the folder it was written in; the one this project
     // folder is named after is the one to resume from.
-    std::io::BufReader::new(std::fs::File::open(&transcript).ok()?)
-        .lines()
-        .map_while(Result::ok)
-        .find_map(|line| {
-            let entry: serde_json::Value = serde_json::from_str(&line).ok()?;
-            let cwd = entry.get("cwd")?.as_str()?;
-            (claude_project_dir(root, cwd) == project).then(|| cwd.to_string())
-        })
+    for line in std::io::BufReader::new(std::fs::File::open(&transcript).ok()?).lines() {
+        // An unreadable line ends the reading, as `map_while(Result::ok)` did.
+        let Ok(line) = line else { break };
+        let Some(cwd) = line_cwd(&line) else { continue };
+        if claude_project_dir(root, &cwd) != project {
+            continue;
+        }
+        return Some(cwd);
+    }
+    None
+}
+
+/// The `<id>.jsonl` file of a session, in whichever project folder has it.
+fn claude_transcript(root: &Path, session_id: &str) -> Option<PathBuf> {
+    for project in std::fs::read_dir(root.join("projects")).ok()?.flatten() {
+        let path = project.path().join(format!("{session_id}.jsonl"));
+        if !path.is_file() {
+            continue;
+        }
+        return Some(path);
+    }
+    None
+}
+
+/// The folder a transcript line says it was written in.
+fn line_cwd(line: &str) -> Option<String> {
+    let entry: serde_json::Value = serde_json::from_str(line).ok()?;
+    Some(entry.get("cwd")?.as_str()?.to_string())
 }
 
 /// Las sesiones de Claude de un directorio, de la más reciente a la más vieja.
@@ -101,20 +117,23 @@ pub fn claude_sessions(cwd: &str, config_dir: Option<&str>) -> Vec<Session> {
     let Ok(entries) = std::fs::read_dir(claude_project_dir(&claude_root(&home, config_dir), cwd)) else {
         return Vec::new();
     };
-    let mut sessions: Vec<Session> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            let id = path.file_stem()?.to_str()?.to_string();
-            (path.extension()?.to_str()? == "jsonl").then(|| Session {
-                agent: "claude".into(),
-                id,
-                updated_at: modified_ms(&path),
-            })
-        })
-        .collect();
+    let mut sessions: Vec<Session> = Vec::new();
+    for entry in entries.flatten() {
+        let Some(session) = claude_session(&entry.path()) else { continue };
+        sessions.push(session);
+    }
     sessions.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     sessions
+}
+
+/// A Claude session out of its `<id>.jsonl` transcript; none for any other file.
+fn claude_session(path: &Path) -> Option<Session> {
+    let id = path.file_stem()?.to_str()?.to_string();
+    let is_transcript = path.extension()?.to_str()? == "jsonl";
+    if !is_transcript {
+        return None;
+    }
+    Some(Session { agent: "claude".into(), id, updated_at: modified_ms(path) })
 }
 
 /// Quita el lock del escritor de hilos de Codex para que `codex resume` pueda
@@ -201,9 +220,13 @@ pub fn find_opencode_session(cwd: &str, since_ms: u64, exclude: &[String]) -> Op
          ORDER BY time_created DESC LIMIT 20",
         rusqlite::params![cwd, floor],
     )?;
-    rows.into_iter()
-        .map(|(id, _)| id)
-        .find(|id| !exclude.contains(id))
+    for (id, _) in rows {
+        if exclude.contains(&id) {
+            continue;
+        }
+        return Some(id);
+    }
+    None
 }
 
 /// Las sesiones de OpenCode de un directorio, de la más reciente a la más vieja.

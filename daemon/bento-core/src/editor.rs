@@ -10,11 +10,22 @@ use std::process::Command;
 /// `$EDITOR`, each maybe with arguments (`code -w`), else `nano`, which
 /// anyone can leave. The program and its arguments.
 pub fn in_terminal(visual: Option<String>, editor: Option<String>) -> (String, Vec<String>) {
-    let chosen = [visual, editor].into_iter().flatten().find(|value| !value.trim().is_empty());
-    let chosen = chosen.unwrap_or_else(|| "nano".to_string());
+    let chosen = first_set([visual, editor]).unwrap_or_else(|| "nano".to_string());
     let mut words = chosen.split_whitespace().map(str::to_string);
     let program = words.next().unwrap_or_else(|| "nano".to_string());
     (program, words.collect())
+}
+
+/// The first of `values` that is set to something other than blanks.
+fn first_set(values: [Option<String>; 2]) -> Option<String> {
+    for value in values {
+        let Some(value) = value else { continue };
+        if value.trim().is_empty() {
+            continue;
+        }
+        return Some(value);
+    }
+    None
 }
 
 /// Abre el fichero en el primer editor que encuentre, y si no hay ninguno, con

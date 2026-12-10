@@ -67,7 +67,12 @@ pub(super) fn code_ranges(line: &Line) -> Vec<std::ops::Range<usize>> {
         true => vec![Side::Old, Side::New],
         false => vec![Side::Whole],
     };
-    sides.into_iter().filter_map(|side| code_range(line, side)).collect()
+    let mut ranges = Vec::new();
+    for side in sides {
+        let Some(range) = code_range(line, side) else { continue };
+        ranges.push(range);
+    }
+    ranges
 }
 
 /// Tints the code on the picked side of the picked lines among `lines`, the

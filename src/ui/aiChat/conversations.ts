@@ -63,9 +63,12 @@ export function buildAiChatConversations(dom: AiChatDom, state: ConversationsSta
   }
   const persistHistory = (): void => {
     state.history().activeConversation = state.activeKey()
-    state.history().conversations[state.activeKey()] = state.messages()
-      .filter(message => message !== state.pending())
-      .slice(-MAX_HISTORY)
+    const settled = []
+    for (const message of state.messages()) {
+      if (message === state.pending()) continue
+      settled.push(message)
+    }
+    state.history().conversations[state.activeKey()] = settled.slice(-MAX_HISTORY)
     const content = serializeChatHistory(state.history())
     queue = queue
       .then(() => invoke('chat_history_save', { content }))

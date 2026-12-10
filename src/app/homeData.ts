@@ -13,13 +13,20 @@ export interface RecentAgent {
 // conversation, has nothing to resume — don't offer it.
 export function resumableAgents(saved: unknown): RecentAgent[] {
   if (!Array.isArray(saved)) return []
-  return saved.filter((a): a is RecentAgent => {
-    if (!a || typeof a !== 'object') return false
-    const agent = a as Record<string, unknown>
-    return typeof agent.name === 'string'
-      && typeof agent.cmd === 'string' && agent.cmd.length > 0
-      && typeof agent.sessionId === 'string' && agent.sessionId.length > 0
-  })
+  const agents: RecentAgent[] = []
+  for (const a of saved) {
+    if (!isResumableAgent(a)) continue
+    agents.push(a)
+  }
+  return agents
+}
+
+function isResumableAgent(a: unknown): a is RecentAgent {
+  if (!a || typeof a !== 'object') return false
+  const agent = a as Record<string, unknown>
+  return typeof agent.name === 'string'
+    && typeof agent.cmd === 'string' && agent.cmd.length > 0
+    && typeof agent.sessionId === 'string' && agent.sessionId.length > 0
 }
 
 // Unique project folders from the given agents, most-recent order preserved.

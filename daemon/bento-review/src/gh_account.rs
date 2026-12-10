@@ -52,7 +52,14 @@ fn account_name(rest: &str) -> Option<String> {
 /// Las que quedan por probar: todas menos la que acaba de fallar. Con una
 /// sola cuenta —lo normal— eso es ninguna, y no se hace ni una llamada más.
 pub(crate) fn others(accounts: &[String], failed: &str) -> Vec<String> {
-    accounts.iter().filter(|a| *a != failed).cloned().collect()
+    let mut left = Vec::new();
+    for account in accounts {
+        if account == failed {
+            continue;
+        }
+        left.push(account.clone());
+    }
+    left
 }
 
 /// La cuenta que ya se sabe que funciona en este proyecto.

@@ -127,12 +127,11 @@ mod tests {
     fn choices_made_at_the_same_time_are_all_kept() {
         let dir = scratch();
         let path = dir.path().join("jira-choice.json");
-        let writers: Vec<_> = (0..8u64)
-            .map(|n| {
-                let path = path.clone();
-                std::thread::spawn(move || choose_in(&path, &format!("acct-{n}"), Some(&AgileBoard { id: n, name: format!("b{n}") })))
-            })
-            .collect();
+        let mut writers = Vec::new();
+        for n in 0..8u64 {
+            let path = path.clone();
+            writers.push(std::thread::spawn(move || choose_in(&path, &format!("acct-{n}"), Some(&AgileBoard { id: n, name: format!("b{n}") }))));
+        }
         for writer in writers {
             writer.join().unwrap().expect("every choice is saved");
         }

@@ -26,7 +26,7 @@ pub(crate) fn draw(frame: &mut ratatui::Frame, area: Rect, review: &ReviewState,
 fn draw_keys(frame: &mut ratatui::Frame, area: Rect) {
     let mut keys = crate::tui::shortcuts::lines(crate::tui::shortcuts::Place::Review);
     let half = keys.len() / 2;
-    let split = (0..keys.len()).filter(|&index| keys[index].width() == 0).min_by_key(|&index| index.abs_diff(half));
+    let split = blank_nearest(&keys, half);
     let Some(split) = split.filter(|_| area.width >= 80) else {
         frame.render_widget(Paragraph::new(keys), area);
         return;
@@ -35,6 +35,21 @@ fn draw_keys(frame: &mut ratatui::Frame, area: Rect) {
     let [left_area, right_area] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(area);
     frame.render_widget(Paragraph::new(keys), left_area);
     frame.render_widget(Paragraph::new(right), right_area);
+}
+
+/// The blank line closest to line `half`, the first of two as close.
+fn blank_nearest(lines: &[Line], half: usize) -> Option<usize> {
+    let mut nearest: Option<usize> = None;
+    for (index, line) in lines.iter().enumerate() {
+        if line.width() != 0 {
+            continue;
+        }
+        let is_closer = nearest.is_none_or(|best| index.abs_diff(half) < best.abs_diff(half));
+        if is_closer {
+            nearest = Some(index);
+        }
+    }
+    nearest
 }
 
 /// A button's name over whatever is under it, kept inside the panel.
@@ -184,16 +199,14 @@ pub(super) fn wrapped(text: &str, width: u16) -> Vec<String> {
         lines.push(word.to_string());
     }
     // Una palabra sola más ancha que el raíl se trocea al final, ya colocada.
-    lines
-        .into_iter()
-        .flat_map(|line| {
-            line.chars()
-                .collect::<Vec<_>>()
-                .chunks(width)
-                .map(|chunk| chunk.iter().collect::<String>())
-                .collect::<Vec<_>>()
-        })
-        .collect()
+    let mut pieces = Vec::new();
+    for line in lines {
+        let chars: Vec<char> = line.chars().collect();
+        for chunk in chars.chunks(width) {
+            pieces.push(chunk.iter().collect::<String>());
+        }
+    }
+    pieces
 }
 
 /// The rail's rows for the active tab. Each entry gets a label and the detail
@@ -205,15 +218,7 @@ pub(crate) fn sidebar_rows(review: &ReviewState) -> (String, Vec<SidebarItem>, u
             format!("[o] {}", short_path(&review.browse_path.display().to_string(), 18)),
             // El punto verde marca las que son repositorios: elegir una que no
             // lo es no lleva a ninguna parte, y así se ve antes de intentarlo.
-            review.browse_dirs.iter().map(|name| SidebarItem {
-                label: name.clone(),
-                detail: String::new(),
-                status: match bento_review::branches::has_git_folder(&review.browse_path.join(name)) {
-                    true => ItemStatus::Active,
-                    false => ItemStatus::Idle,
-                },
-                badges: Vec::new(),
-            }).collect(),
+            folder_rows(review),
             review.projects_selected,
         ),
         SidebarTab::Branches => (
@@ -223,16 +228,35 @@ pub(crate) fn sidebar_rows(review: &ReviewState) -> (String, Vec<SidebarItem>, u
         ),
         SidebarTab::Prs => (
             format!("[p] PRs ({})", review.prs.len()),
-            review.prs.iter().map(|pr| {
-                row(
-                    format!("#{} {}", pr.get("number").and_then(Value::as_u64).unwrap_or(0),
-                        pr.get("title").and_then(Value::as_str).unwrap_or("")),
-                    pr.get("headRefName").and_then(Value::as_str).unwrap_or("").to_string(),
-                )
-            }).collect(),
+            pr_rows(review),
             review.prs_selected,
         ),
     }
+}
+
+/// The folders being browsed, each marked when it is a repository.
+fn folder_rows(review: &ReviewState) -> Vec<SidebarItem> {
+    let mut rows = Vec::new();
+    for name in &review.browse_dirs {
+        let status = match bento_review::branches::has_git_folder(&review.browse_path.join(name)) {
+            true => ItemStatus::Active,
+            false => ItemStatus::Idle,
+        };
+        rows.push(SidebarItem { label: name.clone(), detail: String::new(), status, badges: Vec::new() });
+    }
+    rows
+}
+
+/// The open PRs: number and title, with their branch under them.
+fn pr_rows(review: &ReviewState) -> Vec<SidebarItem> {
+    let mut rows = Vec::new();
+    for pr in &review.prs {
+        let number = pr.get("number").and_then(Value::as_u64).unwrap_or(0);
+        let title = pr.get("title").and_then(Value::as_str).unwrap_or("");
+        let branch = pr.get("headRefName").and_then(Value::as_str).unwrap_or("").to_string();
+        rows.push(SidebarItem::new(format!("#{number} {title}"), branch, ItemStatus::Idle));
+    }
+    rows
 }
 
 /// A framed box in the panel's own style, for the places that need a `Block`
@@ -306,18 +330,15 @@ fn draw_file_browser(frame: &mut ratatui::Frame, review: &ReviewState, area: rat
             // Una vez por frame, no una por fila: preguntarlo por fila
             // reconstruye las filas cada vez.
             let marks = super::rows::Marks::of(review);
-            rows
-                .iter()
-                .enumerate()
-                .flat_map(|(offset, row)| {
-                    let index = first + offset;
-                    let mut items = vec![pane_row_item(review, row, inner_width, index, marks)];
-                    if index == review.files_selected {
-                        items.extend(super::rows::comment_box(review));
-                    }
-                    items
-                })
-                .collect()
+            let mut items = Vec::new();
+            for (offset, row) in rows.iter().enumerate() {
+                let index = first + offset;
+                items.push(pane_row_item(review, row, inner_width, index, marks));
+                if index == review.files_selected {
+                    items.extend(super::rows::comment_box(review));
+                }
+            }
+            items
         }
     };
     let mut state = ListState::default();
@@ -390,11 +411,7 @@ pub(super) mod tests {
     pub(in crate::tui::review) fn screen(review: &ReviewState, width: u16, height: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| draw(frame, frame.area(), review, 24, false)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..height)
-            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n")
+        crate::tui::test_screen::lines(terminal.backend().buffer(), width, height).join("\n")
     }
 
     #[test]

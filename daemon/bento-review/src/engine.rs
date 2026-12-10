@@ -220,26 +220,25 @@ const MIN_FILE_BUDGET: usize = 800;
 fn prompt_files(diff: &str) -> Vec<ReviewPromptFile> {
     let chunks = crate::diff::split_diff_into_file_diffs(diff);
     let per_file = (CONTENT_BUDGET / chunks.len().max(1)).max(MIN_FILE_BUDGET);
-    chunks
-        .into_iter()
-        .map(|chunk| {
-            let path = chunk
-                .lines()
-                .find_map(|line| line.strip_prefix("+++ b/"))
-                .unwrap_or("(desconocido)")
-                .to_string();
-            // Truncated with a note rather than silently: half a file handed
-            // over as if it were whole is how an agent invents what is missing.
-            let content = match chunk.chars().count() > per_file {
-                true => format!(
-                    "{}\n[truncado; lee el resto en el worktree]",
-                    chunk.chars().take(per_file).collect::<String>()
-                ),
-                false => chunk,
-            };
-            ReviewPromptFile { path, content }
-        })
-        .collect()
+    let mut files = Vec::new();
+    for chunk in chunks {
+        let path = chunk
+            .lines()
+            .find_map(|line| line.strip_prefix("+++ b/"))
+            .unwrap_or("(desconocido)")
+            .to_string();
+        // Truncated with a note rather than silently: half a file handed
+        // over as if it were whole is how an agent invents what is missing.
+        let content = match chunk.chars().count() > per_file {
+            true => format!(
+                "{}\n[truncado; lee el resto en el worktree]",
+                chunk.chars().take(per_file).collect::<String>()
+            ),
+            false => chunk,
+        };
+        files.push(ReviewPromptFile { path, content });
+    }
+    files
 }
 
 /// What to ask lexis about: the paths the diff touches. Asking about the
@@ -346,7 +345,8 @@ async fn run_stages(
     // no salía nada hasta que acababa la última, así que el checkpoint por
     // etapa del cliente no guardaba nada hasta el final y un fallo a mitad se
     // llevaba lo que ya estaba hecho.
-    let mut attempts: futures::stream::FuturesOrdered<_> = plan.stages.iter().map(|stage| {
+    let mut attempts = futures::stream::FuturesOrdered::new();
+    for stage in &plan.stages {
         let mut input = ReviewPromptInput::new(&request.cwd, &request.base, &stage.diff, &request.context);
         input.files = prompt_files(&stage.diff);
         input.lexis_context = lexis_context.clone();
@@ -354,7 +354,7 @@ async fn run_stages(
             input.context_sources.push("lexis".to_string());
         }
         let prompt = build_review_prompt(&input);
-        async move {
+        attempts.push_back(async move {
             let (text_tx, collecting) = collect_text(tx);
             // A passing failure (rate limit, network) is worth one more go:
             // losing twenty minutes of review to a 429 is absurd. A timeout is
@@ -381,8 +381,8 @@ async fn run_stages(
             }
             drop(text_tx);
             (attempt, collecting.await.unwrap_or_default())
-        }
-    }).collect();
+        });
+    }
 
     let mut index = 0;
     while let Some((attempt, streamed)) = futures::StreamExt::next(&mut attempts).await {
@@ -585,14 +585,14 @@ mod tests {
 
         let (events, _) = collect("diff --git a/x b/x\n+1\n", &agents, runner).await;
 
-        let order: Vec<String> = events
-            .iter()
-            .filter_map(|e| match e {
-                ReviewEvent::Batch { index, .. } => Some(format!("batch{index}")),
-                ReviewEvent::Content(text) if text.starts_with("informe") => Some(text.clone()),
-                _ => None,
-            })
-            .collect();
+        let mut order: Vec<String> = Vec::new();
+        for event in &events {
+            match event {
+                ReviewEvent::Batch { index, .. } => order.push(format!("batch{index}")),
+                ReviewEvent::Content(text) if text.starts_with("informe") => order.push(text.clone()),
+                _ => {}
+            }
+        }
         assert_eq!(
             order,
             vec!["batch1", "informe de uno", "batch2", "informe de dos"],
@@ -877,6 +877,15 @@ mod tests {
         assert!(events.iter().any(|e| matches!(e, ReviewEvent::Synthesis)));
     }
 
+    /// The first document the review sent, if any.
+    fn document_in(events: &[ReviewEvent]) -> Option<String> {
+        for event in events {
+            let ReviewEvent::Document(text) = event else { continue };
+            return Some(text.clone());
+        }
+        None
+    }
+
     async fn collect(diff: &str, agents: &[String], runner: FakeRunner) -> (Vec<ReviewEvent>, FakeRunner) {
         let (tx, mut rx) = tokio::sync::mpsc::channel(64);
         let request = ReviewRequest {
@@ -1081,11 +1090,7 @@ mod tests {
 
         let (events, _) = collect("diff --git a/x b/x\n+1\n", &["uno".into(), "dos".into(), "tres".into()], runner).await;
 
-        let document = events.iter().find_map(|e| match e {
-            ReviewEvent::Document(text) => Some(text.clone()),
-            _ => None,
-        });
-        let document = document.expect("la review acaba con su documento");
+        let document = document_in(&events).expect("la review acaba con su documento");
         assert!(document.contains("Base: `main`"), "con cabecera: {document}");
         assert!(document.contains("hallazgo de uno"), "y el informe de cada agente: {document}");
         assert!(document.contains("hallazgo de dos"), "{document}");
@@ -1124,10 +1129,7 @@ mod tests {
             runner,
         ).await;
 
-        let document = events.iter().find_map(|e| match e {
-            ReviewEvent::Document(text) => Some(text.clone()),
-            _ => None,
-        }).expect("documento con lo que hubo: {events:?}");
+        let document = document_in(&events).expect("documento con lo que hubo: {events:?}");
         assert!(document.contains("lo que vio el primero"), "{document}");
         assert!(document.contains("no está instalado"), "y por qué se paró: {document}");
     }

@@ -66,18 +66,25 @@ impl Tab {
 }
 
 /// Each tab with the columns its label covers, as `draw` lays them out.
-fn spans() -> impl Iterator<Item = (Tab, u16, u16)> {
+fn spans() -> Vec<(Tab, u16, u16)> {
     let gap = Span::raw(GAP).width() as u16;
-    TABS.iter().scan(MARGIN + LEAD, move |start, tab| {
-        let from = *start;
-        let to = from + Span::raw(tab.label()).width() as u16;
-        *start = to + gap;
-        Some((*tab, from, to))
-    })
+    let mut spans = Vec::new();
+    let mut start = MARGIN + LEAD;
+    for tab in TABS {
+        let to = start + Span::raw(tab.label()).width() as u16;
+        spans.push((tab, start, to));
+        start = to + gap;
+    }
+    spans
 }
 
 pub(super) fn tab_at(column: u16) -> Option<Tab> {
-    spans().find(|(_, from, to)| (*from..*to).contains(&column)).map(|(tab, _, _)| tab)
+    for (tab, from, to) in spans() {
+        if (from..to).contains(&column) {
+            return Some(tab);
+        }
+    }
+    None
 }
 
 /// `width` is the screen's: a mouse over a side margin counts as the panel's

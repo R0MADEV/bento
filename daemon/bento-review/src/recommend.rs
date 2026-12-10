@@ -192,21 +192,22 @@ pub fn fixup_targets(
     let history = score_by_hash(recommend_commits(cwd, base, &incoming)?);
     let blame = score_by_hash(blame_recommend(cwd, base, patch)?);
 
-    let mut targets: Vec<FixupTarget> = commits
-        .into_iter()
-        .map(|entry| {
-            let files = show_files(cwd, &entry.hash).unwrap_or_default();
-            let overlap = files
-                .iter()
-                .flat_map(|file| file.paths.iter())
-                .filter(|path| incoming.contains(path))
-                .cloned()
-                .collect::<Vec<_>>();
-            let (history, history_files) = history.get(&entry.hash).cloned().unwrap_or_default();
-            let (blame, blame_files) = blame.get(&entry.hash).cloned().unwrap_or_default();
-            FixupTarget { history, history_files, blame, blame_files, overlap, files, entry }
-        })
-        .collect();
+    let mut targets: Vec<FixupTarget> = Vec::new();
+    for entry in commits {
+        let files = show_files(cwd, &entry.hash).unwrap_or_default();
+        let mut overlap = Vec::new();
+        for file in &files {
+            for path in &file.paths {
+                if !incoming.contains(path) {
+                    continue;
+                }
+                overlap.push(path.clone());
+            }
+        }
+        let (history, history_files) = history.get(&entry.hash).cloned().unwrap_or_default();
+        let (blame, blame_files) = blame.get(&entry.hash).cloned().unwrap_or_default();
+        targets.push(FixupTarget { history, history_files, blame, blame_files, overlap, files, entry });
+    }
 
     // Estable: a igualdad de puntuación se conserva el orden en que llegaron.
     targets.sort_by_key(|target| std::cmp::Reverse(fixup_score(target)));

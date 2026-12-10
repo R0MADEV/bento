@@ -6,12 +6,23 @@ import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import { initUndo, commit, undo, redo, current, type UndoState } from '../../core/notes/undoStack'
 import { showContextMenu } from '../../ui/contextMenu'
 import { icon } from '../../ui/helpers/icons'
-import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
+import { createCollapsibleSidebar, type MiniItem } from '../../ui/collapsibleSidebar'
 
 type ViewMode = 'edit' | 'preview' | 'split-h' | 'split-v'
 const VIEW_KEY = 'bento.notes.view'
 
 interface Entry { name: string; note: Note }
+
+// "a, b,, c" → ["a", "b", "c"]
+function splitTags(text: string): string[] {
+  const tags: string[] = []
+  for (const raw of text.split(',')) {
+    const tag = raw.trim()
+    if (!tag) continue
+    tags.push(tag)
+  }
+  return tags
+}
 
 export function createNotesPanel() {
   const root = document.createElement('div')
@@ -214,17 +225,17 @@ export function createNotesPanel() {
     const shown = entries
     const gs = await groupNotes(shown.map(e => e.note), search.value).catch((): NoteGroup[] => [])
     if (turn !== listTurn) return
-    const rows = (g: NoteGroup) => g.notes.flatMap(row => {
-      const entry = shown[row.index]
-      return entry ? [{ entry, title: row.title }] : []
-    })
+    const miniItems: MiniItem[] = []
     list.innerHTML = ''
-    gs.forEach(g => {
+    for (const g of gs) {
       const header = document.createElement('div')
       header.className = 'notes-group'
       header.textContent = g.category || i18nT('notes.uncategorized')
       list.appendChild(header)
-      rows(g).forEach(({ entry: e, title }) => {
+      for (const { index, title } of g.notes) {
+        const e = shown[index]
+        if (!e) continue
+        miniItems.push({ label: title, active: e.name === selectedName, onClick: () => select(e.name) })
         const item = document.createElement('button')
         item.className = e.name === selectedName ? 'notes-item active' : 'notes-item'
         const label = document.createElement('span')
@@ -237,13 +248,9 @@ export function createNotesPanel() {
         item.append(label, del)
         item.addEventListener('click', () => select(e.name))
         list.appendChild(item)
-      })
-    })
-    cs.setMiniItems(gs.flatMap(rows).map(({ entry: e, title }) => ({
-      label: title,
-      active: e.name === selectedName,
-      onClick: () => select(e.name),
-    })))
+      }
+    }
+    cs.setMiniItems(miniItems)
   }
 
   const fillEditor = (): void => {
@@ -268,7 +275,7 @@ export function createNotesPanel() {
   const currentNote = (): Note => ({
     title: titleInput.value,
     category: categoryInput.value,
-    tags: tagsInput.value.split(',').map(t => t.trim()).filter(Boolean),
+    tags: splitTags(tagsInput.value),
     body: body.value,
   })
 

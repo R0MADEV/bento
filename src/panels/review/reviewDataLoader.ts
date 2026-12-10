@@ -231,20 +231,24 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
           .then(disc => {
             if (state.getDiscSeq() !== myDiscSeq) return // newer loadPrInfo started
             type DiscItem = { author: string; body: string; time: string; decision?: { text: string; cls: string } }
-            const discItems: DiscItem[] = [
-              ...(disc.reviews ?? [])
-                .filter((r: any) => r.body?.trim() && r.state !== 'PENDING')
-                .map((r: any) => ({ author: r.user?.login ?? '?', body: r.body, time: r.submitted_at ?? '', decision: decMap[r.state] })),
-              ...(disc.comments ?? [])
-                .filter((c: any) => c.body?.trim())
-                .map((c: any) => ({ author: c.user?.login ?? '?', body: c.body, time: c.created_at ?? '' })),
-            ].sort((a, b) => a.time.localeCompare(b.time))
+            const discItems: DiscItem[] = []
+            for (const r of disc.reviews ?? []) {
+              const isSubmittedWithBody = r.state !== 'PENDING' && r.body?.trim()
+              if (!isSubmittedWithBody) continue
+              discItems.push({ author: r.user?.login ?? '?', body: r.body, time: r.submitted_at ?? '', decision: decMap[r.state] })
+            }
+            for (const c of disc.comments ?? []) {
+              if (!c.body?.trim()) continue
+              discItems.push({ author: c.user?.login ?? '?', body: c.body, time: c.created_at ?? '' })
+            }
+            discItems.sort((a, b) => a.time.localeCompare(b.time))
             if (discItems.length === 0) return
             const hdr = Object.assign(document.createElement('div'), {
               className: 'review-discussion-header',
               textContent: reviewT('discussionCount', { count: discItems.length }),
             })
-            discussionEl.replaceChildren(hdr, ...discItems.map(item => {
+            const messages: HTMLElement[] = []
+            for (const item of discItems) {
               const msg = document.createElement('div')
               msg.className = 'review-discussion-item'
               const meta = document.createElement('div')
@@ -255,8 +259,9 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
               const bodyDiv = Object.assign(document.createElement('div'), { className: 'review-discussion-body' })
               bodyDiv.innerHTML = renderMarkdown(item.body)
               msg.append(meta, bodyDiv)
-              return msg
-            }))
+              messages.push(msg)
+            }
+            discussionEl.replaceChildren(hdr, ...messages)
             discussionEl.classList.remove('hidden')
           })
           .catch(() => { /* discussion unavailable, PR info unaffected */ })

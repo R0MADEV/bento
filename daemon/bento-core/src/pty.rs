@@ -369,8 +369,17 @@ impl PtyManager {
     /// Closes every terminal opened for `scope` (a task's, `task_scope`):
     /// deleting the task leaves them with no folder. The ids closed.
     pub fn close_scope(&self, scope: &str) -> Vec<String> {
-        let ids: Vec<String> = self.list().into_iter().filter(|info| info.scope.as_deref() == Some(scope)).map(|info| info.id).collect();
-        ids.into_iter().filter(|id| self.close(id).is_ok()).collect()
+        let mut closed = Vec::new();
+        for info in self.list() {
+            if info.scope.as_deref() != Some(scope) {
+                continue;
+            }
+            if self.close(&info.id).is_err() {
+                continue;
+            }
+            closed.push(info.id);
+        }
+        closed
     }
 
     /// Whether the terminal is working, waiting or idle, and whether it calls

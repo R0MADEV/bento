@@ -14,7 +14,11 @@ export function availableCountries(channels: Channel[]): string[] {
 }
 
 export function availableCategories(channels: Channel[]): string[] {
-  return sortedUnique(channels.flatMap(c => c.categories))
+  const categories: string[] = []
+  for (const c of channels) {
+    for (const id of c.categories) categories.push(id)
+  }
+  return sortedUnique(categories)
 }
 
 export function applyFilters(channels: Channel[], filters: ChannelFilters): Channel[] {

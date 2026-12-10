@@ -88,7 +88,9 @@ pub fn check_todo(todo_lines: &[String], allowed_hashes: &str) -> Result<(), Str
         let hash = parts.next().unwrap_or("");
         let known_action = matches!(action, "pick" | "edit" | "squash" | "fixup" | "drop");
         let looks_like_a_hash = hash.len() >= 7 && hash.chars().all(|c| c.is_ascii_hexdigit());
-        if !known_action || !looks_like_a_hash || !allowed_hashes.lines().any(|allowed| allowed == hash) {
+        // Lazy: the list is only walked once the cheap checks pass.
+        let is_task_commit = || allowed_hashes.lines().any(|allowed| allowed == hash);
+        if !known_action || !looks_like_a_hash || !is_task_commit() {
             return Err("rebase instruction contains an invalid action or commit".into());
         }
     }
@@ -169,7 +171,14 @@ pub fn plain_todo(cwd: &str, base: &str) -> Result<Vec<String>, String> {
     }
     let range = format!("origin/{base}..HEAD");
     let hashes = git_cmd(cwd, &["rev-list", "--reverse", "--no-merges", &range])?;
-    Ok(hashes.lines().filter(|h| !h.is_empty()).map(|h| format!("pick {h}")).collect())
+    let mut picks = Vec::new();
+    for hash in hashes.lines() {
+        if hash.is_empty() {
+            continue;
+        }
+        picks.push(format!("pick {hash}"));
+    }
+    Ok(picks)
 }
 
 /// Sigue tras resolver. Devuelve "paused" si git vuelve a parar.

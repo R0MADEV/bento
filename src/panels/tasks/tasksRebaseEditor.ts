@@ -254,8 +254,14 @@ export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: Comm
     startBtn.disabled = true
     statusEl.textContent = taskT('running')
     // reword → convert to edit in the git todo; the new message is applied in the paused UI
-    const rewordMessages = new Map(items.filter(i => i.action === 'reword').map(i => [i.hash, i.newMessage || i.subject]))
-    const todoLines = items.map(i => `${i.action === 'reword' ? 'edit' : i.action} ${i.hash} ${i.subject}`)
+    const rewordMessages = new Map<string, string>()
+    const todoLines: string[] = []
+    for (const i of items) {
+      const isReword = i.action === 'reword'
+      todoLines.push(`${isReword ? 'edit' : i.action} ${i.hash} ${i.subject}`)
+      if (!isReword) continue
+      rewordMessages.set(i.hash, i.newMessage || i.subject)
+    }
     try {
       await invoke('git_rebase_start', { path: wt.path, base: baseFor(ctx, wt), todoLines })
       recordOperation(ctx, wt, 'rebase interactivo', 'success', `${items.length} instrucciones sobre origin/${baseFor(ctx, wt)}`)

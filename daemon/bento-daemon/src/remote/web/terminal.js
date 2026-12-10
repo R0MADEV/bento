@@ -238,7 +238,11 @@ async function pickProject(){
     if(r.ok)projects=await r.json();
   }catch(_){}
   if(!projects.length)return null;
-  const names=projects.map((p,i)=>(i+1)+') '+p.cwd+(p.branch?' · '+p.branch:''));
+  const names=[];
+  for(const [i,p] of projects.entries()){
+    const branch=p.branch?' · '+p.branch:'';
+    names.push((i+1)+') '+p.cwd+branch);
+  }
   const answer=prompt('¿Dónde la abro?\n\n0) Mi carpeta\n'+names.join('\n'),'0');
   if(answer===null)return undefined;
   const index=parseInt(answer,10);

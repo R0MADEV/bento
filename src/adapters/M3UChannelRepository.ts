@@ -16,13 +16,24 @@ export class M3UChannelRepository implements ChannelRepository {
   }
 
   private categoriesFrom(channels: Channel[]): Category[] {
-    const groups = new Set(channels.flatMap(c => c.categories))
-    return [...groups].sort().map(g => ({ id: g, name: g }))
+    const groups = new Set<string>()
+    for (const c of channels) {
+      for (const g of c.categories) groups.add(g)
+    }
+    const categories: Category[] = []
+    for (const g of [...groups].sort()) categories.push({ id: g, name: g })
+    return categories
   }
 
   // The geographic "zone" is reused in the country filter (Channel.country)
   private zonesFrom(channels: Channel[]): Country[] {
-    const zones = new Set(channels.map(c => c.country).filter(Boolean))
-    return [...zones].sort().map(z => ({ code: z, name: z, flag: '' }))
+    const zones = new Set<string>()
+    for (const c of channels) {
+      if (!c.country) continue
+      zones.add(c.country)
+    }
+    const countries: Country[] = []
+    for (const z of [...zones].sort()) countries.push({ code: z, name: z, flag: '' })
+    return countries
   }
 }

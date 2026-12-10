@@ -109,36 +109,31 @@ pub fn relation_query(
 ) -> Result<String, String> {
     check(table)?;
     if engine == Engine::Mongodb {
-        let stages = foreign_keys
-            .iter()
-            .map(|fk| {
-                check(&fk.ref_table)?;
-                check(&fk.column)?;
-                Ok(format!(
-                    "  {{ $lookup: {{ from: \"{}\", localField: \"{}\", foreignField: \"_id\", as: \"{}\" }} }}",
-                    fk.ref_table, fk.column, fk.ref_table
-                ))
-            })
-            .collect::<Result<Vec<_>, String>>()?;
+        let mut stages = Vec::new();
+        for fk in foreign_keys {
+            check(&fk.ref_table)?;
+            check(&fk.column)?;
+            stages.push(format!(
+                "  {{ $lookup: {{ from: \"{}\", localField: \"{}\", foreignField: \"_id\", as: \"{}\" }} }}",
+                fk.ref_table, fk.column, fk.ref_table
+            ));
+        }
         return Ok(format!(
             "db.{table}.aggregate([\n{},\n  {{ $limit: 20 }}\n]).toArray()",
             stages.join(",\n")
         ));
     }
-    let joins = foreign_keys
-        .iter()
-        .enumerate()
-        .map(|(index, fk)| {
-            Ok(format!(
-                "JOIN {} r{} ON base.{} = r{}.{}",
-                table_ident(engine, &fk.ref_table)?,
-                index + 1,
-                ident(engine, &fk.column)?,
-                index + 1,
-                ident(engine, &fk.ref_column)?,
-            ))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let mut joins = Vec::new();
+    for (index, fk) in foreign_keys.iter().enumerate() {
+        joins.push(format!(
+            "JOIN {} r{} ON base.{} = r{}.{}",
+            table_ident(engine, &fk.ref_table)?,
+            index + 1,
+            ident(engine, &fk.column)?,
+            index + 1,
+            ident(engine, &fk.ref_column)?,
+        ));
+    }
     Ok(format!(
         "SELECT * FROM {} base\n{}\nLIMIT 100",
         table_ident(engine, table)?,
@@ -217,10 +212,12 @@ impl Edge<'_> {
 /// falta. Grafo puro, sin IA: siempre da el mismo resultado.
 pub fn join_path(tables: &[String], relations: &[ForeignKey]) -> Option<JoinPlan> {
     let mut targets: Vec<&str> = Vec::new();
-    for table in tables.iter().filter(|t| !t.is_empty()) {
-        if !targets.contains(&table.as_str()) {
-            targets.push(table);
+    for table in tables {
+        let is_new_target = !table.is_empty() && !targets.contains(&table.as_str());
+        if !is_new_target {
+            continue;
         }
+        targets.push(table);
     }
     let base = (*targets.first()?).to_string();
     let edges: Vec<Edge> = relations
@@ -358,15 +355,19 @@ fn starts_with_word(lower: &str, word: &str) -> bool {
 /// `LIMIT` como palabra suelta y seguido de un número: `limit_reached` no
 /// cuenta, y `LIMIT` sin número tampoco.
 fn has_row_limit(lower: &str) -> bool {
-    lower.match_indices("limit").any(|(index, _)| {
+    for (index, _) in lower.match_indices("limit") {
         let before_is_word = lower[..index].chars().next_back().is_some_and(is_word_char);
         let rest = &lower[index + "limit".len()..];
         let digit_follows = rest
             .trim_start_matches([' ', '\t', '\n', '\r'])
             .starts_with(|c: char| c.is_ascii_digit());
         let separated = rest.len() != rest.trim_start_matches([' ', '\t', '\n', '\r']).len();
-        !before_is_word && separated && digit_follows
-    })
+        let is_row_limit = !before_is_word && separated && digit_follows;
+        if is_row_limit {
+            return true;
+        }
+    }
+    false
 }
 
 /// Red de seguridad de Postgres: entrecomilla los nombres conocidos que traigan
@@ -375,7 +376,10 @@ fn has_row_limit(lower: &str) -> bool {
 pub fn pg_fix_idents(sql: &str, names: &[String]) -> String {
     let mut out = sql.to_string();
     // Mal entrecomillado de una pieza: "schema.table" → "schema"."table".
-    for full in names.iter().filter(|name| name.contains('.')) {
+    for full in names {
+        if !full.contains('.') {
+            continue;
+        }
         out = out.replace(&format!("\"{full}\""), &quote_parts(full));
     }
     for full in names {
@@ -430,13 +434,14 @@ pub fn insert_statement(
         .iter()
         .map(|(column, _)| ident(engine, column))
         .collect::<Result<Vec<_>, String>>()?;
-    let literals: Vec<String> = values
-        .iter()
-        .map(|(_, value)| match value {
+    let mut literals: Vec<String> = Vec::new();
+    for (_, value) in values {
+        let literal = match value {
             Some(value) => quote_value(engine, value),
             None => "NULL".to_string(),
-        })
-        .collect();
+        };
+        literals.push(literal);
+    }
     Ok(format!(
         "INSERT INTO {} ({}) VALUES ({})",
         qualified_table(engine, db, table)?,
@@ -456,10 +461,10 @@ pub fn set_null_statement(
     if wheres.is_empty() {
         return Err("sin WHERE no se actualiza una fila suelta".into());
     }
-    let conditions = wheres
-        .iter()
-        .map(|(col, value)| Ok(format!("{} = {}", ident(engine, col)?, quote_value(engine, value))))
-        .collect::<Result<Vec<_>, String>>()?;
+    let mut conditions = Vec::new();
+    for (col, value) in wheres {
+        conditions.push(format!("{} = {}", ident(engine, col)?, quote_value(engine, value)));
+    }
     Ok(format!(
         "UPDATE {} SET {} = NULL WHERE {}",
         qualified_table(engine, db, table)?,

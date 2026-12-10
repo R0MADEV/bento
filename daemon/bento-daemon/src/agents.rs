@@ -103,20 +103,17 @@ pub fn watch(manager: PtyManager) {
 fn refresh(manager: &PtyManager) {
     let Ok(previous) = records().lock().map(|current| current.clone()) else { return };
     // A terminal that is gone (closed, or its shell exited) drops its record.
-    let next: Vec<AgentRecord> = manager
-        .list()
-        .iter()
-        .filter_map(|pty| {
-            let running = manager
-                .foreground_process(&pty.id)
-                .and_then(|process| bento_sessions::running_agent(process.pid, &process.argv, &process.env, process.cwd.clone()));
-            let before = previous.iter().find(|record| record.pty_id == pty.id);
-            let mut record = updated_record(before, &pty.id, &pty.title, running)?;
-            record.branch = record.cwd.as_deref().and_then(|cwd| bento_review::vcs::current_branch(cwd).ok());
-            record.scope = pty.scope.clone();
-            Some(record)
-        })
-        .collect();
+    let mut next: Vec<AgentRecord> = Vec::new();
+    for pty in &manager.list() {
+        let running = manager
+            .foreground_process(&pty.id)
+            .and_then(|process| bento_sessions::running_agent(process.pid, &process.argv, &process.env, process.cwd.clone()));
+        let before = previous.iter().find(|record| record.pty_id == pty.id);
+        let Some(mut record) = updated_record(before, &pty.id, &pty.title, running) else { continue };
+        record.branch = record.cwd.as_deref().and_then(|cwd| bento_review::vcs::current_branch(cwd).ok());
+        record.scope = pty.scope.clone();
+        next.push(record);
+    }
     if next == previous {
         return;
     }

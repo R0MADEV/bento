@@ -72,12 +72,11 @@ mod tests {
     fn writers_at_the_same_time_never_share_a_partial_file() {
         let dir = scratch("race");
         let path = dir.join("store.json");
-        let writers: Vec<_> = (0..8)
-            .map(|n| {
-                let path = path.clone();
-                std::thread::spawn(move || (0..40).map(|_| super::write(&path, &format!("[{n}]"))).collect::<Result<Vec<_>, _>>())
-            })
-            .collect();
+        let mut writers = Vec::new();
+        for n in 0..8 {
+            let path = path.clone();
+            writers.push(std::thread::spawn(move || (0..40).map(|_| super::write(&path, &format!("[{n}]"))).collect::<Result<Vec<_>, _>>()));
+        }
         for writer in writers {
             writer.join().unwrap().expect("every write lands");
         }
@@ -93,18 +92,17 @@ mod tests {
     fn changes_from_writers_at_the_same_time_are_all_kept() {
         let dir = scratch("update");
         let path = dir.join("store.json");
-        let writers: Vec<_> = (0..8)
-            .map(|n| {
-                let path = path.clone();
-                std::thread::spawn(move || {
-                    super::update(&path, |raw| {
-                        let mut seen: Vec<u32> = serde_json::from_str(raw).unwrap_or_default();
-                        seen.push(n);
-                        serde_json::to_string(&seen).map_err(|e| e.to_string())
-                    })
+        let mut writers = Vec::new();
+        for n in 0..8 {
+            let path = path.clone();
+            writers.push(std::thread::spawn(move || {
+                super::update(&path, |raw| {
+                    let mut seen: Vec<u32> = serde_json::from_str(raw).unwrap_or_default();
+                    seen.push(n);
+                    serde_json::to_string(&seen).map_err(|e| e.to_string())
                 })
-            })
-            .collect();
+            }));
+        }
         for writer in writers {
             let landed: Result<(), String> = writer.join().unwrap();
             landed.expect("every change lands");

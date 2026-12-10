@@ -2,7 +2,7 @@ import { t as i18nT } from '../../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { isRunning, groupByProject, runningCount, type Container } from '../../core/docker/containers'
 import { renderContainerLogs, renderContainerTerminal, type DetailLifecycle } from './containerDetail'
-import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
+import { createCollapsibleSidebar, type MiniItem } from '../../ui/collapsibleSidebar'
 import { icon } from '../../ui/helpers/icons'
 
 export function createDockerPanel(filterPrefix?: string): { element: HTMLElement; dispose: () => void } {
@@ -29,7 +29,13 @@ export function createDockerPanel(filterPrefix?: string): { element: HTMLElement
   }
 
   const projectAction = async (cmd: string, project: string): Promise<void> => {
-    const targets = byProject(project).filter(c => cmd === 'docker_start' ? !isRunning(c) : isRunning(c))
+    const isStart = cmd === 'docker_start'
+    const targets: Container[] = []
+    for (const c of byProject(project)) {
+      const isAlreadyThere = isRunning(c) === isStart
+      if (isAlreadyThere) continue
+      targets.push(c)
+    }
     for (const c of targets) {
       try { await invoke(cmd, { id: c.name }) } catch { /* keep going */ }
     }
@@ -110,12 +116,16 @@ export function createDockerPanel(filterPrefix?: string): { element: HTMLElement
         cs.list.append(item)
       }
     }
-    cs.setMiniItems(containers.map(c => ({
-      label: c.name,
-      dot: isRunning(c) ? 'working' : undefined,
-      active: c.name === selectedName,
-      onClick: () => select(c.name),
-    })))
+    const items: MiniItem[] = []
+    for (const c of containers) {
+      items.push({
+        label: c.name,
+        dot: isRunning(c) ? 'working' : undefined,
+        active: c.name === selectedName,
+        onClick: () => select(c.name),
+      })
+    }
+    cs.setMiniItems(items)
   }
 
   const dot = (c: Container): HTMLElement => {

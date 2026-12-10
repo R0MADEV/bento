@@ -44,7 +44,10 @@ pub struct Task {
 /// cosas que hacer con él.
 pub fn parse_status(raw: &str) -> TaskStatus {
     let mut status = TaskStatus::default();
-    for line in raw.lines().filter(|l| !l.trim().is_empty()) {
+    for line in raw.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
         status.total += 1;
         let bytes = line.as_bytes();
         let x = bytes.first().copied().unwrap_or(b' ');

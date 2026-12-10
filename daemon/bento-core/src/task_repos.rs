@@ -210,12 +210,11 @@ mod tests {
     #[test]
     fn repos_added_at_the_same_time_are_all_kept() {
         let path = scratch("race");
-        let adders: Vec<_> = (0..8)
-            .map(|n| {
-                let path = path.clone();
-                std::thread::spawn(move || add_in(&path, &format!("/r/{n}"), &[]))
-            })
-            .collect();
+        let mut adders = Vec::new();
+        for n in 0..8 {
+            let path = path.clone();
+            adders.push(std::thread::spawn(move || add_in(&path, &format!("/r/{n}"), &[])));
+        }
         for adder in adders {
             let added: Result<Vec<String>, String> = adder.join().unwrap();
             added.expect("added");

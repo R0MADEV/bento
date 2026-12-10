@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use bento_review::changes::WorktreeChange;
-use bento_review::diff_lines::{diff_lines, split_rows, DiffLineKind};
+use bento_review::diff_lines::{diff_lines, split_rows, DiffLine, DiffLineKind};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
@@ -88,9 +88,15 @@ impl ChangesView {
 
     /// How far the open diffs can pan at `width`: 0 when every line fits.
     pub(super) fn pan_max(&self, width: u16) -> usize {
-        let open = self.files.iter().filter(|file| self.expanded.contains(&file.path));
-        let code = open.flat_map(|file| diff_lines(&file.patch)).filter(|row| row.kind != DiffLineKind::Header);
-        let longest = code.map(|row| row.text.chars().count()).max().unwrap_or(0);
+        let mut longest = 0;
+        for file in &self.files {
+            if !self.expanded.contains(&file.path) {
+                continue;
+            }
+            for row in code_rows(&file.patch) {
+                longest = longest.max(row.text.chars().count());
+            }
+        }
         longest.saturating_sub(self.code_room(width))
     }
 
@@ -125,7 +131,11 @@ impl ChangesView {
     /// The `count` lines from line `from`: only what is on screen is built.
     pub(super) fn visible(&self, width: u16, focused: bool, from: usize, count: usize) -> Vec<Line<'static>> {
         if self.files.is_empty() {
-            return self.lines(width, focused).into_iter().skip(from).take(count).map(|(line, _)| line).collect();
+            let mut lines = Vec::new();
+            for (line, _) in self.lines(width, focused).into_iter().skip(from).take(count) {
+                lines.push(line);
+            }
+            return lines;
         }
         let until = from.saturating_add(count);
         let mut lines = Vec::new();
@@ -155,10 +165,15 @@ impl ChangesView {
 
     /// Each file's lines: its heading, and its diff when open.
     fn heights(&self, width: u16) -> Vec<usize> {
-        self.files
-            .iter()
-            .map(|file| 1 + if self.expanded.contains(&file.path) { self.diff(file, width).len() } else { 0 })
-            .collect()
+        let mut heights = Vec::new();
+        for file in &self.files {
+            if !self.expanded.contains(&file.path) {
+                heights.push(1);
+                continue;
+            }
+            heights.push(1 + self.diff(file, width).len());
+        }
+        heights
     }
 
     fn block(&self, index: usize, width: u16, focused: bool) -> Vec<Line<'static>> {
@@ -183,7 +198,7 @@ impl ChangesView {
             }
         }
         self.paints.set(self.paints.get() + 1);
-        let rows: Vec<_> = diff_lines(&file.patch).into_iter().filter(|row| row.kind != DiffLineKind::Header).collect();
+        let rows = code_rows(&file.patch);
         let lines: Vec<Line<'static>> = match self.split {
             false => rows.iter().map(|row| unified_line(row, &file.path, self.left)).collect(),
             true => split_rows(rows).iter().map(|row| split_line(row, width, &file.path, self.left)).collect(),
@@ -217,7 +232,7 @@ impl ChangesView {
     /// Which row of file `index`'s diff, as `diff` lays them, shows its line
     /// `number` as the file is now.
     fn row_of(&self, index: usize, number: u32) -> Option<usize> {
-        let rows: Vec<_> = diff_lines(&self.files[index].patch).into_iter().filter(|row| row.kind != DiffLineKind::Header).collect();
+        let rows = code_rows(&self.files[index].patch);
         let number = Some(u64::from(number));
         match self.split {
             true => split_rows(rows).iter().position(|row| row.right.as_ref().is_some_and(|right| right.new_no == number)),
@@ -257,15 +272,19 @@ impl ChangesView {
             if picked.is_empty() {
                 continue;
             }
-            let rows: Vec<_> = diff_lines(&file.patch).into_iter().filter(|row| row.kind != DiffLineKind::Header).collect();
+            let rows = code_rows(&file.patch);
             let skip = picked.start - diff.start;
             let take = picked.len();
-            let texts: Vec<Option<String>> = match side {
-                Side::Whole => rows.into_iter().skip(skip).take(take).map(|row| code_text(Some(&row))).collect(),
-                Side::Old => split_rows(rows).iter().skip(skip).take(take).map(|row| code_text(row.left.as_ref())).collect(),
-                Side::New => split_rows(rows).iter().skip(skip).take(take).map(|row| code_text(row.right.as_ref())).collect(),
-            };
-            code.extend(texts.into_iter().flatten());
+            if side == Side::Whole {
+                for row in rows.iter().skip(skip).take(take) {
+                    code.extend(code_text(Some(row)));
+                }
+                continue;
+            }
+            for row in split_rows(rows).iter().skip(skip).take(take) {
+                let half = if side == Side::Old { row.left.as_ref() } else { row.right.as_ref() };
+                code.extend(code_text(half));
+            }
         }
         code
     }
@@ -274,6 +293,18 @@ impl ChangesView {
     pub(super) fn cursor_line(&self, width: u16) -> usize {
         self.heights(width).iter().take(self.cursor).sum()
     }
+}
+
+/// A patch's diff rows without git's header lines.
+fn code_rows(patch: &str) -> Vec<DiffLine> {
+    let mut rows = Vec::new();
+    for row in diff_lines(patch) {
+        if row.kind == DiffLineKind::Header {
+            continue;
+        }
+        rows.push(row);
+    }
+    rows
 }
 
 /// A diff row's code, or nothing for a hunk heading or a missing side.

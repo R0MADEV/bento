@@ -237,8 +237,7 @@ mod tests {
     fn painted(dock: &Dock, width: u16, height: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| dock.draw(frame, frame.area())).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..height).map(|y| (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect()).collect()
+        crate::tui::test_screen::lines(terminal.backend().buffer(), width, height)
     }
 
     fn list() -> serde_json::Value {

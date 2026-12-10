@@ -74,7 +74,7 @@ pub(crate) fn key_at(review: &ReviewState, line: usize, column: u16, width: u16)
         Hit::Nothing => None,
         Hit::Key(key) => Some(key),
         Hit::Icons(icons) => icon_at(&icons, column, width).map(|icon| icon.key),
-        Hit::Tabs => tab_ranges().into_iter().find(|(start, end, _)| (*start..*end).contains(&column)).map(|(_, _, key)| KeyCode::Char(key)),
+        Hit::Tabs => tab_key_at(column),
     }
 }
 
@@ -134,7 +134,10 @@ fn rows(review: &ReviewState, width: u16) -> Vec<(Line<'static>, Hit)> {
         rows.push((Line::styled(t("Cargando…"), ON), Hit::Nothing));
     }
     // A gh error does not fit the rail, and cut off only its start is read.
-    for line in super::draw::wrapped(&review.status, width).into_iter().filter(|line| !line.is_empty()) {
+    for line in super::draw::wrapped(&review.status, width) {
+        if line.is_empty() {
+            continue;
+        }
         rows.push((Line::styled(line, ERROR), Hit::Nothing));
     }
     rows
@@ -187,14 +190,20 @@ fn stride(count: usize, width: u16) -> u16 {
 fn buttons(icons: &[Icon], lit: impl Fn(KeyCode) -> bool, width: u16) -> Vec<Line<'static>> {
     let gap = " ".repeat(usize::from(stride(icons.len(), width) - ICON_WIDTH));
     let edge = |block: char| {
-        let spans = icons.iter().flat_map(|_| [Span::styled(block.to_string().repeat(3), Style::new().fg(GROUND)), Span::raw(gap.clone())]);
-        Line::from(spans.collect::<Vec<_>>())
+        let mut spans = Vec::new();
+        for _ in icons {
+            spans.push(Span::styled(block.to_string().repeat(3), Style::new().fg(GROUND)));
+            spans.push(Span::raw(gap.clone()));
+        }
+        Line::from(spans)
     };
-    let glyphs = icons.iter().flat_map(|icon| {
+    let mut glyphs = Vec::new();
+    for icon in icons {
         let style = if lit(icon.key) { BUTTON_ON } else { BUTTON };
-        [Span::styled(format!(" {} ", icon.glyph), style), Span::raw(gap.clone())]
-    });
-    vec![edge('▄'), Line::from(glyphs.collect::<Vec<_>>()), edge('▀')]
+        glyphs.push(Span::styled(format!(" {} ", icon.glyph), style));
+        glyphs.push(Span::raw(gap.clone()));
+    }
+    vec![edge('▄'), Line::from(glyphs), edge('▀')]
 }
 
 /// The button at `column`, if it fell on one and not on a gap.
@@ -206,8 +215,10 @@ fn icon_at(icons: &[Icon], column: u16, width: u16) -> Option<Icon> {
 
 /// "Agente fijo: Claude", or every agent a compared run takes.
 fn agents_badge(review: &ReviewState) -> String {
-    let extra = [&review.secondary, &review.tertiary].into_iter().flatten().filter(|_| review.compare);
-    let names: Vec<String> = std::iter::once(&review.agent).chain(extra).map(|agent| agent_label(agent)).collect();
+    let mut names: Vec<String> = Vec::new();
+    for agent in review.run_agents() {
+        names.push(agent_label(agent));
+    }
     match names.as_slice() {
         [one] => tf("Agente fijo: {agent}", &[("agent", one)]),
         many => tf("Agentes fijos: {agents}", &[("agents", &many.join(" + "))]),
@@ -228,27 +239,37 @@ fn labelled(name: &'static str, value: String, after: &'static str) -> Line<'sta
 const TABS: [(&str, char, SidebarTab); 2] = [(n_("Ramas"), 'b', SidebarTab::Branches), ("PRs", 'p', SidebarTab::Prs)];
 
 fn tabs_line(review: &ReviewState) -> Line<'static> {
-    let spans = TABS.iter().map(|(label, _, tab)| {
-        let style = match review.sidebar_tab == *tab {
+    let mut spans = Vec::new();
+    for (label, _, tab) in TABS {
+        let style = match review.sidebar_tab == tab {
             true => ON.add_modifier(Modifier::UNDERLINED),
             false => DIM,
         };
-        Span::styled(format!(" {} ", t(label)), style)
-    });
-    Line::from(spans.collect::<Vec<_>>())
+        spans.push(Span::styled(format!(" {} ", t(label)), style));
+    }
+    Line::from(spans)
 }
 
 /// Where each tab starts and ends, measured from the labels drawn.
 fn tab_ranges() -> Vec<(u16, u16, char)> {
     let mut left = 0;
-    TABS.iter()
-        .map(|(label, key, _)| {
-            let width = label.chars().count() as u16 + 2;
-            let range = (left, left + width, *key);
-            left += width;
-            range
-        })
-        .collect()
+    let mut ranges = Vec::new();
+    for (label, key, _) in TABS {
+        let width = label.chars().count() as u16 + 2;
+        ranges.push((left, left + width, key));
+        left += width;
+    }
+    ranges
+}
+
+/// The key of the tab under `column`, if it fell on one.
+fn tab_key_at(column: u16) -> Option<KeyCode> {
+    for (start, end, key) in tab_ranges() {
+        if (start..end).contains(&column) {
+            return Some(KeyCode::Char(key));
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -274,7 +295,11 @@ mod tests {
         let review = state();
         let lines = text(&header(&review, WIDTH));
         let order = ["⌂", "Agente fijo: Claude", "Base: ", "Agente: Claude", "[ ] Comparar agentes", "Secundario", "Terciario", "Ramas", "⌕ Filtrar…"];
-        let found: Vec<usize> = order.iter().map(|wanted| lines.iter().position(|line| line.contains(wanted)).unwrap_or_else(|| panic!("{wanted} in {lines:?}"))).collect();
+        let mut found: Vec<usize> = Vec::new();
+        for wanted in order {
+            let at = lines.iter().position(|line| line.contains(wanted));
+            found.push(at.unwrap_or_else(|| panic!("{wanted} in {lines:?}")));
+        }
         assert!(found.windows(2).all(|pair| pair[0] < pair[1]), "{lines:?}");
         assert!(lines[1].contains('↻') && lines[1].contains('◉') && lines[1].contains('≡') && lines[1].contains('★'), "{lines:?}");
         assert!(lines.iter().all(|line| !line.contains("(g)") && !line.contains("(x)")), "no keys spelt out: {lines:?}");
@@ -321,9 +346,14 @@ mod tests {
     fn the_icons_read_as_buttons_not_as_faint_text() {
         let review = state();
         let rows = [header(&review, WIDTH).remove(1), footer(&review, WIDTH).remove(1)];
-        for span in rows.iter().flat_map(|line| line.spans.iter()).filter(|span| !span.content.trim().is_empty()) {
-            assert!(span.style.bg.is_some(), "{:?} has a button's ground", span.content);
-            assert_ne!(span.style.fg, Some(Color::DarkGray), "{:?} is not dimmed", span.content);
+        for line in &rows {
+            for span in &line.spans {
+                if span.content.trim().is_empty() {
+                    continue;
+                }
+                assert!(span.style.bg.is_some(), "{:?} has a button's ground", span.content);
+                assert_ne!(span.style.fg, Some(Color::DarkGray), "{:?} is not dimmed", span.content);
+            }
         }
     }
 
@@ -346,9 +376,14 @@ mod tests {
         // it in one, which leaves the button's middle row a cell too long.
         use unicode_width::UnicodeWidthStr;
         let mut review = state();
-        let mut glyphs: Vec<&str> = head_icons(&review).iter().chain(&foot_icons()).map(|icon| icon.glyph).collect();
+        let mut icons = head_icons(&review);
+        icons.extend(foot_icons());
         review.running = true;
-        glyphs.extend(head_icons(&review).iter().map(|icon| icon.glyph));
+        icons.extend(head_icons(&review));
+        let mut glyphs: Vec<&str> = Vec::new();
+        for icon in &icons {
+            glyphs.push(icon.glyph);
+        }
         for glyph in glyphs {
             assert_eq!(glyph.width(), 1, "{glyph:?}");
         }
@@ -388,7 +423,13 @@ mod tests {
         review.sidebar_tab = SidebarTab::Prs;
         let line = line_of(&review, "Ramas");
         let tabs = &header(&review, WIDTH)[line];
-        let marked: Vec<&str> = tabs.spans.iter().filter(|span| span.style.add_modifier.contains(Modifier::UNDERLINED)).map(|span| span.content.trim()).collect();
+        let mut marked: Vec<&str> = Vec::new();
+        for span in &tabs.spans {
+            if !span.style.add_modifier.contains(Modifier::UNDERLINED) {
+                continue;
+            }
+            marked.push(span.content.trim());
+        }
         assert_eq!(marked, ["PRs"]);
         let prs = tabs.to_string().find("PRs").unwrap() as u16;
         assert_eq!(key_at(&review, line, 1, WIDTH), Some(KeyCode::Char('b')));

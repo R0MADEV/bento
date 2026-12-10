@@ -21,6 +21,8 @@ export const makeFilterInput = (onChange: (q: string) => void): HTMLInputElement
   return input
 }
 
+const csvCell = (c: string): string => `"${c.replace(/"/g, '""')}"`
+
 export const makeCsvBtn = (getData: () => { cols: string[]; rows: string[][]; filename: string }): HTMLButtonElement => {
   const btn = document.createElement('button')
   btn.className = 'db-action'
@@ -28,7 +30,9 @@ export const makeCsvBtn = (getData: () => { cols: string[]; rows: string[][]; fi
   btn.innerHTML = icon('download')
   btn.addEventListener('click', () => {
     const { cols, rows, filename } = getData()
-    const csv = [cols, ...rows].map(r => r.map(c => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n')
+    const lines: string[] = []
+    for (const r of [cols, ...rows]) lines.push(r.map(csvCell).join(','))
+    const csv = lines.join('\n')
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
     a.download = filename

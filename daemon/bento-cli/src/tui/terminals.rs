@@ -89,19 +89,19 @@ fn draw_chrome(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], s
     let cols = Layout::horizontal([Constraint::Length(sidebar_width), Constraint::Min(1)]).split(body[0]);
     // Cada fila lleva su número: `1`…`9` salta directo, que es más rápido que
     // bajar con las flechas cuando tienes ocho terminales abiertas.
-    let rows: Vec<SidebarItem> = items
-        .iter()
-        .enumerate()
-        .map(|(index, t)| SidebarItem {
-            label: match index < 9 {
-                true => format!("{} {}", index + 1, t.title),
-                false => t.title.clone(),
-            },
+    let mut rows: Vec<SidebarItem> = Vec::new();
+    for (index, t) in items.iter().enumerate() {
+        let label = match index < 9 {
+            true => format!("{} {}", index + 1, t.title),
+            false => t.title.clone(),
+        };
+        rows.push(SidebarItem {
+            label,
             detail: location(&t.cwd, t.branch.as_deref(), sidebar_width),
             status: if t.activity == "working" { ItemStatus::Active } else { ItemStatus::Idle },
             badges: activity_badges(t.attention.as_deref()),
-        })
-        .collect();
+        });
+    }
     Sidebar {
         action: Some(&match list.profile {
             Some(name) => tf("n nuevo · k cerrar · {name}", &[("name", &name)]),
@@ -332,21 +332,20 @@ pub(super) fn selection_after_close(before: usize, selected: usize) -> usize {
 
 pub(super) async fn fetch_terminals() -> std::io::Result<Vec<TerminalInfo>> {
     let data = crate::request_data(json!({ "id": "1", "cmd": "terminals.list" })).await?;
-    let items = data
-        .as_array()
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(super::dock::is_general)
-        .map(|v| TerminalInfo {
+    let mut items = Vec::new();
+    for v in data.as_array().map(Vec::as_slice).unwrap_or_default() {
+        if !super::dock::is_general(v) {
+            continue;
+        }
+        items.push(TerminalInfo {
             pty_id: v.get("pty_id").and_then(Value::as_str).unwrap_or_default().to_string(),
             title: v.get("title").and_then(Value::as_str).unwrap_or_default().to_string(),
             cwd: v.get("cwd").and_then(Value::as_str).unwrap_or_default().to_string(),
             branch: v.get("branch").and_then(Value::as_str).map(str::to_string),
             activity: v.get("activity").and_then(Value::as_str).unwrap_or("idle").to_string(),
             attention: v.get("attention").and_then(Value::as_str).map(str::to_string),
-        })
-        .collect();
+        });
+    }
     Ok(items)
 }
 
@@ -521,11 +520,7 @@ mod tests {
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| draw_list(frame, frame.area(), items, 0, 24, status, ListState { profile: None, resizing: false, renaming: None, preview })).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..height)
-            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n")
+        crate::tui::test_screen::lines(terminal.backend().buffer(), width, height).join("\n")
     }
 
     // Choosing a row shows that terminal live, as the app does: what was asked

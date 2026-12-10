@@ -13,14 +13,19 @@ pub struct BulkIssue {
 
 /// The issues the text asks for; blank lines are skipped.
 pub fn parse_bulk(text: &str) -> Vec<BulkIssue> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(|line| match line.split_once('|') {
+    let mut issues = Vec::new();
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let issue = match line.split_once('|') {
             Some((summary, description)) => BulkIssue { summary: summary.trim().into(), description: description.trim().into() },
             None => BulkIssue { summary: line.into(), description: String::new() },
-        })
-        .collect()
+        };
+        issues.push(issue);
+    }
+    issues
 }
 
 #[cfg(test)]

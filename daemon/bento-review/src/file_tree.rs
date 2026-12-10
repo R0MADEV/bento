@@ -32,12 +32,16 @@ pub fn tree<S: AsRef<str>>(paths: &[S]) -> Vec<TreeEntry> {
         }
     }
     dirs.sort_by(|(a, _), (b, _)| a.cmp(b));
-    dirs.into_iter()
-        .flat_map(|(dir, files)| {
-            let head = (!dir.is_empty()).then(|| TreeEntry::Dir { name: dir.to_string() });
-            head.into_iter().chain(files.into_iter().map(|index| TreeEntry::File { index }))
-        })
-        .collect()
+    let mut rows = Vec::new();
+    for (dir, files) in dirs {
+        if !dir.is_empty() {
+            rows.push(TreeEntry::Dir { name: dir.to_string() });
+        }
+        for index in files {
+            rows.push(TreeEntry::File { index });
+        }
+    }
+    rows
 }
 
 #[cfg(test)]

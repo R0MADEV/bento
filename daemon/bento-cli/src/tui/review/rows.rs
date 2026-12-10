@@ -182,27 +182,21 @@ pub(super) fn pr_buttons() -> Vec<(&'static str, char, Color)> {
 /// Dónde empieza y acaba cada uno, y qué tecla pide.
 pub(super) fn button_ranges() -> Vec<(u16, u16, char)> {
     let mut left = 0u16;
-    pr_buttons()
-        .into_iter()
-        .map(|(label, key, _)| {
-            let width = label.chars().count() as u16 + 6;
-            let range = (left, left + width, key);
-            left += width + 1;
-            range
-        })
-        .collect()
+    let mut ranges = Vec::new();
+    for (label, key, _) in pr_buttons() {
+        let width = label.chars().count() as u16 + 6;
+        ranges.push((left, left + width, key));
+        left += width + 1;
+    }
+    ranges
 }
 
 pub(super) fn buttons_line() -> Line<'static> {
-    let spans = pr_buttons()
-        .into_iter()
-        .flat_map(|(label, key, color)| {
-            [
-                Span::styled(format!(" {label} ({key}) "), Style::new().fg(color).bg(Color::Indexed(236))),
-                Span::raw(" "),
-            ]
-        })
-        .collect::<Vec<_>>();
+    let mut spans = Vec::new();
+    for (label, key, color) in pr_buttons() {
+        spans.push(Span::styled(format!(" {label} ({key}) "), Style::new().fg(color).bg(Color::Indexed(236))));
+        spans.push(Span::raw(" "));
+    }
     Line::from(spans)
 }
 
@@ -280,13 +274,17 @@ pub(super) enum TreeRow<'a> {
 /// that the desktop and the phone group with too.
 pub(super) fn grouped<'a>(files: &[&'a Value]) -> Vec<TreeRow<'a>> {
     let paths: Vec<&str> = files.iter().map(|f| f.get("path").and_then(Value::as_str).unwrap_or("")).collect();
-    bento_review::file_tree::tree(&paths)
-        .into_iter()
-        .filter_map(|entry| match entry {
-            bento_review::file_tree::TreeEntry::Dir { name } => Some(TreeRow::Dir(name)),
-            bento_review::file_tree::TreeEntry::File { index } => files.get(index as usize).copied().map(TreeRow::File),
-        })
-        .collect()
+    let mut rows = Vec::new();
+    for entry in bento_review::file_tree::tree(&paths) {
+        match entry {
+            bento_review::file_tree::TreeEntry::Dir { name } => rows.push(TreeRow::Dir(name)),
+            bento_review::file_tree::TreeEntry::File { index } => {
+                let Some(file) = files.get(index as usize) else { continue };
+                rows.push(TreeRow::File(file));
+            }
+        }
+    }
+    rows
 }
 
 /// El nombre de un fichero sin la carpeta, que ya está en su cabecera.

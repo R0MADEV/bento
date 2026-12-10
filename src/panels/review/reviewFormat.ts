@@ -79,7 +79,8 @@ export function describeReviewStaleness(saved: string, current: string): string 
 export function filterReviewPrs(prs: readonly GhPr[], query: string): GhPr[] {
   const q = query.trim().toLowerCase()
   if (!q) return [...prs]
-  return prs.filter(pr => {
+  const matching: GhPr[] = []
+  for (const pr of prs) {
     const fields = [
       String(pr.number),
       pr.title,
@@ -88,8 +89,11 @@ export function filterReviewPrs(prs: readonly GhPr[], query: string): GhPr[] {
       pr.baseRefName,
       pr.state ?? '',
     ]
-    return fields.some(value => value.toLowerCase().includes(q))
-  })
+    const isMatch = fields.some(value => value.toLowerCase().includes(q))
+    if (!isMatch) continue
+    matching.push(pr)
+  }
+  return matching
 }
 
 // ── Syntax highlighting ───────────────────────────────────────────────────────

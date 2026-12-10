@@ -55,10 +55,7 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         let mut inner = Rect::default();
         terminal.draw(|frame| inner = pane.render(frame, area)).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        let lines = (0..height)
-            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect())
-            .collect();
+        let lines = crate::tui::test_screen::lines(terminal.backend().buffer(), width, height);
         (lines, inner)
     }
 

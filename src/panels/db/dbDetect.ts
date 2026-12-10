@@ -21,9 +21,12 @@ export const detectDocker = async (): Promise<DbServer[]> => {
 export const detectLocal = async (taken: Set<number>): Promise<DbServer[]> => {
   const ports = [...new Set(Object.values(DEFAULT_PORT))]
   const open = await invoke<number[]>('db_check_ports', { ports }).catch(() => [] as number[])
-  return open
-    .filter(p => !taken.has(p))
-    .map(p => ({ kind: kindForPort(p)!, source: 'local', host: '127.0.0.1', port: p } as DbServer))
+  const servers: DbServer[] = []
+  for (const p of open) {
+    if (taken.has(p)) continue
+    servers.push({ kind: kindForPort(p)!, source: 'local', host: '127.0.0.1', port: p } as DbServer)
+  }
+  return servers
 }
 
 export const resolveCreds = async (s: DbServer): Promise<void> => {

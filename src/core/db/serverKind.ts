@@ -11,5 +11,9 @@ export function serverKind(image: string, ports: string): DbKind | null {
   const byImage = dbKind(image)
   const imageConfirmed = byImage && (exposed.length === 0 || exposed.includes(DEFAULT_PORT[byImage]))
   if (imageConfirmed) return byImage
-  return exposed.map(kindForPort).find(Boolean) ?? null
+  for (const port of exposed) {
+    const kind = kindForPort(port)
+    if (kind) return kind
+  }
+  return null
 }

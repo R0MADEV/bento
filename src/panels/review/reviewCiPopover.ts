@@ -11,6 +11,15 @@ export type StatusCheck = {
   targetUrl?: string
 }
 
+// How a check's conclusion is drawn: passed, failed, or still pending.
+function checkLook(conclusion: string): { cls: string; icon: string } {
+  const isOk = conclusion === 'SUCCESS' || conclusion === 'COMPLETED'
+  if (isOk) return { cls: 'ci-ok', icon: '✓' }
+  const isFail = ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED'].includes(conclusion)
+  if (isFail) return { cls: 'ci-fail', icon: '✗' }
+  return { cls: 'ci-pending', icon: '⟳' }
+}
+
 // El desplegable con el estado de los checks de CI, anclado al badge que lo
 // abre. Vive fuera del panel porque solo necesita el rollup y un ancla.
 export function showReviewCiPopover(root: HTMLElement, checks: StatusCheck[], anchor: HTMLElement): void {
@@ -18,20 +27,18 @@ export function showReviewCiPopover(root: HTMLElement, checks: StatusCheck[], an
     if (!checks.length) return
     const popover = document.createElement('div')
     popover.className = 'review-ci-popover'
-    popover.append(...checks.map(c => {
+    for (const c of checks) {
       const name = c.name ?? c.workflowName ?? c.context ?? 'Check'
-      const val = (c.conclusion ?? c.state ?? '').toUpperCase()
-      const ok = val === 'SUCCESS' || val === 'COMPLETED'
-      const fail = ['FAILURE','ERROR','TIMED_OUT','CANCELLED'].includes(val)
+      const look = checkLook((c.conclusion ?? c.state ?? '').toUpperCase())
       const item = document.createElement('div')
       item.className = 'review-ci-check'
-      item.innerHTML = `<span class="review-ci-check-icon ${ok ? 'ci-ok' : fail ? 'ci-fail' : 'ci-pending'}">${ok ? '✓' : fail ? '✗' : '⟳'}</span><span class="review-ci-check-name">${esc(name)}</span>`
+      item.innerHTML = `<span class="review-ci-check-icon ${look.cls}">${look.icon}</span><span class="review-ci-check-name">${esc(name)}</span>`
       if (c.targetUrl) {
         item.style.cursor = 'pointer'
         item.addEventListener('click', () => openUrl(c.targetUrl!).catch(() => {}))
       }
-      return item
-    }))
+      popover.append(item)
+    }
     const anchorRect = anchor.getBoundingClientRect()
     const rootRect = root.getBoundingClientRect()
     const zoom = getUiZoom()

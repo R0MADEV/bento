@@ -43,7 +43,11 @@ impl NotesState {
     pub(super) fn listed(&mut self, data: &Value) {
         let files: Vec<NoteFile> = serde_json::from_value(data.clone()).unwrap_or_default();
         let content = |name: &str| files.iter().find(|file| file.name == name).map(|file| file.content.clone()).unwrap_or_default();
-        self.notes = note::listed(&files).into_iter().map(|named| { let text = content(&named.name); (named, text) }).collect();
+        self.notes = Vec::new();
+        for named in note::listed(&files) {
+            let text = content(&named.name);
+            self.notes.push((named, text));
+        }
     }
 
     /// The notes the search finds, by category, as the core groups them.
@@ -60,7 +64,12 @@ impl NotesState {
 
     /// The rail's rows, in the order `grouped` draws them.
     pub(super) fn entries(&self, grouped: &Grouped) -> Vec<Entry> {
-        grouped.order.iter().map(|&index| &self.notes[index]).map(|(named, text)| listing::note_entry(&named.name, text)).collect()
+        let mut entries = Vec::new();
+        for &index in &grouped.order {
+            let (named, text) = &self.notes[index];
+            entries.push(listing::note_entry(&named.name, text));
+        }
+        entries
     }
 
     /// The search, as the line over the list.
@@ -92,7 +101,15 @@ mod tests {
     fn rail(state: &NotesState) -> Vec<(String, Vec<String>)> {
         let grouped = state.grouped();
         let entries = state.entries(&grouped);
-        grouped.groups.iter().map(|(name, range)| (name.clone(), entries[range.clone()].iter().map(|e| e.item.label.clone()).collect())).collect()
+        let mut rail = Vec::new();
+        for (name, range) in &grouped.groups {
+            let mut labels = Vec::new();
+            for entry in &entries[range.clone()] {
+                labels.push(entry.item.label.clone());
+            }
+            rail.push((name.clone(), labels));
+        }
+        rail
     }
 
     #[test]

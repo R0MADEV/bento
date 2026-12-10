@@ -16,5 +16,13 @@ export function removeCollection(list: Collection[], id: string): Collection[] {
 }
 
 export function renameCollection(list: Collection[], id: string, name: string): Collection[] {
-  return list.map(c => (c.id === id ? { ...c, name } : c))
+  const renamed: Collection[] = []
+  for (const c of list) {
+    if (c.id !== id) {
+      renamed.push(c)
+      continue
+    }
+    renamed.push({ ...c, name })
+  }
+  return renamed
 }

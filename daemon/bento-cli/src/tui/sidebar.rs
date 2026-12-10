@@ -83,7 +83,10 @@ pub(crate) fn slots(items: &[SidebarItem], groups: &[RailGroup]) -> Vec<(Slot, u
         if group.folded {
             continue;
         }
-        for item in group.items.clone().filter(|item| *item < items.len()) {
+        for item in group.items.clone() {
+            if item >= items.len() {
+                continue;
+            }
             place(Slot::Item(item), items[item].height(), &mut top);
         }
     }
@@ -130,7 +133,12 @@ pub(crate) fn scroll_for(layout: &[(Slot, u16, u16)], selected: usize, height: u
 /// The first row's top at or after `line`, so the rail never opens on the
 /// second half of a row.
 fn row_start_from(layout: &[(Slot, u16, u16)], line: u16) -> u16 {
-    layout.iter().map(|(_, top, _)| *top).find(|top| *top >= line).unwrap_or(line)
+    for (_, top, _) in layout {
+        if *top >= line {
+            return *top;
+        }
+    }
+    line
 }
 
 /// The line of the list under `row` of the rail, whose list starts below its
@@ -508,10 +516,7 @@ mod tests {
     fn render(sidebar: &Sidebar, width: u16, height: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| sidebar.render(frame, frame.area())).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..height)
-            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect())
-            .collect()
+        crate::tui::test_screen::lines(terminal.backend().buffer(), width, height)
     }
 
     #[test]
@@ -556,9 +561,7 @@ mod tests {
         let buffer = terminal.backend().buffer().clone();
 
         let row_of = |needle: &str| {
-            (0..10u16)
-                .find(|y| (0..24u16).map(|x| buffer[(x, *y)].symbol().to_string()).collect::<String>().contains(needle))
-                .expect("fila no encontrada")
+            (0..10u16).find(|y| crate::tui::test_screen::row(&buffer, *y, 0..24).contains(needle)).expect("fila no encontrada")
         };
         let background = |y: u16| buffer[(2u16, y)].style().bg;
         assert_ne!(background(row_of("Agent 2")), background(row_of("Agent 1")));

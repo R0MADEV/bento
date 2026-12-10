@@ -68,7 +68,8 @@ impl Modes {
     }
 
     fn switch(&mut self, params: &str, on: bool) {
-        for mode in params.split(';').filter_map(|param| param.parse::<u16>().ok()) {
+        for param in params.split(';') {
+            let Ok(mode) = param.parse::<u16>() else { continue };
             let is_tracked = TRACKED.iter().any(|(tracked, _)| *tracked == mode);
             if is_tracked {
                 self.on.insert(mode, on);
@@ -78,13 +79,16 @@ impl Modes {
 
     /// The sequences that put a fresh terminal in the modes this one is in.
     pub(crate) fn restore(&self) -> String {
-        TRACKED
-            .iter()
-            .filter_map(|(mode, default)| {
-                let on = *self.on.get(mode)?;
-                (on != *default).then(|| format!("\x1b[?{mode}{}", if on { 'h' } else { 'l' }))
-            })
-            .collect()
+        let mut sequences = String::new();
+        for (mode, default) in &TRACKED {
+            let Some(&on) = self.on.get(mode) else { continue };
+            if on == *default {
+                continue;
+            }
+            let action = if on { 'h' } else { 'l' };
+            sequences.push_str(&format!("\x1b[?{mode}{action}"));
+        }
+        sequences
     }
 }
 

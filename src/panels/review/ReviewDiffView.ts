@@ -233,18 +233,21 @@ export function buildReviewDiffView(dom: ReviewDiffDom, state: ReviewDiffState):
     const tree = await reviewFileTree(files.map(f => f.file)).catch(() => null)
     const isStale = turn !== treeTurn || !Array.isArray(tree)
     if (isStale) return
-    diffView.replaceChildren(...tree.flatMap(entry => treeNodes(entry, nodes)))
+    const arranged: HTMLElement[] = []
+    for (const entry of tree) {
+      const node = treeNode(entry, nodes)
+      if (node) arranged.push(node)
+    }
+    diffView.replaceChildren(...arranged)
   }
 
-  // The nodes one tree entry stands for: a folder heading, or the file's own
+  // The node one tree entry stands for: a folder heading, or the file's own
   // details (none if the core named an index this render doesn't have).
-  const treeNodes = (entry: TreeEntry, nodes: HTMLElement[]): HTMLElement[] => {
+  const treeNode = (entry: TreeEntry, nodes: HTMLElement[]): HTMLElement | undefined => {
     if (entry.kind === 'dir') {
-      return [Object.assign(document.createElement('div'), { className: 'review-tree-dir-name', textContent: entry.name + '/' })]
+      return Object.assign(document.createElement('div'), { className: 'review-tree-dir-name', textContent: entry.name + '/' })
     }
-    const node = nodes[entry.index]
-    if (!node) return []
-    return [node]
+    return nodes[entry.index]
   }
 
   const renderFiles = (): void => {

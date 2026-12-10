@@ -175,11 +175,7 @@ impl ReviewState {
     /// Los ficheros que llevan comentarios se despliegan antes: plegados, sus
     /// comentarios no son filas a las que saltar.
     pub(super) async fn jump_to_comment(&mut self, forward: bool) {
-        let with_comments: Vec<String> = self
-            .inline_comments
-            .iter()
-            .filter_map(|c| c.get("path").and_then(Value::as_str).map(String::from))
-            .collect();
+        let with_comments = super::format::paths(&self.inline_comments);
         for path in with_comments {
             if !self.is_expanded(&path) {
                 self.toggle_file(path).await;

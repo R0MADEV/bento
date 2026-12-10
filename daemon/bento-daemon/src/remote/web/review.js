@@ -188,7 +188,7 @@ function highlight(code, path){
 // es. Un diff de varios ficheros los va anunciando con `diff --git`.
 function renderDiff(text, path){
   let file=path||'',line=0,inHunk=false;
-  return text.split('\n').map(raw=>{
+  const lineHtml=raw=>{
     const match=raw.match(/^diff --git .* b\/(.+)$/);
     if(match){file=match[1];inHunk=false;return `<span class="dl dl-hdr">${esc(raw)}</span>`}
     if(raw.startsWith('+++')||raw.startsWith('---'))return `<span class="dl dl-hdr">${esc(raw)}</span>`;
@@ -207,7 +207,10 @@ function renderDiff(text, path){
     if(raw.startsWith('+'))return `<span class="dl dl-add">${gutter}${body}</span>`;
     if(raw.startsWith('-'))return `<span class="dl dl-del">${gutter}${body}</span>`;
     return `<span class="dl dl-ctx">${gutter}${body}</span>`;
-  }).join('');
+  };
+  let html='';
+  for(const raw of text.split('\n'))html+=lineHtml(raw);
+  return html;
 }
 
 // El mismo diff en dos columnas: lo viejo a la izquierda y lo nuevo a la
@@ -233,7 +236,7 @@ function renderSplitRows(rows, path){
     return `<div class="split-cell split-${side}${extra}"${at}><span class="dl-no">${no}</span>${highlight(line.text,file)}</div>`;
   };
   const empty=side=>`<div class="split-cell split-${side} split-empty"></div>`;
-  return rows.map(({left,right})=>{
+  const rowHtml=({left,right})=>{
     const kind=(left||right).kind;
     if(kind==='header')return `<div class="dl dl-hdr">${esc(left.text)}</div>`;
     if(kind==='hunk')return `<div class="dl dl-hunk">${esc(left.text)}</div>`;
@@ -241,7 +244,10 @@ function renderSplitRows(rows, path){
     const l=left?cell('left',' split-del',left):empty('left');
     const r=right?cell('right',' split-add',right,true):empty('right');
     return `<div class="split-row">${l}${r}</div>`;
-  }).join('');
+  };
+  let html='';
+  for(const row of rows)html+=rowHtml(row);
+  return html;
 }
 
 // El diff en la vista que esté puesta. En dos columnas las filas vienen del
@@ -327,11 +333,13 @@ async function loadProjects(){
     const ps=await r.json();
     if(!ps.length){sel.innerHTML='<option value="">No hay terminales con cwd</option>';return}
     const prev=sel.value;
-    sel.innerHTML=ps.map(p=>{
+    let options='';
+    for(const p of ps){
       const name=p.cwd.split('/').filter(Boolean).pop()||p.cwd;
       const label=p.branch?`${name}  ·  ${p.branch}`:name;
-      return `<option value="${esc(p.cwd)}">${esc(label)}</option>`;
-    }).join('');
+      options+=`<option value="${esc(p.cwd)}">${esc(label)}</option>`;
+    }
+    sel.innerHTML=options;
     if(prev && [...sel.options].some(o=>o.value===prev)) sel.value=prev;
   }catch(_){sel.innerHTML='<option value="">Error al cargar</option>'}
 }
@@ -379,10 +387,10 @@ async function browseDir(path){
       html+=`<div class="dir-item dir-up" data-path="${esc(data.parent)}"><span style="font-size:18px">&#8593;</span><span class="dir-name">.. subir</span></div>`;
     }
     if(data.dirs.length){
-      html+=data.dirs.map(d=>{
+      for(const d of data.dirs){
         const full=data.path.replace(/\/$/,'')+'/'+d;
-        return `<div class="dir-item" data-path="${esc(full)}"><span style="font-size:18px">&#128193;</span><span class="dir-name">${esc(d)}</span><span class="dir-arrow">&#8250;</span></div>`;
-      }).join('');
+        html+=`<div class="dir-item" data-path="${esc(full)}"><span style="font-size:18px">&#128193;</span><span class="dir-name">${esc(d)}</span><span class="dir-arrow">&#8250;</span></div>`;
+      }
     } else {
       html+='<div class="empty" style="padding-top:20px">Sin subcarpetas.</div>';
     }

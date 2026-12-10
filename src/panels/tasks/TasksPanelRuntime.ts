@@ -3,7 +3,7 @@ import { open as pickFolder } from '@tauri-apps/plugin-dialog'
 import { icon } from '../../ui/helpers/icons'
 import { taskT } from './i18n'
 import { createTaskDockerView } from './TaskDockerView'
-import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
+import { createCollapsibleSidebar, type MiniItem } from '../../ui/collapsibleSidebar'
 import {
   createTasksPanelCtx, disposeDetail, setDetailLifecycle, stopDiffRefresh, type TasksPanelCtx,
 } from './tasksPanelContext'
@@ -13,6 +13,13 @@ import { showTaskSettings } from './tasksDetailViews'
 import { load } from './tasksLifecycle'
 import { createTerminalDock } from './tasksTerminalDock'
 import { followTaskAgents } from './taskAgents'
+
+// A task's mini-sidebar dot: an agent running in it wins over pending changes.
+function worktreeDot(hasRunning: boolean, changes: number): string | undefined {
+  if (hasRunning) return 'working'
+  if (changes > 0) return 'blocked'
+  return undefined
+}
 
 // The panel used to be one closure over ~30 shared mutable variables with
 // ~30 nested functions. It is now a plain mutable `TasksPanelCtx` (see
@@ -185,16 +192,16 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
   ctx.detailPane = detailPane
 
   ctx.refreshMiniItems = (): void => {
-    cs.setMiniItems(ctx.worktrees.map(wt => {
-      const changes = ctx.lastStatuses.get(wt.path) ?? 0
-      const hasRunning = ctx.lastRunningPaths.has(wt.path)
-      return {
+    const items: MiniItem[] = []
+    for (const wt of ctx.worktrees) {
+      items.push({
         label: wt.branch ?? wt.path.replace(/\/$/, '').split('/').pop() ?? wt.path,
-        dot: hasRunning ? 'working' : changes > 0 ? 'blocked' : undefined,
+        dot: worktreeDot(ctx.lastRunningPaths.has(wt.path), ctx.lastStatuses.get(wt.path) ?? 0),
         active: wt.path === ctx.selectedWorktreePath,
         onClick: () => listWrap.querySelector<HTMLElement>(`[data-path="${CSS.escape(wt.path)}"]`)?.click(),
-      }
-    }))
+      })
+    }
+    cs.setMiniItems(items)
   }
 
   ctx.dockerView = createTaskDockerView({

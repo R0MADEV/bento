@@ -31,10 +31,15 @@ fn scope_filename(scope: &str) -> String {
     let mut hasher = DefaultHasher::new();
     scope.hash(&mut hasher);
     let hash = hasher.finish();
-    let safe: String = scope
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-') { c } else { '_' })
-        .collect();
+    let mut safe = String::with_capacity(scope.len());
+    for c in scope.chars() {
+        let is_kept = c.is_ascii_alphanumeric() || matches!(c, '.' | '-');
+        if !is_kept {
+            safe.push('_');
+            continue;
+        }
+        safe.push(c);
+    }
     let start = safe.len().saturating_sub(48); // safe es ASCII → el índice cae en un límite de carácter
     format!("{}-{hash:016x}.json", &safe[start..])
 }
@@ -77,12 +82,16 @@ fn check_json(content: &str, what: &str) -> Result<(), String> {
 
 /// Lo que haya, o `[]`: un fichero roto no debe dejar el panel sin arrancar.
 fn load(path: &Path, fallbacks: &[PathBuf]) -> Result<String, String> {
-    for candidate in std::iter::once(path).chain(fallbacks.iter().map(PathBuf::as_path)) {
-        if let Ok(content) = fs::read_to_string(candidate) {
-            if serde_json::from_str::<serde_json::Value>(&content).is_ok() {
-                return Ok(content);
-            }
+    let mut candidates: Vec<&Path> = vec![path];
+    for fallback in fallbacks {
+        candidates.push(fallback.as_path());
+    }
+    for candidate in candidates {
+        let Ok(content) = fs::read_to_string(candidate) else { continue };
+        if serde_json::from_str::<serde_json::Value>(&content).is_err() {
+            continue;
         }
+        return Ok(content);
     }
     Ok("[]".to_string())
 }

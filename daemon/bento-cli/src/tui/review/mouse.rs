@@ -34,9 +34,13 @@ pub(super) fn file_click(review: &ReviewState, column: u16, row: u16, area: Rect
 /// En qué chip cae una columna de la barra. Las etiquetas llevan el recuento,
 /// así que su ancho cambia: se miden como se pintan, no con posiciones fijas.
 fn chip_at(review: &ReviewState, column: u16) -> Option<usize> {
-    super::rows::chip_ranges(review)
-        .into_iter()
-        .position(|(start, end)| column >= start && column < end)
+    for (index, (start, end)) in super::rows::chip_ranges(review).into_iter().enumerate() {
+        let is_inside = column >= start && column < end;
+        if is_inside {
+            return Some(index);
+        }
+    }
+    None
 }
 
 /// El alto de la lista dentro del panel: menos los dos bordes del marco, la
@@ -92,10 +96,13 @@ impl ReviewState {
         if mouse.row + 1 != height {
             return None;
         }
-        super::rows::button_ranges()
-            .into_iter()
-            .find(|(start, end, _)| mouse.column >= *start && mouse.column < *end)
-            .map(|(_, _, key)| key)
+        for (start, end, key) in super::rows::button_ranges() {
+            let is_inside = mouse.column >= start && mouse.column < end;
+            if is_inside {
+                return Some(key);
+            }
+        }
+        None
     }
 
     /// La tecla que pide un clic sobre las opciones del raíl, si cayó en una.

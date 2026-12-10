@@ -6,11 +6,12 @@ const attr = (line: string, name: string): string =>
 
 // Parses an M3U playlist (#EXTINF + url) into Bento's channel list.
 export function parseM3U(text: string): Channel[] {
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
   const channels: Channel[] = []
   let pending: { name: string; logo: string; group: string } | null = null
 
-  for (const line of lines) {
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim()
+    if (!line) continue
     if (line.startsWith('#EXTINF')) {
       pending = {
         name: line.slice(line.lastIndexOf(',') + 1).trim(),

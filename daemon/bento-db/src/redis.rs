@@ -37,14 +37,16 @@ pub fn db_docker_redis_dbs(
         &password,
         &["INFO", "keyspace"],
     )?;
-    let dbs = out
-        .lines()
-        .filter_map(|l| {
-            let idx = l.trim().strip_prefix("db")?.split(':').next()?;
-            let numeric = !idx.is_empty() && idx.chars().all(|c| c.is_ascii_digit());
-            numeric.then(|| idx.to_string())
-        })
-        .collect();
+    let mut dbs = Vec::new();
+    for line in out.lines() {
+        let Some(rest) = line.trim().strip_prefix("db") else { continue };
+        let Some(idx) = rest.split(':').next() else { continue };
+        let is_numeric = !idx.is_empty() && idx.chars().all(|c| c.is_ascii_digit());
+        if !is_numeric {
+            continue;
+        }
+        dbs.push(idx.to_string());
+    }
     Ok(dbs)
 }
 

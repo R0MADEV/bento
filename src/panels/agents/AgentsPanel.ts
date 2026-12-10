@@ -10,8 +10,8 @@ import { createListenerScope } from '../../adapters/listenerScope'
 import { createAgentStore } from '../../core/terminal/agentStore'
 import { createTerminalPanel, forgetTerminalCwd, type TerminalPanelHandle } from '../terminal/TerminalPanel'
 import { resolveAgentIdentity } from '../../core/ai/agentIdentity'
-import { emitAgentDock, AGENT_ACTIVATE_EVENT, type AgentAttention } from '../../core/terminal/agentDockState'
-import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
+import { emitAgentDock, AGENT_ACTIVATE_EVENT, type AgentAttention, type AgentDockEntry } from '../../core/terminal/agentDockState'
+import { createCollapsibleSidebar, type MiniItem } from '../../ui/collapsibleSidebar'
 import { buildResumeCmd } from './agentResume'
 import { agentLocation, applyRunningAgent, type RunningAgent } from './runningAgent'
 import { isDefaultAgentName, nextAgentName } from './agentName'
@@ -54,6 +54,11 @@ export interface AgentSlot {
   exited?: boolean
 }
 
+// A terminal that cannot hand over its scrollback is saved as empty.
+function snapshotOf(slot: AgentSlot): string {
+  try { return slot.handle.getSnapshot() } catch { return '' }
+}
+
 // `dispose` closes the panel and leaves its agents running in the daemon
 // (reopening reattaches); `kill` also ends them, for when their folder is gone.
 export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {}): { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void; kill: () => void } {
@@ -87,12 +92,13 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
 
   const publishDock = (): void => {
     if (!publishToDock) return
-    const entries = store.getAll().flatMap((entry, index) => {
+    const entries: AgentDockEntry[] = []
+    for (const [index, entry] of store.getAll().entries()) {
       const slot = slots[index]
       // Only advertise live agents: an exited (✕) pane stays in the sidebar for
       // resume but must not inflate the dock's agent count.
-      if (!slot || slot.exited) return []
-      return [{
+      if (!slot || slot.exited) continue
+      entries.push({
         id: entry.id,
         name: slot.customName ?? entry.title,
         cwd: locationOf(slot, entry.title),
@@ -100,8 +106,8 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
         status: entry.status,
         attention: attention.get(entry.id),
         active: index === activeIndex,
-      }]
-    })
+      })
+    }
     emitAgentDock(entries)
   }
 
@@ -124,9 +130,9 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
       configDir: slot.configDir,
     }))
     writeSavedSessions(sessionsKey, sessions)
-    saveHistory(storageScope, slots.map(slot => {
-      try { return slot.handle.getSnapshot() } catch { return '' }
-    }))
+    const snapshots: string[] = []
+    for (const slot of slots) snapshots.push(snapshotOf(slot))
+    saveHistory(storageScope, snapshots)
   }
   const persistSessions = () => {
     if (persistTimer || !initialized) return
@@ -178,17 +184,17 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   })
 
   const refreshMiniItems = () => {
-    const entries = store.getAll()
-    cs.setMiniItems(entries.map((entry, i) => {
-      const att = attention.get(entry.id)
+    const items: MiniItem[] = []
+    for (const [i, entry] of store.getAll().entries()) {
       const name = slots[i]?.customName ?? ''
-      return {
+      items.push({
         label: entry.title ? `${name}\n${entry.title}` : name,
-        dot: att ?? entry.status,
+        dot: attention.get(entry.id) ?? entry.status,
         active: i === activeIndex,
         onClick: () => activateAgent(i),
-      }
-    }))
+      })
+    }
+    cs.setMiniItems(items)
   }
 
   const renderSidebar = () => {

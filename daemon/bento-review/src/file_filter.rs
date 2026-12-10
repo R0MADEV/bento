@@ -97,7 +97,13 @@ pub fn offered(counts: &FilterCounts) -> Vec<FileFilter> {
 pub fn filter(files: &[FilterFile], by: FileFilter) -> FilteredFiles {
     let counts = counts(files);
     let by = if offered(&counts).contains(&by) { by } else { FileFilter::All };
-    let shown = files.iter().enumerate().filter(|(_, file)| passes(by, file)).map(|(index, _)| index as u32).collect();
+    let mut shown = Vec::new();
+    for (index, file) in files.iter().enumerate() {
+        if !passes(by, file) {
+            continue;
+        }
+        shown.push(index as u32);
+    }
     FilteredFiles { shown, counts, filter: by }
 }
 

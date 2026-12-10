@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import type { DbServer } from '../../core/db/dbServer'
 import type { ForeignKey } from '../../core/db/queryBuilders'
 import { prepareQuery } from '../../core/db/sql'
-import { isMongo, isRedis, sqlCmd, creds, target, type TableData } from '../../core/db/dbEngine'
+import { isMongo, isRedis, sqlCmd, creds, target, primaryKeyIndexes, addTableRelations, type TableData } from '../../core/db/dbEngine'
 import { note } from './dbWidgets'
 import { renderResultTable, preResult } from './dbResultTable'
 
@@ -46,9 +46,9 @@ export function createQueryRunner(
             invoke<string[]>(sqlCmd(s, 'pk'), { ...target(s), db, table: matched, ...creds(s) }).catch(() => [] as string[]),
             relationsReady.catch(() => [] as ForeignKey[]),
           ])
-          const pkIdx = pk.map(c => data.columns.indexOf(c)).filter(i => i >= 0)
+          const pkIdx = primaryKeyIndexes(pk, data.columns)
           const fkColMap = new Map<string, { ref_table: string; ref_column: string }>()
-          allFks.filter(f => f.table === matched).forEach(f => fkColMap.set(f.column, { ref_table: f.ref_table, ref_column: f.ref_column }))
+          addTableRelations(fkColMap, allFks, matched)
           return renderResultTable(data, { s, db, table: matched, pkIdx, fkColMap }, loadMore)
         } catch { /* fall through to read-only */ }
       }

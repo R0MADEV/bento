@@ -9,42 +9,54 @@ pub struct DiffEntry {
 }
 
 pub fn parse_diff_name_status(output: &str) -> Vec<DiffEntry> {
-    output
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .filter_map(|line| {
-            let mut parts = line.splitn(3, '\t');
-            let status_raw = parts.next()?.trim();
-            let first = parts.next()?.trim().to_string();
-            let second = parts.next().map(|s| s.trim().to_string());
-            let status = if status_raw.starts_with('R') || status_raw.starts_with('C') {
-                status_raw[..1].to_string()
-            } else {
-                status_raw.to_string()
-            };
-            // git emits `old_path\tnew_path` for renames/copies; the current path is always last.
-            let (path, old_path) = match second {
-                Some(new_path) => (new_path, Some(first)),
-                None => (first, None),
-            };
-            Some(DiffEntry { status, path, old_path })
-        })
-        .collect()
+    let mut entries = Vec::new();
+    for line in output.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Some(entry) = name_status_entry(line) else { continue };
+        entries.push(entry);
+    }
+    entries
+}
+
+/// One `--name-status` line; none when it has no path.
+fn name_status_entry(line: &str) -> Option<DiffEntry> {
+    let mut parts = line.splitn(3, '\t');
+    let status_raw = parts.next()?.trim();
+    let first = parts.next()?.trim().to_string();
+    let second = parts.next().map(|s| s.trim().to_string());
+    let status = if status_raw.starts_with('R') || status_raw.starts_with('C') {
+        status_raw[..1].to_string()
+    } else {
+        status_raw.to_string()
+    };
+    // git emits `old_path\tnew_path` for renames/copies; the current path is always last.
+    let (path, old_path) = match second {
+        Some(new_path) => (new_path, Some(first)),
+        None => (first, None),
+    };
+    Some(DiffEntry { status, path, old_path })
 }
 
 #[allow(dead_code)]
 pub fn parse_diff_stat(output: &str) -> Vec<Value> {
-    output
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.contains("file changed") && !l.contains("files changed"))
-        .map(|line| {
-            let mut parts = line.splitn(3, '\t');
-            let added: i64 = parts.next().unwrap_or("0").trim().parse().unwrap_or(0);
-            let deleted: i64 = parts.next().unwrap_or("0").trim().parse().unwrap_or(0);
-            let path = parts.next().unwrap_or("").trim().to_string();
-            json!({ "path": path, "added": added, "deleted": deleted })
-        })
-        .collect()
+    let mut stats = Vec::new();
+    for line in output.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let is_summary = line.contains("file changed") || line.contains("files changed");
+        if is_summary {
+            continue;
+        }
+        let mut parts = line.splitn(3, '\t');
+        let added: i64 = parts.next().unwrap_or("0").trim().parse().unwrap_or(0);
+        let deleted: i64 = parts.next().unwrap_or("0").trim().parse().unwrap_or(0);
+        let path = parts.next().unwrap_or("").trim().to_string();
+        stats.push(json!({ "path": path, "added": added, "deleted": deleted }));
+    }
+    stats
 }
 
 // ── Diff batching ─────────────────────────────────────────────────────────────
@@ -71,14 +83,19 @@ pub fn split_diff_into_file_diffs(diff: &str) -> Vec<String> {
 
 /// Los ficheros que toca un diff, en el orden en que aparecen.
 pub fn file_names(diff: &str) -> Vec<String> {
-    split_diff_into_file_diffs(diff)
-        .iter()
-        .filter_map(|chunk| {
-            let header = chunk.lines().next()?;
-            let rest = header.strip_prefix("diff --git a/")?;
-            Some(rest.split(" b/").next()?.to_string())
-        })
-        .collect()
+    let mut names = Vec::new();
+    for chunk in split_diff_into_file_diffs(diff) {
+        let Some(name) = chunk_file_name(&chunk) else { continue };
+        names.push(name);
+    }
+    names
+}
+
+/// The file a chunk's `diff --git a/… b/…` header names.
+fn chunk_file_name(chunk: &str) -> Option<String> {
+    let header = chunk.lines().next()?;
+    let rest = header.strip_prefix("diff --git a/")?;
+    Some(rest.split(" b/").next()?.to_string())
 }
 
 /// Un fichero del diff partido en lo que git necesita para volver a montarlo:
@@ -124,27 +141,37 @@ pub fn build_selected_patch(
     whole_files: &[String],
     selected_hunks: &std::collections::HashMap<String, Vec<usize>>,
 ) -> String {
-    split_diff_into_file_diffs(diff)
-        .iter()
-        .filter_map(|chunk| {
-            let parsed = parse_file_patch(chunk);
-            if whole_files.contains(&parsed.file) {
-                return Some(format!("{chunk}\n"));
-            }
-            let wanted = selected_hunks.get(&parsed.file)?;
-            if wanted.is_empty() {
-                return None;
-            }
-            let hunks: String = parsed
-                .hunks
-                .iter()
-                .enumerate()
-                .filter(|(index, _)| wanted.contains(index))
-                .map(|(_, hunk)| hunk.as_str())
-                .collect();
-            Some(format!("{}{hunks}", parsed.header))
-        })
-        .collect()
+    let mut patch = String::new();
+    for chunk in split_diff_into_file_diffs(diff) {
+        let Some(part) = selected_part(&chunk, whole_files, selected_hunks) else { continue };
+        patch.push_str(&part);
+    }
+    patch
+}
+
+/// What of one file's chunk goes in the patch: all of it, its chosen hunks
+/// under its header, or nothing.
+fn selected_part(
+    chunk: &str,
+    whole_files: &[String],
+    selected_hunks: &std::collections::HashMap<String, Vec<usize>>,
+) -> Option<String> {
+    let parsed = parse_file_patch(chunk);
+    if whole_files.contains(&parsed.file) {
+        return Some(format!("{chunk}\n"));
+    }
+    let wanted = selected_hunks.get(&parsed.file)?;
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut hunks = String::new();
+    for (index, hunk) in parsed.hunks.iter().enumerate() {
+        if !wanted.contains(&index) {
+            continue;
+        }
+        hunks.push_str(hunk);
+    }
+    Some(format!("{}{hunks}", parsed.header))
 }
 
 /// Groups file diffs into batches where each batch is at most `max_chars` long.

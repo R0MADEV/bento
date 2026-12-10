@@ -99,5 +99,9 @@ private fun rebaseStep(badge: TaskBadge): String {
 }
 
 /** "↑2 ↓1", leaving out a direction with nothing in it. */
-private fun arrows(ahead: Int, behind: Int): String =
-    listOf(ahead to '↑', behind to '↓').filter { (count, _) -> count > 0 }.joinToString(" ") { (count, arrow) -> "$arrow$count" }
+private fun arrows(ahead: Int, behind: Int): String {
+    val parts = mutableListOf<String>()
+    if (ahead > 0) parts += "↑$ahead"
+    if (behind > 0) parts += "↓$behind"
+    return parts.joinToString(" ")
+}

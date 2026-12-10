@@ -47,10 +47,14 @@ impl Drop for ReportDir {
 /// A label like "Agente 1/3 (opencode)" is not a file name. Kept readable
 /// rather than hashed, because the verifier is told to open these by name.
 fn slug(label: &str) -> String {
-    let cleaned: String = label
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
-        .collect();
+    let mut cleaned = String::with_capacity(label.len());
+    for c in label.chars() {
+        if !c.is_ascii_alphanumeric() {
+            cleaned.push('-');
+            continue;
+        }
+        cleaned.push(c.to_ascii_lowercase());
+    }
     let trimmed = cleaned.trim_matches('-').to_string();
     let mut out = String::with_capacity(trimmed.len());
     let mut last_dash = false;

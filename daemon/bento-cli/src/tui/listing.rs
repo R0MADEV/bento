@@ -40,15 +40,14 @@ pub(super) fn task_repos(shared: Option<Vec<String>>, cwd: &str) -> Vec<String> 
 
 
 pub(super) fn container_entries(data: &Value) -> Vec<Entry> {
-    rows(data)
-        .iter()
-        .map(|container| {
-            let name = text(container, "name").to_string();
-            let detail = format!("{} · {}", text(container, "image"), text(container, "status"));
-            let item = SidebarItem::new(name.clone(), detail, dot(is_running(container)));
-            Entry { key: name, item, body: None }
-        })
-        .collect()
+    let mut entries = Vec::new();
+    for container in rows(data) {
+        let name = text(container, "name").to_string();
+        let detail = format!("{} · {}", text(container, "image"), text(container, "status"));
+        let item = SidebarItem::new(name.clone(), detail, dot(is_running(container)));
+        entries.push(Entry { key: name, item, body: None });
+    }
+    entries
 }
 
 fn is_running(container: &Value) -> bool {

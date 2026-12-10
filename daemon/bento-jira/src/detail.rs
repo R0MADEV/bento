@@ -70,7 +70,15 @@ fn list<'a>(value: &'a Value, pointer: &str) -> &'a [Value] {
 
 /// The names in a list of `{name}` objects, the unnamed ones dropped.
 fn names(value: &Value, pointer: &str) -> Vec<String> {
-    list(value, pointer).iter().map(|v| text(v, "/name")).filter(|n| !n.is_empty()).collect()
+    let mut named = Vec::new();
+    for item in list(value, pointer) {
+        let name = text(item, "/name");
+        if name.is_empty() {
+            continue;
+        }
+        named.push(name);
+    }
+    named
 }
 
 /// `api/2/issue/{key}?expand=renderedFields`: every absent value defaulted.
@@ -120,11 +128,13 @@ fn estimate_of(seconds: f64) -> String {
 /// The linked pull requests, which only instances with the dev-info panel
 /// report.
 pub fn parse_pull_requests(json: &Value) -> Vec<PullRequest> {
-    list(json, "/detail")
-        .iter()
-        .flat_map(|d| list(d, "/pullRequests"))
-        .map(|pr| PullRequest { title: text(pr, "/title"), url: text(pr, "/url"), status: text(pr, "/status") })
-        .collect()
+    let mut pull_requests = Vec::new();
+    for detail in list(json, "/detail") {
+        for pr in list(detail, "/pullRequests") {
+            pull_requests.push(PullRequest { title: text(pr, "/title"), url: text(pr, "/url"), status: text(pr, "/status") });
+        }
+    }
+    pull_requests
 }
 
 /// `api/2/issue/{key}/comment`: the comments as Jira orders them.

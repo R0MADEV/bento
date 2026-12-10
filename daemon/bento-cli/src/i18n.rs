@@ -136,8 +136,16 @@ mod tests {
     #[test]
     fn a_translation_keeps_its_holes() {
         for (spanish, english) in english() {
-            let holes = |text: &str| text.match_indices('{').map(|(at, _)| text[at..].split('}').next().unwrap_or_default().to_string()).collect::<BTreeSet<_>>();
             assert_eq!(holes(spanish), holes(english), "{spanish} → {english}");
         }
+    }
+
+    /// Every `{hole` in the text, up to (not including) its closing brace.
+    fn holes(text: &str) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        for (at, _) in text.match_indices('{') {
+            found.insert(text[at..].split('}').next().unwrap_or_default().to_string());
+        }
+        found
     }
 }

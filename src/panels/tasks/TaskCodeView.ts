@@ -21,9 +21,11 @@ function patchLineClass(line: string): string {
 }
 
 export function renderPatchHtml(raw: string): string {
-  return raw.split('\n').map((line, index) => {
-    return `<span class="tasks-diff-code-line${patchLineClass(line)}"><span class="tasks-diff-line-no">${index + 1}</span>${escapeCodeHtml(line)}</span>`
-  }).join('')
+  let html = ''
+  for (const [index, line] of raw.split('\n').entries()) {
+    html += `<span class="tasks-diff-code-line${patchLineClass(line)}"><span class="tasks-diff-line-no">${index + 1}</span>${escapeCodeHtml(line)}</span>`
+  }
+  return html
 }
 
 // Two-column (old | new) layout of a patch, drawn with Review's split-diff
@@ -37,28 +39,37 @@ export function renderSplitRowsHtml(rows: SplitRow[], filePath: string): string 
     const lineNo = `<span class="tasks-diff-line-no">${(side === 'left' ? line.oldNo : line.newNo) ?? ''}</span>`
     return `<div class="review-split-cell review-split-cell--${side}${kind}">${lineNo}${html ?? highlightCode(line.text, ext)}</div>`
   }
-  const html = rows.map(({ left, right }) => {
+  let html = ''
+  for (const { left, right } of rows) {
     const kind = (left ?? right)?.kind
     // Git's own header isn't code: the file's summary already names it.
-    if (!kind || kind === 'header') return ''
-    if (kind === 'hunk') return `<div class="review-split-hunk">${escapeCodeHtml(left?.text ?? '')}</div>`
-    if (kind === 'context') return `<div class="review-split-row">${cell('left', '', left)}${cell('right', '', right)}</div>`
+    if (!kind || kind === 'header') continue
+    if (kind === 'hunk') {
+      html += `<div class="review-split-hunk">${escapeCodeHtml(left?.text ?? '')}</div>`
+      continue
+    }
+    if (kind === 'context') {
+      html += `<div class="review-split-row">${cell('left', '', left)}${cell('right', '', right)}</div>`
+      continue
+    }
     const words = left && right ? wordDiff(left.text, right.text) : null
     const before = cell('left', ' review-split-cell--del', left, words?.oldHtml)
     const after = cell('right', ' review-split-cell--add', right, words?.newHtml)
-    return `<div class="review-split-row">${before}${after}</div>`
-  }).join('')
+    html += `<div class="review-split-row">${before}${after}</div>`
+  }
   return html && `<div class="review-split-diff">${html}</div>`
 }
 
 function renderSourceHtml(raw: string): string {
-  return raw.split('\n').map((line, index) => {
+  let html = ''
+  for (const [index, line] of raw.split('\n').entries()) {
     const highlighted = escapeCodeHtml(line).replace(
       /\b(const|let|var|function|class|interface|type|export|import|from|return|if|else|for|while|match|pub|fn|struct|impl|async|await|try|catch)\b/g,
       '<span class="tasks-source-keyword">$1</span>',
     )
-    return `<span class="tasks-diff-code-line"><span class="tasks-diff-line-no">${index + 1}</span>${highlighted}</span>`
-  }).join('')
+    html += `<span class="tasks-diff-code-line"><span class="tasks-diff-line-no">${index + 1}</span>${highlighted}</span>`
+  }
+  return html
 }
 
 export function buildCommitFileList(
@@ -67,7 +78,8 @@ export function buildCommitFileList(
   loadFullFile?: (file: string) => Promise<string>,
 ): HTMLElement[] {
   const statusClass: Record<string, string> = { M: 'fl-mod', A: 'fl-add', D: 'fl-del', R: 'fl-ren', C: 'fl-ren', T: 'fl-mod' }
-  return files.map(file => {
+  const entries: HTMLElement[] = []
+  for (const file of files) {
     const statusCode = file.status[0] ?? 'M'
     const filePath = file.paths.length > 1 ? file.paths.join(' → ') : file.paths[0] ?? ''
     const targetPath = file.paths.at(-1) ?? filePath
@@ -114,6 +126,7 @@ export function buildCommitFileList(
       })
       entry.append(fullButton, full)
     }
-    return entry
-  })
+    entries.push(entry)
+  }
+  return entries
 }

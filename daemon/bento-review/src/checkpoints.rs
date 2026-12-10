@@ -88,28 +88,25 @@ pub fn list_checkpoint_metas(cwd: &str) -> Vec<CheckpointMeta> {
     // Un `rev-parse` por rama, no por review: un proyecto con veinte reviews
     // de la misma rama las resuelve todas con una llamada.
     let mut heads: std::collections::HashMap<String, Option<String>> = std::collections::HashMap::new();
-    let mut metas: Vec<CheckpointMeta> = entries
-        .flatten()
-        .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("json"))
-        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
-        .filter_map(|raw| serde_json::from_str::<Checkpoint>(&raw).ok())
-        .filter(|cp| cp.cwd == cwd)
-        .map(|cp| {
-            let reference = cp.branch.clone().unwrap_or_else(|| cp.base.clone());
-            let head = heads
-                .entry(reference.clone())
-                .or_insert_with(|| head_of(cwd, &reference))
-                .clone();
-            CheckpointMeta {
-                stale: is_stale(cp.commit.as_deref(), head.as_deref()),
-                base: cp.base,
-                saved_at: cp.saved_at,
-                branch: cp.branch,
-                resumable: cp.session_id.is_some(),
-                run_id: cp.run_id,
-            }
-        })
-        .collect();
+    let mut metas: Vec<CheckpointMeta> = Vec::new();
+    for cp in checkpoints_in(entries) {
+        if cp.cwd != cwd {
+            continue;
+        }
+        let reference = cp.branch.clone().unwrap_or_else(|| cp.base.clone());
+        let head = heads
+            .entry(reference.clone())
+            .or_insert_with(|| head_of(cwd, &reference))
+            .clone();
+        metas.push(CheckpointMeta {
+            stale: is_stale(cp.commit.as_deref(), head.as_deref()),
+            base: cp.base,
+            saved_at: cp.saved_at,
+            branch: cp.branch,
+            resumable: cp.session_id.is_some(),
+            run_id: cp.run_id,
+        });
+    }
     metas.sort_by(|a, b| time_key(&b.saved_at).cmp(&time_key(&a.saved_at)));
     metas
 }
@@ -166,10 +163,21 @@ fn reviews(cp: &Checkpoint, branch: &str) -> bool {
 }
 
 fn latest_in(dir: &std::path::Path, cwd: &str, ref_name: &str) -> Option<Checkpoint> {
-    saved_in(dir)
-        .into_iter()
-        .filter(|cp| cp.cwd == cwd && reviews(cp, ref_name))
-        .max_by_key(|cp| time_key(&cp.saved_at))
+    // On a tie the later one wins, as `max_by_key` did.
+    let mut latest: Option<(String, Checkpoint)> = None;
+    for cp in saved_in(dir) {
+        let is_this_review = cp.cwd == cwd && reviews(&cp, ref_name);
+        if !is_this_review {
+            continue;
+        }
+        let key = time_key(&cp.saved_at);
+        let is_older = latest.as_ref().is_some_and(|(best, _)| key < *best);
+        if is_older {
+            continue;
+        }
+        latest = Some((key, cp));
+    }
+    latest.map(|(_, cp)| cp)
 }
 
 /// The saved checkpoint to reopen for `(cwd, base)`: the one filed under that
@@ -243,12 +251,24 @@ fn for_question_in(dir: &std::path::Path, cwd: &str, base: &str, run_id: Option<
 /// Every checkpoint readable in `dir`.
 fn saved_in(dir: &std::path::Path) -> Vec<Checkpoint> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    entries
-        .flatten()
-        .filter(|e| e.path().extension().and_then(|x| x.to_str()) == Some("json"))
-        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
-        .filter_map(|raw| serde_json::from_str::<Checkpoint>(&raw).ok())
-        .collect()
+    checkpoints_in(entries)
+}
+
+/// The `.json` entries that read and parse as a checkpoint; the rest are
+/// skipped.
+fn checkpoints_in(entries: std::fs::ReadDir) -> Vec<Checkpoint> {
+    let mut checkpoints = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_json = path.extension().and_then(|x| x.to_str()) == Some("json");
+        if !is_json {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(&path) else { continue };
+        let Ok(cp) = serde_json::from_str::<Checkpoint>(&raw) else { continue };
+        checkpoints.push(cp);
+    }
+    checkpoints
 }
 
 /// One specific run, for a client picking from the history rather than

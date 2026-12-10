@@ -159,13 +159,24 @@ pub fn is_safe_relative_path(path: &str) -> bool {
 }
 
 pub fn untracked_files(cwd: &str) -> Vec<String> {
-    git_cmd(cwd, &["ls-files", "--others", "--exclude-standard"])
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .collect()
+    let listed = git_cmd(cwd, &["ls-files", "--others", "--exclude-standard"]).unwrap_or_default();
+    trimmed_lines(&listed, usize::MAX)
+}
+
+/// Up to `most` of the non-blank lines of `text`, trimmed.
+fn trimmed_lines(text: &str, most: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        if lines.len() == most {
+            break;
+        }
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        lines.push(line.to_string());
+    }
+    lines
 }
 
 /// A whole-file diff for a path git doesn't track yet.
@@ -199,14 +210,8 @@ pub fn resolve_git_dir(cwd: &str) -> std::path::PathBuf {
 
 /// The most recently committed-to branches, newest first.
 pub fn list_branches(cwd: &str) -> Vec<String> {
-    git_cmd(cwd, &["branch", "--sort=-committerdate", "--format=%(refname:short)"])
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .take(20)
-        .map(String::from)
-        .collect()
+    let listed = git_cmd(cwd, &["branch", "--sort=-committerdate", "--format=%(refname:short)"]).unwrap_or_default();
+    trimmed_lines(&listed, 20)
 }
 
 /// Pure merge of `git diff --name-status` entries with their `--numstat`
@@ -214,28 +219,31 @@ pub fn list_branches(cwd: &str) -> Vec<String> {
 /// e.g. for binary files, so entries default to 0/0), plus untracked files
 /// appended as additions. Split out from `list_files` so the merge logic
 /// itself is testable without shelling out to git.
-pub fn build_file_list(name_status: &str, numstat: &str, untracked: &[String]) -> Vec<Value> {
-    let stats: std::collections::HashMap<String, (i64, i64)> = numstat
-        .lines()
-        .filter_map(|l| {
-            let mut p = l.splitn(3, '\t');
-            let a: i64 = p.next()?.parse().unwrap_or(0);
-            let d: i64 = p.next()?.parse().unwrap_or(0);
-            Some((p.next()?.trim().to_string(), (a, d)))
-        })
-        .collect();
+/// One `--numstat` line: its path and added/deleted counts (`-` for a binary
+/// file reads as 0).
+fn numstat_entry(line: &str) -> Option<(String, (i64, i64))> {
+    let mut p = line.splitn(3, '\t');
+    let a: i64 = p.next()?.parse().unwrap_or(0);
+    let d: i64 = p.next()?.parse().unwrap_or(0);
+    Some((p.next()?.trim().to_string(), (a, d)))
+}
 
-    let mut list: Vec<_> = parse_diff_name_status(name_status)
-        .into_iter()
-        .map(|e| {
-            let (added, deleted) = stats.get(&e.path).copied().unwrap_or((0, 0));
-            let mut v = json!({ "status": e.status, "path": e.path, "added": added, "deleted": deleted });
-            if let Some(old) = e.old_path {
-                v["old_path"] = json!(old);
-            }
-            v
-        })
-        .collect();
+pub fn build_file_list(name_status: &str, numstat: &str, untracked: &[String]) -> Vec<Value> {
+    let mut stats: std::collections::HashMap<String, (i64, i64)> = std::collections::HashMap::new();
+    for line in numstat.lines() {
+        let Some((path, counts)) = numstat_entry(line) else { continue };
+        stats.insert(path, counts);
+    }
+
+    let mut list = Vec::new();
+    for e in parse_diff_name_status(name_status) {
+        let (added, deleted) = stats.get(&e.path).copied().unwrap_or((0, 0));
+        let mut v = json!({ "status": e.status, "path": e.path, "added": added, "deleted": deleted });
+        if let Some(old) = e.old_path {
+            v["old_path"] = json!(old);
+        }
+        list.push(v);
+    }
 
     for path in untracked {
         list.push(json!({ "status": "A", "path": path, "added": 0, "deleted": 0 }));
@@ -305,12 +313,15 @@ pub fn review_diff(cwd: &str, base: &str, branch: Option<&str>) -> Result<String
         return git_cmd(cwd, &["diff", &format!("{base}...{branch}")]);
     }
     let tracked = git_cmd(cwd, &["diff", base])?;
-    let untracked = untracked_files(cwd)
-        .iter()
-        .map(|path| diff_no_index(cwd, path))
-        .filter(|d| !d.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n");
+    let mut diffs = Vec::new();
+    for path in untracked_files(cwd) {
+        let diff = diff_no_index(cwd, &path);
+        if diff.is_empty() {
+            continue;
+        }
+        diffs.push(diff);
+    }
+    let untracked = diffs.join("\n");
     if untracked.is_empty() {
         return Ok(tracked);
     }

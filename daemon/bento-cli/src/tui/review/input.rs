@@ -390,11 +390,7 @@ impl ReviewState {
         // seiscientos, esto se quedaba veinte segundos pidiendo diffs que no
         // caben en la pantalla ni se van a leer de una sentada.
         const AT_MOST: usize = 100;
-        let all: Vec<String> = self
-            .visible_files()
-            .iter()
-            .filter_map(|f| f.get("path").and_then(Value::as_str).map(String::from))
-            .collect();
+        let all = super::format::paths(self.visible_files());
         let total = all.len();
         for path in all.into_iter().take(AT_MOST) {
             self.toggle_file(path).await;

@@ -39,13 +39,23 @@ export function createQueryChips(deps: QueryChipsDeps): HTMLElement {
   const examples = document.createElement('div')
   examples.className = 'db-query-examples'
 
-  const groupLabel = (g: 'table' | 'rel'): string =>
-    g === 'rel' ? i18nT('db.relationsLabel') : isRedis(s) ? i18nT('db.keysLabel') : isMongo(s) ? i18nT('db.collectionsLabel') : i18nT('db.tablesLabel')
+  const groupLabel = (g: 'table' | 'rel'): string => {
+    if (g === 'rel') return i18nT('db.relationsLabel')
+    if (isRedis(s)) return i18nT('db.keysLabel')
+    if (isMongo(s)) return i18nT('db.collectionsLabel')
+    return i18nT('db.tablesLabel')
+  }
 
   const renderChips = (): void => {
     const q = filter.value.trim().toLowerCase()
-    const matches = chipItems.filter(it =>
-      (activeGroup === 'all' || it.group === activeGroup) && (!q || it.label.toLowerCase().includes(q)))
+    const matches: ChipItem[] = []
+    for (const it of chipItems) {
+      const isInGroup = activeGroup === 'all' || it.group === activeGroup
+      if (!isInGroup) continue
+      const isQueryMatch = !q || it.label.toLowerCase().includes(q)
+      if (!isQueryMatch) continue
+      matches.push(it)
+    }
     examples.replaceChildren()
     let lastGroup = ''
     matches.slice(0, CHIP_CAP).forEach(it => {

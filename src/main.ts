@@ -44,7 +44,10 @@ void autoStartRemote()
 invoke('web_panel_close_all').catch(() => {})
 
 // Terminal scrollback is no longer persisted; drop any old history keys to free localStorage.
-Object.keys(localStorage).filter(k => k.startsWith('bento.terminal.history.')).forEach(k => localStorage.removeItem(k))
+for (const key of Object.keys(localStorage)) {
+  if (!key.startsWith('bento.terminal.history.')) continue
+  localStorage.removeItem(key)
+}
 
 // Tint the whole UI with the saved theme on startup
 applyAppTheme(getThemeName())

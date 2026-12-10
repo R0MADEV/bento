@@ -6,12 +6,12 @@ export interface DockerContainer {
 
 // Parse the output of `docker ps --format '{{.Names}}|{{.Image}}|{{.Ports}}'`.
 export function parseDockerPs(raw: string): DockerContainer[] {
-  return raw
-    .split('\n')
-    .map(line => line.trim())
-    .filter(Boolean)
-    .map(line => {
-      const [name = '', image = '', ports = ''] = line.split('|')
-      return { name: name.trim(), image: image.trim(), ports: ports.trim() }
-    })
+  const containers: DockerContainer[] = []
+  for (const rawLine of raw.split('\n')) {
+    const line = rawLine.trim()
+    if (!line) continue
+    const [name = '', image = '', ports = ''] = line.split('|')
+    containers.push({ name: name.trim(), image: image.trim(), ports: ports.trim() })
+  }
+  return containers
 }

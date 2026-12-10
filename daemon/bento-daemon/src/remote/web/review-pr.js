@@ -216,19 +216,26 @@ async function loadPRComments(){
     if(!r.ok){el.innerHTML='<div class="empty err-msg">'+esc(await r.text())+'</div>';return}
     const data=await r.json();
 
-    const comments=(data.comments||[]).map(c=>({...c,kind:'comment'}));
-    const reviews=(data.reviews||[]).filter(r=>r.body||r.state).map(r=>({...r,kind:'review'}));
+    const all=[];
+    for(const c of data.comments||[])all.push({...c,kind:'comment'});
+    for(const r of data.reviews||[]){
+      const hasContent=r.body||r.state;
+      if(!hasContent)continue;
+      all.push({...r,kind:'review'});
+    }
     const at=c=>c.created_at||c.submitted_at||'';
-    const all=[...comments,...reviews].sort((a,b)=>new Date(at(a))-new Date(at(b)));
+    all.sort((a,b)=>new Date(at(a))-new Date(at(b)));
 
     if(!all.length){el.innerHTML='<div class="empty">Sin comentarios aún.</div>';return}
 
-    el.innerHTML=all.map(c=>{
+    let html='';
+    for(const c of all){
       const author=c.user?.login||'unknown';
       const date=at(c)?fmtDate(at(c)):'';
-      const stateTag=c.kind==='review' && c.state && c.state!=='PENDING'
+      const isSubmittedReview=c.kind==='review' && c.state && c.state!=='PENDING';
+      const stateTag=isSubmittedReview
         ? `<span class="comment-state state-${c.state}">${esc(c.state.replace('_',' '))}</span>` : '';
-      return `<div class="comment-item">
+      html+=`<div class="comment-item">
         <div class="comment-header">
           <span class="comment-author">@${esc(author)}</span>
           <span class="comment-date">${esc(date)}</span>
@@ -236,7 +243,8 @@ async function loadPRComments(){
         </div>
         <div class="comment-body-text">${esc(c.body||'')}</div>
       </div>`;
-    }).join('');
+    }
+    el.innerHTML=html;
   }catch(e){el.innerHTML='<div class="empty err-msg">Error de conexión.</div>'}
 }
 

@@ -28,7 +28,12 @@ impl Panel {
             let max = usize::from(self.detail_end());
             return (Some(Reach { max, at: usize::from(self.browser.scroll).min(max), shown: usize::from(height) }), None);
         }
-        let Some(tasks) = self.tasks.as_ref().filter(|_| !self.help).filter(|tasks| tasks.adding.is_none() && tasks.search.as_ref().is_none_or(|search| search.look.is_none())) else { return (None, None) };
+        let Some(tasks) = self.tasks.as_ref().filter(|_| !self.help) else { return (None, None) };
+        let is_looking = tasks.search.as_ref().is_some_and(|search| search.look.is_some());
+        let is_busy = tasks.adding.is_some() || is_looking;
+        if is_busy {
+            return (None, None);
+        }
         let down_max = tasks.changes.len(width).saturating_sub(usize::from(height));
         let across_max = tasks.changes.pan_max(width);
         let down = Reach { max: down_max, at: usize::from(self.browser.scroll).min(down_max), shown: usize::from(height) };

@@ -138,7 +138,13 @@ fn badge_span(badge: &TaskBadge) -> Span<'static> {
     match badge {
         // Not a chip in the app either: bare arrows, orange when behind.
         TaskBadge::AheadBehind { ahead, behind } => {
-            let parts: Vec<String> = [(*ahead, '↑'), (*behind, '↓')].iter().filter(|(count, _)| *count > 0).map(|(count, arrow)| format!("{arrow}{count}")).collect();
+            let mut parts: Vec<String> = Vec::new();
+            for (count, arrow) in [(*ahead, '↑'), (*behind, '↓')] {
+                if count == 0 {
+                    continue;
+                }
+                parts.push(format!("{arrow}{count}"));
+            }
             let style = if *behind > 0 { Style::new().fg(ORANGE) } else { PLAIN };
             Span::styled(parts.join(" "), style)
         }
@@ -194,10 +200,13 @@ pub(super) fn group(rows: &[TaskRow], filter: &str) -> Grouped {
     let mut grouped = Grouped { visible: Vec::new(), groups: Vec::new() };
     for project in projects {
         let start = grouped.visible.len();
-        let matching = rows.iter().enumerate().filter(|(_, row)| {
-            row.repo == project && task_badges::matches_filter(row.branch.as_deref(), &row.path, filter)
-        });
-        grouped.visible.extend(matching.map(|(index, _)| index));
+        for (index, row) in rows.iter().enumerate() {
+            let is_a_match = row.repo == project && task_badges::matches_filter(row.branch.as_deref(), &row.path, filter);
+            if !is_a_match {
+                continue;
+            }
+            grouped.visible.push(index);
+        }
         let end = grouped.visible.len();
         if end > start {
             grouped.groups.push((project.to_string(), start..end));
@@ -431,12 +440,12 @@ impl TasksState {
 
     /// The rows on the rail, in the order they are drawn.
     pub(super) fn entries(&self, grouped: &Grouped) -> Vec<Entry> {
-        grouped
-            .visible
-            .iter()
-            .map(|index| &self.rows[*index])
-            .map(|row| Entry { key: row.path.clone(), item: row.item(), body: None })
-            .collect()
+        let mut entries = Vec::new();
+        for index in &grouped.visible {
+            let row = &self.rows[*index];
+            entries.push(Entry { key: row.path.clone(), item: row.item(), body: None });
+        }
+        entries
     }
 
     pub(super) fn toggle(&mut self, grouped: &Grouped, group: usize) {

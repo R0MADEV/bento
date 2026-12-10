@@ -260,10 +260,7 @@ mod tests {
                 screen.render(frame, area);
             })
             .unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..height)
-            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect())
-            .collect()
+        crate::tui::test_screen::lines(terminal.backend().buffer(), width, height)
     }
 
     #[test]

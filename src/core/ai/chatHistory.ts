@@ -33,8 +33,15 @@ const validMessage = (value: unknown): value is ChatMessage => {
     && message.content.length <= MAX_CONTENT_CHARS
 }
 
-const cleanMessages = (value: unknown): ChatMessage[] =>
-  Array.isArray(value) ? value.filter(validMessage).slice(-MAX_MESSAGES) : []
+function cleanMessages(value: unknown): ChatMessage[] {
+  if (!Array.isArray(value)) return []
+  const messages: ChatMessage[] = []
+  for (const message of value) {
+    if (!validMessage(message)) continue
+    messages.push(message)
+  }
+  return messages.slice(-MAX_MESSAGES)
+}
 
 export function emptyChatHistory(): ChatHistoryState {
   return { version: 2, activeConversation: GLOBAL_CHAT_CONVERSATION, conversations: { [GLOBAL_CHAT_CONVERSATION]: [] }, contexts: {} }
@@ -50,12 +57,16 @@ export function parseChatHistory(raw: string): ChatHistoryState {
     const stored = value as Record<string, unknown>
     const source = stored.conversations
     if (stored.version !== 2 || !source || typeof source !== 'object' || Array.isArray(source)) return emptyChatHistory()
-    const conversations = Object.fromEntries(
-      Object.entries(source as Record<string, unknown>)
-        .filter(([key]) => key.length > 0 && key.length <= 2_000)
-        .slice(-MAX_CONVERSATIONS)
-        .map(([key, messages]) => [key, cleanMessages(messages)]),
-    )
+    const keyed: [string, unknown][] = []
+    for (const entry of Object.entries(source as Record<string, unknown>)) {
+      const key = entry[0]
+      const hasUsableKey = key.length > 0 && key.length <= 2_000
+      if (!hasUsableKey) continue
+      keyed.push(entry)
+    }
+    const cleaned: [string, ChatMessage[]][] = []
+    for (const [key, messages] of keyed.slice(-MAX_CONVERSATIONS)) cleaned.push([key, cleanMessages(messages)])
+    const conversations = Object.fromEntries(cleaned)
     const active = typeof stored.activeConversation === 'string' && conversations[stored.activeConversation]
       ? stored.activeConversation
       : Object.keys(conversations)[0] ?? GLOBAL_CHAT_CONVERSATION
@@ -63,25 +74,32 @@ export function parseChatHistory(raw: string): ChatHistoryState {
     const contextSource = stored.contexts && typeof stored.contexts === 'object' && !Array.isArray(stored.contexts)
       ? stored.contexts as Record<string, unknown>
       : {}
-    const contexts = Object.fromEntries(Object.entries(contextSource).filter((entry): entry is [string, ChatConversationContext] => {
-      const [key, context] = entry
-      if (!conversations[key] || !context || typeof context !== 'object') return false
-      const value = context as Record<string, unknown>
-      return typeof value.projectPath === 'string' && value.projectPath.length <= 2_000
-        && ['claude', 'opencode', 'codex', 'custom'].includes(String(value.agentType))
-        && (value.title === undefined || (typeof value.title === 'string' && value.title.length <= 500))
-        && (value.branch === undefined || (typeof value.branch === 'string' && value.branch.length <= 2_000))
-        && (value.commit === undefined || (typeof value.commit === 'string' && /^[0-9a-f]{40,64}$/i.test(value.commit)))
-        && (value.worktreePath === undefined || (typeof value.worktreePath === 'string' && value.worktreePath.length <= 2_000))
-        && (value.sessionId === undefined || (typeof value.sessionId === 'string' && /^[A-Za-z0-9._:-]{1,500}$/.test(value.sessionId)))
-        && (value.sessionAgent === undefined || isAgentType(value.sessionAgent))
-        && (value.sessionCommit === undefined || (typeof value.sessionCommit === 'string' && /^[0-9a-f]{40,64}$/i.test(value.sessionCommit)))
-        && (value.evidence === undefined || (Array.isArray(value.evidence) && value.evidence.length <= 100 && value.evidence.every(item => typeof item === 'string' && item.length <= 1_000)))
-    }))
+    const validContexts: [string, ChatConversationContext][] = []
+    for (const [key, context] of Object.entries(contextSource)) {
+      if (!conversations[key]) continue
+      if (!validContext(context)) continue
+      validContexts.push([key, context])
+    }
+    const contexts = Object.fromEntries(validContexts)
     return { version: 2, activeConversation: active, conversations, contexts }
   } catch {
     return emptyChatHistory()
   }
+}
+
+function validContext(context: unknown): context is ChatConversationContext {
+  if (!context || typeof context !== 'object') return false
+  const value = context as Record<string, unknown>
+  return typeof value.projectPath === 'string' && value.projectPath.length <= 2_000
+    && ['claude', 'opencode', 'codex', 'custom'].includes(String(value.agentType))
+    && (value.title === undefined || (typeof value.title === 'string' && value.title.length <= 500))
+    && (value.branch === undefined || (typeof value.branch === 'string' && value.branch.length <= 2_000))
+    && (value.commit === undefined || (typeof value.commit === 'string' && /^[0-9a-f]{40,64}$/i.test(value.commit)))
+    && (value.worktreePath === undefined || (typeof value.worktreePath === 'string' && value.worktreePath.length <= 2_000))
+    && (value.sessionId === undefined || (typeof value.sessionId === 'string' && /^[A-Za-z0-9._:-]{1,500}$/.test(value.sessionId)))
+    && (value.sessionAgent === undefined || isAgentType(value.sessionAgent))
+    && (value.sessionCommit === undefined || (typeof value.sessionCommit === 'string' && /^[0-9a-f]{40,64}$/i.test(value.sessionCommit)))
+    && (value.evidence === undefined || (Array.isArray(value.evidence) && value.evidence.length <= 100 && value.evidence.every(item => typeof item === 'string' && item.length <= 1_000)))
 }
 
 export function serializeChatHistory(state: ChatHistoryState): string {

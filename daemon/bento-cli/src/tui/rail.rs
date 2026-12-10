@@ -91,11 +91,19 @@ impl<'a> RailMouse<'a> {
 /// Pasted text as one line for a single-line box: a newline there would be
 /// an Enter, sending half of it.
 pub(super) fn pasted_line(text: &str) -> String {
-    let as_space = |c: char| match c {
-        '\n' | '\r' | '\t' => ' ',
-        c => c,
-    };
-    text.replace("\r\n", "\n").chars().map(as_space).filter(|c| !c.is_control()).collect()
+    let mut line = String::new();
+    for c in text.replace("\r\n", "\n").chars() {
+        let is_break = matches!(c, '\n' | '\r' | '\t');
+        if is_break {
+            line.push(' ');
+            continue;
+        }
+        if c.is_control() {
+            continue;
+        }
+        line.push(c);
+    }
+    line
 }
 
 /// Si una tecla pide salir de la aplicación. Ctrl+C siempre, porque en modo

@@ -73,13 +73,15 @@ pub fn fixup(
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));
     }
-    if target.len() < 7 || !target.chars().all(|c| c.is_ascii_hexdigit()) {
+    let looks_like_a_hash = target.len() >= 7 && target.chars().all(|c| c.is_ascii_hexdigit());
+    if !looks_like_a_hash {
         return Err("invalid target commit".into());
     }
     let base_ref = format!("origin/{base}");
     git_cmd(cwd, &["rev-parse", "--verify", &base_ref])?;
     let branch_commits = git_cmd(cwd, &["rev-list", &format!("{base_ref}..HEAD")])?;
-    if !branch_commits.lines().any(|hash| hash == target) {
+    let is_task_commit = branch_commits.lines().any(|hash| hash == target);
+    if !is_task_commit {
         return Err("target commit is not part of this task branch".into());
     }
 

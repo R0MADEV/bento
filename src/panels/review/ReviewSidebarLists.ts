@@ -35,22 +35,30 @@ export interface ReviewSidebarLists {
   renderBaseDropdown: () => void
 }
 
+// An empty query lets every branch through; otherwise a case-insensitive substring match.
+function matchesQuery(branch: string, lowerQuery: string): boolean {
+  if (!lowerQuery) return true
+  return branch.toLowerCase().includes(lowerQuery)
+}
+
 export function buildReviewSidebarLists(refs: ReviewSidebarRefs, state: ReviewSidebarState): ReviewSidebarLists {
   const { branchSearch, branchList, prList, branchesTab, prsTab, branchInput, branchDropdown } = refs
 
   // ── Sidebar: branches ─────────────────────────────────────────────────────
   const renderBranchList = (): void => {
     const q = branchSearch.value.toLowerCase()
-    const branches = state.allBranches()
-    const visible = q ? branches.filter(b => b.toLowerCase().includes(q)) : branches
-    branchList.replaceChildren(...visible.slice(0, 50).map(b => {
+    const items: HTMLElement[] = []
+    for (const b of state.allBranches()) {
+      if (items.length === 50) break
+      if (!matchesQuery(b, q)) continue
       const item = Object.assign(document.createElement('div'), {
         className: `review-branch-item${b === state.selectedBranch() ? ' review-branch-item--active' : ''}`,
         textContent: b, title: b,
       })
       item.addEventListener('click', () => { state.selectBranch(b) })
-      return item
-    }))
+      items.push(item)
+    }
+    branchList.replaceChildren(...items)
   }
 
   // ── Sidebar: PR list ──────────────────────────────────────────────────────
@@ -65,7 +73,8 @@ export function buildReviewSidebarLists(refs: ReviewSidebarRefs, state: ReviewSi
       prList.replaceChildren(Object.assign(document.createElement('div'), { className: 'review-pr-list-empty', textContent: reviewT('noMatchingPrs') }))
       return
     }
-    prList.replaceChildren(...visiblePrs.map(pr => {
+    const items: HTMLElement[] = []
+    for (const pr of visiblePrs) {
       const item = document.createElement('div')
       item.className = `review-pr-item${state.currentPrNumber() === pr.number ? ' review-pr-item--active' : ''}`
       item.append(
@@ -83,8 +92,9 @@ export function buildReviewSidebarLists(refs: ReviewSidebarRefs, state: ReviewSi
         branchInput.value = prBase
         state.selectBranch(branch)
       })
-      return item
-    }))
+      items.push(item)
+    }
+    prList.replaceChildren(...items)
   }
 
   const loadPrList = async (): Promise<void> => {
@@ -108,9 +118,10 @@ export function buildReviewSidebarLists(refs: ReviewSidebarRefs, state: ReviewSi
   // ── Base dropdown ─────────────────────────────────────────────────────────
   const renderBaseDropdown = (): void => {
     const q = branchInput.value.toLowerCase()
-    const branches = state.allBranches()
-    const matches = q ? branches.filter(b => b.toLowerCase().includes(q)) : branches
-    branchDropdown.replaceChildren(...matches.slice(0, 20).map(b => {
+    const items: HTMLElement[] = []
+    for (const b of state.allBranches()) {
+      if (items.length === 20) break
+      if (!matchesQuery(b, q)) continue
       const item = Object.assign(document.createElement('div'), {
         className: `review-branch-option${b === state.baseBranch() ? ' review-branch-option--active' : ''}`, textContent: b,
       })
@@ -121,9 +132,10 @@ export function buildReviewSidebarLists(refs: ReviewSidebarRefs, state: ReviewSi
         branchDropdown.classList.add('hidden')
         if (state.selectedBranch()) state.loadDiff()
       })
-      return item
-    }))
-    branchDropdown.classList.toggle('hidden', matches.length === 0)
+      items.push(item)
+    }
+    branchDropdown.replaceChildren(...items)
+    branchDropdown.classList.toggle('hidden', items.length === 0)
   }
 
   branchSearch.addEventListener('input', () => {

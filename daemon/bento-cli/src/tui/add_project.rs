@@ -138,18 +138,41 @@ impl AddProject {
         let (folder, typed) = split(&full);
         let typed = typed.to_lowercase();
         let wants_hidden = typed.starts_with('.');
-        let mut names: Vec<String> = std::fs::read_dir(folder)
-            .map(|entries| entries.flatten().filter(|entry| entry.path().is_dir()).map(|entry| entry.file_name().to_string_lossy().to_string()).collect())
-            .unwrap_or_default();
-        names.retain(|name| name.to_lowercase().starts_with(&typed) && (wants_hidden || !name.starts_with('.')));
+        let mut names: Vec<String> = Vec::new();
+        for name in subfolders(folder) {
+            let is_shown = wants_hidden || !name.starts_with('.');
+            let fits = is_shown && name.to_lowercase().starts_with(&typed);
+            if !fits {
+                continue;
+            }
+            names.push(name);
+        }
         names.sort_by_key(|name| name.to_lowercase());
+        let mut choices = Vec::new();
         let is_here_a_repo = typed.is_empty() && is_repo(folder);
-        let here = is_here_a_repo.then_some(Choice::Here);
-        let folders = names.into_iter().map(|name| Choice::Folder { is_repo: is_repo(&format!("{folder}{name}")), name });
-        self.choices = here.into_iter().chain(folders).collect();
+        if is_here_a_repo {
+            choices.push(Choice::Here);
+        }
+        for name in names {
+            choices.push(Choice::Folder { is_repo: is_repo(&format!("{folder}{name}")), name });
+        }
+        self.choices = choices;
         self.folder = folder.to_string();
         self.chosen = self.chosen.min(self.choices.len().saturating_sub(1));
     }
+}
+
+/// The names of the folders right inside `folder`; none when it cannot be read.
+fn subfolders(folder: &str) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    let mut names = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.path().is_dir() {
+            continue;
+        }
+        names.push(entry.file_name().to_string_lossy().to_string());
+    }
+    names
 }
 
 /// `path` cut after its last `/`: the folder (with its `/`) and the rest.

@@ -63,15 +63,8 @@ pub(super) fn format_checks(data: &Value) -> String {
     }
     let mut out = String::from("\n## Checks\n\n");
     for check in checks {
-        let name = ["name", "workflowName", "context"]
-            .iter()
-            .find_map(|key| check.get(*key).and_then(Value::as_str))
-            .unwrap_or("check");
-        let state = ["conclusion", "state", "status"]
-            .iter()
-            .find_map(|key| check.get(*key).and_then(Value::as_str))
-            .unwrap_or("")
-            .to_uppercase();
+        let name = first_text(check, &["name", "workflowName", "context"]).unwrap_or("check");
+        let state = first_text(check, &["conclusion", "state", "status"]).unwrap_or("").to_uppercase();
         // Qué cuenta como fallo o como pendiente lo decide `bento_review::pr`,
         // el mismo criterio que usa el panel: aquí había un tercero distinto.
         let verdict = bento_review::pr::check_verdict(&bento_review::pr::PrCheck {
@@ -162,31 +155,74 @@ pub(super) use bento_review::diff_lines::{split_rows, DiffLine as DiffRow, DiffL
 /// `---`/`+++`) se queda fuera: no es código, y el título ya dice qué fichero
 /// es — el panel del escritorio tampoco la enseña.
 pub(super) fn diff_rows(diff: &str) -> Vec<DiffRow> {
-    bento_review::diff_lines::diff_lines(diff)
-        .into_iter()
-        .filter(|row| row.kind != DiffKind::Header)
-        .collect()
+    let mut rows = Vec::new();
+    for row in bento_review::diff_lines::diff_lines(diff) {
+        if row.kind == DiffKind::Header {
+            continue;
+        }
+        rows.push(row);
+    }
+    rows
 }
 
 /// Las carpetas que hay dentro de `path`, con ".." delante cuando hay dónde
 /// subir. Las ocultas fuera: elegir `.git` como proyecto no es lo que nadie
 /// quiere, y ensucian la lista.
 pub(super) fn subdirs(path: &std::path::Path) -> Vec<String> {
-    let mut rows: Vec<String> = std::fs::read_dir(path)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|entry| entry.file_type().map(|t| t.is_dir()).unwrap_or(false))
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .filter(|name| !name.starts_with('.'))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut rows = visible_dirs(path);
     rows.sort();
-    match path.parent().is_some() {
-        true => std::iter::once("..".to_string()).chain(rows).collect(),
-        false => rows,
+    if path.parent().is_some() {
+        rows.insert(0, "..".to_string());
     }
+    rows
+}
+
+/// The folders right inside `path`, hidden ones left out; none when it
+/// cannot be read.
+fn visible_dirs(path: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(path) else { return Vec::new() };
+    let mut names = Vec::new();
+    for entry in entries.flatten() {
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        if !is_dir {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        names.push(name);
+    }
+    names
+}
+
+/// The values that are strings, as owned text; the rest are skipped.
+pub(super) fn strings(values: &[Value]) -> Vec<String> {
+    let mut texts = Vec::new();
+    for value in values {
+        let Some(text) = value.as_str() else { continue };
+        texts.push(text.to_string());
+    }
+    texts
+}
+
+/// The `path` of every value that has one, in order.
+pub(super) fn paths<'a>(values: impl IntoIterator<Item = &'a Value>) -> Vec<String> {
+    let mut paths = Vec::new();
+    for value in values {
+        let Some(path) = value.get("path").and_then(Value::as_str) else { continue };
+        paths.push(path.to_string());
+    }
+    paths
+}
+
+/// The first of `keys` that `value` has as a string.
+fn first_text<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    for key in keys {
+        let Some(text) = value.get(*key).and_then(Value::as_str) else { continue };
+        return Some(text);
+    }
+    None
 }
 
 /// One saved review, in a line: when it was made, what it is about, and

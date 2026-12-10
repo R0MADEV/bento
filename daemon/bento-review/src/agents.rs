@@ -232,11 +232,14 @@ impl AgentParser {
         let Some(parts) = value.get("message").and_then(|m| m.get("content")).and_then(Value::as_array) else {
             return AgentEvent::Ignore;
         };
-        let text: String = parts
-            .iter()
-            .filter(|p| p.get("type").and_then(Value::as_str) == Some("text"))
-            .filter_map(|p| p.get("text").and_then(Value::as_str))
-            .collect();
+        let mut text = String::new();
+        for part in parts {
+            if part.get("type").and_then(Value::as_str) != Some("text") {
+                continue;
+            }
+            let Some(piece) = part.get("text").and_then(Value::as_str) else { continue };
+            text.push_str(piece);
+        }
         if !text.is_empty() {
             // Already streamed as deltas — emitting it again would duplicate
             // the whole answer.

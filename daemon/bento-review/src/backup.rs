@@ -113,24 +113,30 @@ pub fn list(cwd: &str) -> Result<Vec<BackupEntry>, String> {
             &prefix,
         ],
     )?;
-    Ok(raw
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split('\x1f');
-            let reference = parts.next()?.to_string();
-            let hash = parts.next()?.to_string();
-            let short = parts.next()?.to_string();
-            let subject = parts.next().unwrap_or_default().to_string();
-            let created_at = reference.rsplit('/').next()?.parse::<u64>().ok()?;
-            Some(BackupEntry {
-                reference,
-                hash,
-                short,
-                subject,
-                created_at,
-            })
-        })
-        .collect())
+    let mut entries = Vec::new();
+    for line in raw.lines() {
+        let Some(entry) = backup_entry(line) else { continue };
+        entries.push(entry);
+    }
+    Ok(entries)
+}
+
+/// One `for-each-ref` line; none when a field is missing or the ref does not
+/// end in its creation time.
+fn backup_entry(line: &str) -> Option<BackupEntry> {
+    let mut parts = line.split('\x1f');
+    let reference = parts.next()?.to_string();
+    let hash = parts.next()?.to_string();
+    let short = parts.next()?.to_string();
+    let subject = parts.next().unwrap_or_default().to_string();
+    let created_at = reference.rsplit('/').next()?.parse::<u64>().ok()?;
+    Some(BackupEntry {
+        reference,
+        hash,
+        short,
+        subject,
+        created_at,
+    })
 }
 
 /// Qué cambiaría si restauraras ese respaldo.

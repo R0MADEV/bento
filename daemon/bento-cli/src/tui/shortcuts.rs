@@ -160,7 +160,14 @@ mod tests {
 
     /// Whether a line of `place`'s sheet gives `key` and says `does`.
     fn says(place: Place, key: &str, does: &str) -> bool {
-        lines(place).iter().map(|line| line.to_string()).any(|line| line.trim_start().starts_with(key) && line.contains(does))
+        for line in lines(place) {
+            let line = line.to_string();
+            let gives_it = line.trim_start().starts_with(key) && line.contains(does);
+            if gives_it {
+                return true;
+            }
+        }
+        false
     }
 
     #[test]

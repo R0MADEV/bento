@@ -29,18 +29,24 @@ pub struct CommitFile {
 }
 
 fn parse_commit_log(raw: String) -> Vec<CommitEntry> {
-    raw.lines()
-        .filter_map(|line| {
-            let mut fields = line.split('\x1f');
-            Some(CommitEntry {
-                hash: fields.next()?.to_string(),
-                short: fields.next().unwrap_or_default().to_string(),
-                subject: fields.next().unwrap_or_default().to_string(),
-                date: fields.next().unwrap_or_default().to_string(),
-                author: fields.next().unwrap_or_default().to_string(),
-            })
-        })
-        .collect()
+    let mut entries = Vec::new();
+    for line in raw.lines() {
+        let Some(entry) = commit_entry(line) else { continue };
+        entries.push(entry);
+    }
+    entries
+}
+
+/// One `LOG_FORMAT` line, its fields apart by unit separators.
+fn commit_entry(line: &str) -> Option<CommitEntry> {
+    let mut fields = line.split('\x1f');
+    Some(CommitEntry {
+        hash: fields.next()?.to_string(),
+        short: fields.next().unwrap_or_default().to_string(),
+        subject: fields.next().unwrap_or_default().to_string(),
+        date: fields.next().unwrap_or_default().to_string(),
+        author: fields.next().unwrap_or_default().to_string(),
+    })
 }
 
 /// Los últimos commits de la rama actual. El límite se acota: la lista es para
@@ -106,19 +112,24 @@ pub fn rev_parse(cwd: &str, reference: &str) -> Result<String, String> {
 
 /// Los ficheros que tocó un commit, con su estado (M, A, D, R…).
 pub fn show_files(cwd: &str, hash: &str) -> Result<Vec<CommitFile>, String> {
-    git_cmd(cwd, &["diff-tree", "--no-commit-id", "-r", "--name-status", hash]).map(|raw| {
-        raw.lines()
-            .filter_map(|line| {
-                let mut fields = line.split('\t');
-                let status = fields.next()?.to_string();
-                let paths = fields.map(str::to_string).collect::<Vec<_>>();
-                if paths.is_empty() {
-                    return None;
-                }
-                Some(CommitFile { status, paths })
-            })
-            .collect()
-    })
+    let raw = git_cmd(cwd, &["diff-tree", "--no-commit-id", "-r", "--name-status", hash])?;
+    let mut files = Vec::new();
+    for line in raw.lines() {
+        let Some(file) = touched_file(line) else { continue };
+        files.push(file);
+    }
+    Ok(files)
+}
+
+/// One `--name-status` line: its status and its path (two for a rename).
+fn touched_file(line: &str) -> Option<CommitFile> {
+    let mut fields = line.split('\t');
+    let status = fields.next()?.to_string();
+    let paths = fields.map(str::to_string).collect::<Vec<_>>();
+    if paths.is_empty() {
+        return None;
+    }
+    Some(CommitFile { status, paths })
 }
 
 /// El parche que introdujo un commit, opcionalmente de un solo fichero.
@@ -133,7 +144,8 @@ pub fn show_commit_diff(cwd: &str, hash: &str, file: Option<&str>) -> Result<Str
 /// El contenido de un fichero en un commit. Si allí no existe se prueba en su
 /// primer padre: un fichero borrado solo existe antes del commit que lo borra.
 pub fn show_file(cwd: &str, hash: &str, file: &str) -> Result<String, String> {
-    if hash.len() < 7 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+    let looks_like_a_hash = hash.len() >= 7 && hash.chars().all(|c| c.is_ascii_hexdigit());
+    if !looks_like_a_hash {
         return Err("invalid commit hash".into());
     }
     match git_cmd(cwd, &["show", &format!("{hash}:{file}")]) {

@@ -284,7 +284,12 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
         // The daemon names why each agent failed — not installed, timed out,
         // answered nothing. Dropping those left "no valid responses", which is
         // the one thing the reader could already see.
-        const reasons = reviewRuns.map(run => run.error).filter(Boolean).join(' · ')
+        const errors: string[] = []
+        for (const run of reviewRuns) {
+          if (!run.error) continue
+          errors.push(run.error)
+        }
+        const reasons = errors.join(' · ')
         throw new Error(reasons || 'No valid review responses')
       }
 

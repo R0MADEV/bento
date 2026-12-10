@@ -260,7 +260,8 @@ pub async fn cancel_all(manager: &AgentManager) {
 
 fn build_prompt(message: &str, history: &[Message]) -> String {
     let mut prompt = String::new();
-    for item in history.iter().rev().take(20).rev() {
+    let recent_start = history.len().saturating_sub(20);
+    for item in &history[recent_start..] {
         prompt.push_str(&item.role);
         prompt.push_str(": ");
         prompt.push_str(&item.content);

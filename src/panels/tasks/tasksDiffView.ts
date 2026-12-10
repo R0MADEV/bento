@@ -240,7 +240,12 @@ export async function showFixupPicker(ctx: TasksPanelCtx, wt: Worktree, files: s
     // Qué commit encaja mejor lo decide `bento_review::recommend`: junta el
     // solape de ficheros, el blame y el historial en una sola consulta.
     const enriched = await taskGit.fixupTargets(wt.path, worktreeBase, incomingDiff, files)
-    const incomingFiles = new Set(files ?? enriched.flatMap(target => target.overlap))
+    const incomingFiles = new Set(files)
+    if (!files) {
+      for (const target of enriched) {
+        for (const file of target.overlap) incomingFiles.add(file)
+      }
+    }
 
     const wrap = document.createElement('div')
     wrap.className = 'tasks-fixup-wrap'

@@ -20,7 +20,10 @@ pub fn snapshot(repo_path: &str) -> Result<String, String> {
     input.push_str(&git_output(&repo, &["status", "--porcelain"])?);
     input.push_str(&git_output(&repo, &["ls-files"])?);
     let untracked = git_output(&repo, &["ls-files", "--others", "--exclude-standard"])?;
-    for file in untracked.lines().filter(|line| !line.is_empty()) {
+    for file in untracked.lines() {
+        if file.is_empty() {
+            continue;
+        }
         input.push_str(file);
         input.push_str(&std::fs::read_to_string(repo.join(file)).unwrap_or_default());
     }

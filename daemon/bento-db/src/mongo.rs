@@ -119,21 +119,21 @@ pub fn db_docker_mongo_refs(
 }
 
 fn parse_mongo_refs(out: String) -> Vec<ForeignKey> {
-    out.lines()
-        .filter_map(|l| {
-            let p: Vec<&str> = l.split('\t').collect();
-            if p.len() >= 3 && !p[0].is_empty() && !p[2].is_empty() {
-                Some(ForeignKey {
-                    table: p[0].into(),
-                    column: p[1].into(),
-                    ref_table: p[2].into(),
-                    ref_column: "_id".into(),
-                })
-            } else {
-                None
-            }
-        })
-        .collect()
+    let mut refs = Vec::new();
+    for line in out.lines() {
+        let p: Vec<&str> = line.split('\t').collect();
+        let is_complete = p.len() >= 3 && !p[0].is_empty() && !p[2].is_empty();
+        if !is_complete {
+            continue;
+        }
+        refs.push(ForeignKey {
+            table: p[0].into(),
+            column: p[1].into(),
+            ref_table: p[2].into(),
+            ref_column: "_id".into(),
+        });
+    }
+    refs
 }
 
 #[allow(clippy::too_many_arguments)]

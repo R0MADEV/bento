@@ -213,18 +213,26 @@ const PENDING: [&str; 6] = [
     "REQUESTED",
 ];
 
+/// The first non-blank of conclusion, state and status, in that order.
+fn first_signal(check: &PrCheck) -> String {
+    for field in [&check.conclusion, &check.state, &check.status] {
+        let Some(value) = field else { continue };
+        if value.trim().is_empty() {
+            continue;
+        }
+        return value.clone();
+    }
+    String::new()
+}
+
 pub fn check_verdict(check: &PrCheck) -> CheckVerdict {
-    let signal = [&check.conclusion, &check.state, &check.status]
-        .into_iter()
-        .flatten()
-        .find(|value| !value.trim().is_empty())
-        .cloned()
-        .unwrap_or_default()
-        .to_uppercase();
-    if FAILED.iter().any(|needle| signal.contains(needle)) {
+    let signal = first_signal(check).to_uppercase();
+    let has_failed = FAILED.iter().any(|needle| signal.contains(needle));
+    if has_failed {
         return CheckVerdict::Failed;
     }
-    if PENDING.iter().any(|needle| signal.contains(needle)) {
+    let is_pending = PENDING.iter().any(|needle| signal.contains(needle));
+    if is_pending {
         return CheckVerdict::Pending;
     }
     // Lo que no se reconoce (SUCCESS, NEUTRAL, SKIPPED, vacío) no bloquea: más

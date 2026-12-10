@@ -88,7 +88,14 @@ pub fn assignees(issues: &[Issue]) -> Vec<Assignee> {
 /// The board as it is drawn: the issues of `assignee` (all when empty) in
 /// the board's columns, or in the three categories when it has none.
 pub fn board_view(issues: &[Issue], columns: &[AgileColumn], assignee: &str) -> Vec<BoardLane> {
-    let shown: Vec<Issue> = issues.iter().filter(|i| assignee.is_empty() || i.assignee_id == assignee).cloned().collect();
+    let mut shown: Vec<Issue> = Vec::new();
+    for issue in issues {
+        let is_shown = assignee.is_empty() || issue.assignee_id == assignee;
+        if !is_shown {
+            continue;
+        }
+        shown.push(issue.clone());
+    }
     if !columns.is_empty() {
         return lanes(&shown, columns);
     }
@@ -101,25 +108,31 @@ pub fn board_view(issues: &[Issue], columns: &[AgileColumn], assignee: &str) -> 
 /// `/rest/agile/1.0/board`: the boards, those without an id left out.
 pub fn parse_boards(json: &Value) -> Vec<AgileBoard> {
     let values = json.get("values").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    values
-        .iter()
-        .map(|b| AgileBoard { id: b.get("id").and_then(Value::as_u64).unwrap_or(0), name: text(b, "/name") })
-        .filter(|b| b.id != 0)
-        .collect()
+    let mut boards = Vec::new();
+    for value in values {
+        let id = value.get("id").and_then(Value::as_u64).unwrap_or(0);
+        if id == 0 {
+            continue;
+        }
+        boards.push(AgileBoard { id, name: text(value, "/name") });
+    }
+    boards
 }
 
 /// `/rest/agile/1.0/board/{id}/configuration`: the columns and their
 /// statuses, those without a name left out.
 pub fn parse_columns(json: &Value) -> Vec<AgileColumn> {
     let columns = json.pointer("/columnConfig/columns").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    columns
-        .iter()
-        .map(|c| {
-            let statuses = c.get("statuses").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-            AgileColumn { name: text(c, "/name"), status_ids: statuses.iter().map(|s| text(s, "/id")).collect() }
-        })
-        .filter(|c| !c.name.is_empty())
-        .collect()
+    let mut parsed = Vec::new();
+    for column in columns {
+        let name = text(column, "/name");
+        if name.is_empty() {
+            continue;
+        }
+        let statuses = column.get("statuses").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        parsed.push(AgileColumn { name, status_ids: statuses.iter().map(|s| text(s, "/id")).collect() });
+    }
+    parsed
 }
 
 /// The issues laid out in the board's columns by status. An issue whose
@@ -138,13 +151,18 @@ pub fn lanes(issues: &[Issue], columns: &[AgileColumn]) -> Vec<BoardLane> {
 /// The issues laid out in the three category columns, for a list with no
 /// board of its own.
 pub fn category_lanes(issues: &[Issue]) -> Vec<(BoardCategory, Vec<Issue>)> {
-    CATEGORIES
-        .iter()
-        .map(|category| {
-            let of_category = issues.iter().filter(|i| board_category(&i.status_category) == *category).cloned().collect();
-            (*category, of_category)
-        })
-        .collect()
+    let mut lanes = Vec::new();
+    for category in CATEGORIES {
+        let mut of_category = Vec::new();
+        for issue in issues {
+            if board_category(&issue.status_category) != category {
+                continue;
+            }
+            of_category.push(issue.clone());
+        }
+        lanes.push((category, of_category));
+    }
+    lanes
 }
 
 #[cfg(test)]

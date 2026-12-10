@@ -90,7 +90,9 @@ impl FlowControl {
             let Some(left) = deadline.checked_duration_since(Instant::now()) else {
                 // Whatever is still unacked is presumed lost (painted by no one):
                 // start over so it can't stall every chunk after this one.
-                state.unacked.values_mut().for_each(|pending| *pending = 0);
+                for pending in state.unacked.values_mut() {
+                    *pending = 0;
+                }
                 return;
             };
             state = self.caught_up.wait_timeout(state, left).unwrap().0;

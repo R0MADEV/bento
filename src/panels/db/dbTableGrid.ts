@@ -3,19 +3,29 @@ import { invoke } from '@tauri-apps/api/core'
 import type { DbServer } from '../../core/db/dbServer'
 import { icon } from '../../ui/helpers/icons'
 import { parseStructuredJson } from '../../core/db/jsonValues'
-import { sqlCmd, creds, target, type TableData } from '../../core/db/dbEngine'
+import { sqlCmd, creds, target, primaryKeyIndexes, type TableData } from '../../core/db/dbEngine'
 import { buildJsonTree, renderCellValue } from './dbCellRender'
 import { note, makeFilterInput, makeCsvBtn, makeResultWrap, copyToClipboard } from './dbWidgets'
 import { editCell, deleteRow } from './dbRowEdit'
 import { insertStatement } from '../../core/db/sql'
 import type { DbDetailHost } from './dbDetailHost'
 
+// The cells of the rows the filter left visible, for the CSV export.
+function shownCells(rowEls: Array<{ tr: HTMLTableRowElement; cells: string[] }>): string[][] {
+  const rows: string[][] = []
+  for (const { tr, cells } of rowEls) {
+    if (tr.style.display === 'none') continue
+    rows.push(cells)
+  }
+  return rows
+}
+
 export const renderGrid = (
   host: DbDetailHost, s: DbServer, db: string, table: string, data: TableData, pk: string[],
   fkColMap: Map<string, { ref_table: string; ref_column: string }>, onRefresh?: () => void,
 ): void => {
   const { showDetail, detailHead } = host
-  const pkIdx = pk.map(c => data.columns.indexOf(c)).filter(i => i >= 0)
+  const pkIdx = primaryKeyIndexes(pk, data.columns)
   const editable = pkIdx.length > 0
   const scroll = document.createElement('div')
   scroll.className = 'db-grid-scroll'
@@ -151,7 +161,7 @@ export const renderGrid = (
     })
     const csvBtn = makeCsvBtn(() => ({
       cols: data.columns,
-      rows: rowEls.filter(({ tr }) => tr.style.display !== 'none').map(({ cells }) => cells),
+      rows: shownCells(rowEls),
       filename: `${table}.csv`,
     }))
 

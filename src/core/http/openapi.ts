@@ -83,10 +83,13 @@ function operationBody(operation: Record<string, unknown>, refs: Components): st
 // Header parameters declared on the operation, as "Name: value" lines.
 function operationHeaders(operation: Record<string, unknown>): string {
   const params = (operation.parameters as { name?: string; in?: string; example?: unknown }[] | undefined) ?? []
-  return params
-    .filter(p => p.in === 'header' && p.name)
-    .map(p => `${p.name}: ${p.example ?? ''}`)
-    .join('\n')
+  const lines: string[] = []
+  for (const p of params) {
+    const isNamedHeader = p.in === 'header' && p.name
+    if (!isNamedHeader) continue
+    lines.push(`${p.name}: ${p.example ?? ''}`)
+  }
+  return lines.join('\n')
 }
 
 // A readable name for the spec: info.title, else the host, else "API".

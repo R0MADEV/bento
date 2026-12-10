@@ -5,6 +5,13 @@ import type { Terminal } from 'xterm'
 
 type ListenTo = <T>(eventName: string, handler: EventCallback<T>) => void
 
+// A path as the shell reads it: single-quoted only when it holds a special character.
+function shellQuote(path: string): string {
+  const needsQuotes = /[ "'\\$`!#&;()|<>]/.test(path)
+  if (!needsQuotes) return path
+  return `'${path.replace(/'/g, "'\\''")}'`
+}
+
 // Drag files/folders from Finder → paste shell-quoted paths at the cursor.
 // Uses tauri://drag-drop (dragDropEnabled: true) to get real OS paths. Every
 // terminal hears the drop, so only the one actually under the cursor takes it:
@@ -17,10 +24,7 @@ export function pasteDroppedPaths(listenTo: ListenTo, root: HTMLElement, id: str
     const target = document.elementFromPoint(position.x, position.y)
     const isOver = target !== null && root.contains(target)
     if (!isOver) return
-    const quoted = paths.map(p =>
-      /[ "'\\$`!#&;()|<>]/.test(p) ? `'${p.replace(/'/g, "'\\''")}'` : p
-    )
-    invoke('pty_write', { id, data: quoted.join(' ') }).catch(() => {})
+    invoke('pty_write', { id, data: paths.map(shellQuote).join(' ') }).catch(() => {})
   })
 }
 

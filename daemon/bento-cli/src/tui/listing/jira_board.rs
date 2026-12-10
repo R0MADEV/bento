@@ -164,22 +164,27 @@ pub(in crate::tui) fn board(lanes: &[BoardLane], titles: &[String], picked: (usi
         column.extend(body.into_iter().skip(offset).take(body_height));
         columns.push(column);
     }
-    let lines = (0..usize::from(height))
-        .map(|row| {
-            let mut spans = Vec::new();
-            for column in &columns {
-                spans.extend(padded(column.get(row).cloned().unwrap_or_default(), inner));
-                spans.push(Span::raw(" "));
-            }
-            Line::from(spans)
-        })
-        .collect();
+    let mut lines = Vec::new();
+    for row in 0..usize::from(height) {
+        let mut spans = Vec::new();
+        for column in &columns {
+            spans.extend(padded(column.get(row).cloned().unwrap_or_default(), inner));
+            spans.push(Span::raw(" "));
+        }
+        lines.push(Line::from(spans));
+    }
     Painted { lines, cards }
 }
 
 /// The card under a click on the board, counted from its top-left corner.
 pub(in crate::tui) fn card_at(cards: &[CardSpot], column: u16, row: u16) -> Option<(usize, usize)> {
-    cards.iter().find(|spot| spot.columns.contains(&column) && spot.rows.contains(&row)).map(|spot| (spot.lane, spot.card))
+    for spot in cards {
+        let is_under_click = spot.columns.contains(&column) && spot.rows.contains(&row);
+        if is_under_click {
+            return Some((spot.lane, spot.card));
+        }
+    }
+    None
 }
 
 #[cfg(test)]

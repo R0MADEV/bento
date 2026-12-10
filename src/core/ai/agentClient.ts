@@ -81,9 +81,12 @@ export function buildReviewMessage(message: string, evidence: string[] | undefin
 
 export function buildContext(params: AgentParams): { message: string; history: AgentMessage[] } {
   const budget = MAX_CONTEXT_CHARS - HISTORY_RESERVE
-  const pieces = [params.message, params.diff ?? '', ...(params.lexisSnippets ?? [])]
-    .map(redact)
-    .filter(Boolean)
+  const pieces: string[] = []
+  for (const raw of [params.message, params.diff ?? '', ...(params.lexisSnippets ?? [])]) {
+    const piece = redact(raw)
+    if (!piece) continue
+    pieces.push(piece)
+  }
   const marker = '\n[context truncated]'
   let message = ''
   for (const piece of pieces) {

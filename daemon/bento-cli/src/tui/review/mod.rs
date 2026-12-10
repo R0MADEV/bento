@@ -451,7 +451,7 @@ impl ReviewState {
         let wrap: fn(Vec<Value>) -> Fetched = match &tab {
             SidebarTab::Projects => return,
             SidebarTab::Branches => |rows| {
-                Fetched::Branches(rows.into_iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                Fetched::Branches(format::strings(&rows))
             },
             SidebarTab::Prs => Fetched::Prs,
         };
@@ -498,13 +498,7 @@ impl ReviewState {
             let result = match files {
                 Ok(files) => Fetched::Files {
                     files: files.as_array().cloned().unwrap_or_default(),
-                    viewed: viewed
-                        .ok()
-                        .and_then(|v| v.as_array().cloned())
-                        .unwrap_or_default()
-                        .iter()
-                        .filter_map(|v| v.as_str().map(String::from))
-                        .collect(),
+                    viewed: format::strings(&viewed.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default()),
                 },
                 Err(error) => Fetched::Failed(error.to_string()),
             };
@@ -783,12 +777,13 @@ mod tests {
         state.file_filter = FileFilter::Modified;
 
         let bar = super::rows::filter_bar(&state);
-        let highlighted: Vec<&str> = bar
-            .spans
-            .iter()
-            .filter(|s| s.style.add_modifier.contains(ratatui::style::Modifier::REVERSED))
-            .map(|s| s.content.as_ref())
-            .collect();
+        let mut highlighted: Vec<&str> = Vec::new();
+        for span in &bar.spans {
+            if !span.style.add_modifier.contains(ratatui::style::Modifier::REVERSED) {
+                continue;
+            }
+            highlighted.push(span.content.as_ref());
+        }
 
         assert_eq!(highlighted, vec![" ~0 modificados "]);
     }
@@ -1351,10 +1346,11 @@ mod tests {
             "-    let previous: HashMap<String, Vec<u64>> = HashMap::new();",
             " impl<'a> Iterator for Rows<'a> where T: Clone + Send + 'static {",
         ];
-        let diff: String = std::iter::once("@@ -1,400 +1,400 @@".to_string())
-            .chain((0..400).map(|n| sample[n % sample.len()].to_string()))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let mut diff_lines = vec!["@@ -1,400 +1,400 @@".to_string()];
+        for n in 0..400 {
+            diff_lines.push(sample[n % sample.len()].to_string());
+        }
+        let diff = diff_lines.join("\n");
         for n in 0..5 {
             state.expanded.insert(format!("src/file{n}.tsx"), diff.clone());
         }
@@ -1744,10 +1740,11 @@ mod tests {
         // para contar unas filas, y un gesto de trackpad tardaba un cuarto de
         // segundo.
         let mut state = state_with_files(&["a.rs", "b.rs"]);
-        let long: String = std::iter::once("@@ -1,4000 +1,4000 @@".to_string())
-            .chain((0..4000).map(|n| format!("+  linea {n}")))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let mut long_lines = vec!["@@ -1,4000 +1,4000 @@".to_string()];
+        for n in 0..4000 {
+            long_lines.push(format!("+  linea {n}"));
+        }
+        let long = long_lines.join("\n");
         state.expanded.insert("a.rs".into(), long.clone());
         state.expanded.insert("b.rs".into(), long);
         state.inline_comments = (0..7).map(|n| comment(n, "a.rs", n + 1, "x", "y")).collect();
@@ -1777,12 +1774,12 @@ mod tests {
         terminal.draw(|f| super::draw::draw(f, f.area(), &state, 20, false)).unwrap();
         let buf = terminal.backend().buffer();
         let row = (0..8)
-            .find(|r| (20..92).map(|c| buf[(c, *r)].symbol()).collect::<String>().contains("toolbar"))
+            .find(|r| crate::tui::test_screen::row(buf, *r, 20..92).contains("toolbar"))
             .expect("la línea añadida");
 
         let tint = (20..92)
+            .find(|c| buf[(*c, row)].bg != ratatui::style::Color::Reset)
             .map(|c| buf[(c, row)].bg)
-            .find(|bg| *bg != ratatui::style::Color::Reset)
             .expect("el tinte de añadido");
         let ratatui::style::Color::Rgb(r, g, b) = tint else { panic!("un tinte, no un color de paleta") };
         assert!(u32::from(r) + u32::from(g) + u32::from(b) < 120, "el fondo tiene que ser tenue: {tint:?}");
@@ -1795,12 +1792,17 @@ mod tests {
         // un fichero nuevo —donde todo son líneas añadidas— se lee de un solo
         // color de arriba abajo.
         let green = ratatui::style::Color::Rgb(158, 206, 106);
-        let painted: Vec<u16> = (20..92).filter(|c| buf[(*c, row)].fg == green).collect();
-        let signs: Vec<u16> = painted
-            .iter()
-            .copied()
-            .filter(|c| buf[(*c, row)].symbol() == "+")
-            .collect();
+        let mut painted: Vec<u16> = Vec::new();
+        let mut signs: Vec<u16> = Vec::new();
+        for c in 20..92 {
+            if buf[(c, row)].fg != green {
+                continue;
+            }
+            painted.push(c);
+            if buf[(c, row)].symbol() == "+" {
+                signs.push(c);
+            }
+        }
         assert_eq!(painted, signs, "sólo el + va en verde");
     }
 
@@ -2019,7 +2021,13 @@ mod tests {
 
         let text = super::draw::tests::screen(&state, 100, 20);
         let lines: Vec<&str> = text.lines().collect();
-        let dirs: Vec<&str> = lines.iter().filter(|l| l.contains("src/panels/") || l.contains("src/core/")).copied().collect();
+        let mut dirs: Vec<&str> = Vec::new();
+        for line in &lines {
+            let is_a_folder = line.contains("src/panels/") || line.contains("src/core/");
+            if is_a_folder {
+                dirs.push(line);
+            }
+        }
 
         assert!(dirs.iter().any(|l| l.contains("src/core/") && !l.contains(".ts")), "la carpeta como cabecera: {text}");
         // Y el fichero, sin repetir la carpeta que ya está arriba.
@@ -2032,10 +2040,14 @@ mod tests {
 
         let rows = super::rows::grouped(&state.visible_files());
 
-        let labels: Vec<String> = rows.iter().map(|r| match r {
-            super::rows::TreeRow::Dir(d) => format!("dir:{d}"),
-            super::rows::TreeRow::File(f) => format!("file:{}", f.get("path").and_then(Value::as_str).unwrap_or("")),
-        }).collect();
+        let mut labels: Vec<String> = Vec::new();
+        for row in &rows {
+            let label = match row {
+                super::rows::TreeRow::Dir(d) => format!("dir:{d}"),
+                super::rows::TreeRow::File(f) => format!("file:{}", f.get("path").and_then(Value::as_str).unwrap_or("")),
+            };
+            labels.push(label);
+        }
 
         assert_eq!(labels, vec![
             "dir:a", "file:a/1.ts", "dir:b", "file:b/2.ts", "file:b/1.ts",

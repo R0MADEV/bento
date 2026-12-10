@@ -17,17 +17,28 @@ export const diffRepoStorageKey = (sessionPath?: string, panelId?: string): stri
   return `${REPO_KEY}.${encodeURIComponent(scope)}`
 }
 
-export const diffRepoPathsFromKeys = (keys: string[]): string[] => keys
-  .filter(key => key.startsWith(`${REPO_KEY}.`))
-  .map(key => {
-    try {
-      const value = JSON.parse(decodeURIComponent(key.slice(`${REPO_KEY}.`.length))) as { path?: string }
-      return value.path ?? ''
-    } catch {
-      try { return decodeURIComponent(key.slice(`${REPO_KEY}.`.length)) } catch { return '' }
-    }
-  })
-  .filter((path, index, paths) => path !== '' && paths.indexOf(path) === index)
+export const diffRepoPathsFromKeys = (keys: string[]): string[] => {
+  const paths: string[] = []
+  for (const key of keys) {
+    if (!key.startsWith(`${REPO_KEY}.`)) continue
+    const path = repoPathOfKey(key)
+    const isNewPath = path !== '' && !paths.includes(path)
+    if (!isNewPath) continue
+    paths.push(path)
+  }
+  return paths
+}
+
+// The repo a stored diff key belongs to: a JSON scope's path, or the plain path.
+function repoPathOfKey(key: string): string {
+  const encoded = key.slice(`${REPO_KEY}.`.length)
+  try {
+    const value = JSON.parse(decodeURIComponent(encoded)) as { path?: string }
+    return value.path ?? ''
+  } catch {
+    try { return decodeURIComponent(encoded) } catch { return '' }
+  }
+}
 
 // A row in the left list: a changed file (worktree mode) or a commit (log mode).
 interface DiffRow { id: string; label: string; group: string; leading?: HTMLElement }

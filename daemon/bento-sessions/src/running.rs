@@ -25,11 +25,13 @@ const AGENTS: [&str; 9] = ["claude", "codex", "opencode", "cursor", "aider", "ge
 /// The agent a process is, from its argv. Looks past an interpreter
 /// (`node /opt/homebrew/bin/codex`) to the script it runs.
 pub fn agent_from_argv(argv: &[String]) -> Option<&'static str> {
-    argv.iter().take(2).find_map(|arg| {
+    for arg in &argv[..argv.len().min(2)] {
         let base = arg.rsplit('/').next().unwrap_or(arg);
         let name = base.strip_suffix(".js").unwrap_or(base);
-        AGENTS.iter().copied().find(|agent| *agent == name)
-    })
+        let Some(agent) = AGENTS.iter().copied().find(|agent| *agent == name) else { continue };
+        return Some(agent);
+    }
+    None
 }
 
 /// `CLAUDE_CONFIG_DIR` out of a process environment (`KEY=value` entries).
@@ -50,14 +52,21 @@ pub fn claude_session_id(json: &str) -> Option<String> {
 /// The session id of the rollout a Codex process has open, from `lsof -Fn`.
 /// Rollouts are `rollout-<timestamp>-<uuid>.jsonl`, the uuid being the id.
 pub fn codex_session_id(lsof_output: &str) -> Option<String> {
+    for line in lsof_output.lines() {
+        let Some(id) = rollout_id(line) else { continue };
+        return Some(id);
+    }
+    None
+}
+
+/// The session id of one `lsof -Fn` line, when it names a Codex rollout.
+fn rollout_id(line: &str) -> Option<String> {
     const UUID_LEN: usize = 36;
-    lsof_output.lines().find_map(|line| {
-        let path = line.strip_prefix('n')?;
-        let file = path.rsplit('/').next()?;
-        let stem = file.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
-        let id = stem.get(stem.len().checked_sub(UUID_LEN)?..)?;
-        is_safe_id(id).then(|| id.to_string())
-    })
+    let path = line.strip_prefix('n')?;
+    let file = path.rsplit('/').next()?;
+    let stem = file.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
+    let id = stem.get(stem.len().checked_sub(UUID_LEN)?..)?;
+    is_safe_id(id).then(|| id.to_string())
 }
 
 /// Ids end up in a command line (`claude --resume <id>`), so only plain ones.

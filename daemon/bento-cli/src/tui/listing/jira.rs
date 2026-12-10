@@ -183,7 +183,15 @@ mod tests {
     use bento_jira::detail::PullRequest;
 
     fn text(lines: &[Line]) -> String {
-        lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect::<Vec<_>>().join("\n")
+        let mut texts = Vec::new();
+        for line in lines {
+            let mut text = String::new();
+            for span in &line.spans {
+                text.push_str(&span.content);
+            }
+            texts.push(text);
+        }
+        texts.join("\n")
     }
 
     fn issue() -> Issue {

@@ -92,11 +92,8 @@ pub struct FollowUpSession {
 /// que analizó de verdad. `count` deja fuera las etapas posteriores (la
 /// síntesis), que responden a otra pregunta.
 pub fn follow_up_session(runs: &[ReviewRun], count: usize) -> FollowUpSession {
-    let found = runs
-        .iter()
-        .take(count)
-        .rev()
-        .find(|run| run.session_id.is_some());
+    let analysed = &runs[..count.min(runs.len())];
+    let found = analysed.iter().rev().find(|run| run.session_id.is_some());
     FollowUpSession {
         session_id: found.and_then(|run| run.session_id.clone()),
         session_agent: found.and_then(|run| run.agent.clone()),

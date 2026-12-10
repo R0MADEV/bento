@@ -171,11 +171,19 @@ impl ReviewState {
     /// is set — repeats included, since asking one agent for several passes
     /// is a deliberate choice and not a mistake to correct.
     pub(super) fn review_agents(&self) -> String {
+        self.run_agents().join(",")
+    }
+
+    /// The primary agent, then — only with compare on — each extra pass set.
+    pub(super) fn run_agents(&self) -> Vec<&str> {
+        let mut agents = vec![self.agent.as_str()];
         if !self.compare {
-            return self.agent.clone();
+            return agents;
         }
-        let mut agents = vec![self.agent.clone()];
-        agents.extend([&self.secondary, &self.tertiary].into_iter().flatten().cloned());
-        agents.join(",")
+        for extra in [&self.secondary, &self.tertiary] {
+            let Some(agent) = extra else { continue };
+            agents.push(agent);
+        }
+        agents
     }
 }

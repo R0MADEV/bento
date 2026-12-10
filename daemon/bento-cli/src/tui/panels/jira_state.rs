@@ -145,14 +145,44 @@ pub(in crate::tui) struct JiraState {
 impl Picker {
     /// The rows shown: each with its index among the choices.
     pub(in crate::tui) fn rows(&self) -> Vec<(usize, String)> {
-        let labels: Vec<String> = match &self.choices {
-            Choices::Boards(boards) => boards.iter().flatten().map(|b| b.name.clone()).collect(),
-            Choices::Moves { transitions, .. } => transitions.iter().flatten().map(|t| format!("{} → {}", t.name, t.to_name)).collect(),
-            Choices::People(people) => std::iter::once(t("Todos").to_string()).chain(people.iter().map(|p| p.name.clone())).collect(),
-            Choices::Related(related) => related.iter().map(|(relation, issue)| format!("{relation:<14} {}  {}", issue.key, issue.summary)).collect(),
-        };
         let filter = self.filter.to_lowercase();
-        labels.into_iter().enumerate().filter(|(_, label)| label.to_lowercase().contains(&filter)).collect()
+        let mut rows = Vec::new();
+        for (index, label) in self.labels().into_iter().enumerate() {
+            if !label.to_lowercase().contains(&filter) {
+                continue;
+            }
+            rows.push((index, label));
+        }
+        rows
+    }
+
+    /// Every choice as worded on its row, filtered or not.
+    fn labels(&self) -> Vec<String> {
+        let mut labels = Vec::new();
+        match &self.choices {
+            Choices::Boards(boards) => {
+                for board in boards.iter().flatten() {
+                    labels.push(board.name.clone());
+                }
+            }
+            Choices::Moves { transitions, .. } => {
+                for transition in transitions.iter().flatten() {
+                    labels.push(format!("{} → {}", transition.name, transition.to_name));
+                }
+            }
+            Choices::People(people) => {
+                labels.push(t("Todos").to_string());
+                for person in people {
+                    labels.push(person.name.clone());
+                }
+            }
+            Choices::Related(related) => {
+                for (relation, issue) in related {
+                    labels.push(format!("{relation:<14} {}  {}", issue.key, issue.summary));
+                }
+            }
+        }
+        labels
     }
 
     /// Boards found by a search, added to those shown, each once.
@@ -266,9 +296,10 @@ impl JiraState {
     fn follow_card(&mut self) {
         let Some(key) = self.follow.take() else { return };
         let lanes = self.lanes();
-        let found = lanes.iter().enumerate().find_map(|(lane, l)| l.issues.iter().position(|i| i.key == key).map(|card| (lane, card)));
-        if let Some(cursor) = found {
-            self.cursor = cursor;
+        for (lane, l) in lanes.iter().enumerate() {
+            let Some(card) = l.issues.iter().position(|i| i.key == key) else { continue };
+            self.cursor = (lane, card);
+            return;
         }
     }
 
@@ -378,11 +409,20 @@ impl JiraState {
         let Some((_, opened)) = &self.opened else { return Vec::new() };
         let Ok(opened) = opened.as_ref() else { return Vec::new() };
         let relations = &opened.detail.relations;
-        let parent = relations.parent.iter().map(|issue| (t("pertenece a").to_string(), issue.clone()));
-        let subtasks = relations.subtasks.iter().map(|issue| (t("subtarea").to_string(), issue.clone()));
-        let links = relations.links.iter().map(|link| (link.relation.clone(), link.issue.clone()));
-        let children = relations.children.iter().map(|issue| (t("en la épica").to_string(), issue.clone()));
-        parent.chain(subtasks).chain(links).chain(children).collect()
+        let mut related = Vec::new();
+        if let Some(parent) = &relations.parent {
+            related.push((t("pertenece a").to_string(), parent.clone()));
+        }
+        for issue in &relations.subtasks {
+            related.push((t("subtarea").to_string(), issue.clone()));
+        }
+        for link in &relations.links {
+            related.push((link.relation.clone(), link.issue.clone()));
+        }
+        for issue in &relations.children {
+            related.push((t("en la épica").to_string(), issue.clone()));
+        }
+        related
     }
 
     /// Keeps the cursor on a card that exists after the board changed: in
@@ -523,7 +563,12 @@ mod tests {
         assert!(state.toggle_mine());
         let lanes = state.lanes();
         assert_eq!(lanes.len(), 2, "the board's own lanes stay");
-        let keys: Vec<&str> = lanes.iter().flat_map(|l| l.issues.iter().map(|i| i.key.as_str())).collect();
+        let mut keys: Vec<&str> = Vec::new();
+        for lane in &lanes {
+            for issue in &lane.issues {
+                keys.push(issue.key.as_str());
+            }
+        }
         assert_eq!(keys, ["A-3", "A-2"], "only mine");
         assert!(state.toggle_mine());
         assert!(state.assignee.is_empty(), "again, everyone");
@@ -532,7 +577,10 @@ mod tests {
     #[tokio::test]
     async fn the_cursor_skips_empty_lanes_and_starts_on_a_card() {
         let mut state = JiraState::new(vec![account("a.atlassian.net")]);
-        state.columns = ["Backlog", "To Do", "Review", "Done"].iter().enumerate().map(|(n, name)| AgileColumn { name: name.to_string(), status_ids: vec![n.to_string()] }).collect();
+        state.columns = Vec::new();
+        for (n, name) in ["Backlog", "To Do", "Review", "Done"].iter().enumerate() {
+            state.columns.push(AgileColumn { name: name.to_string(), status_ids: vec![n.to_string()] });
+        }
         state.issues = vec![issue("A-1", "1", ""), issue("A-2", "3", "")];
         state.keep_cursor();
         assert_eq!(state.cursor, (1, 0), "Backlog is empty: the first card is in To Do");

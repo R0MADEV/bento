@@ -27,6 +27,8 @@ mod tasks;
 mod terminals;
 mod terminal_keys;
 mod terminal_session;
+#[cfg(test)]
+mod test_screen;
 
 use nav::{Routed, Tab};
 use switch::{enter, open_and_attach};

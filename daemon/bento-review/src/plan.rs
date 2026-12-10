@@ -37,42 +37,43 @@ pub fn plan_stages(diff: &str, agents: &[String]) -> Plan {
         // the whole change.
         let (analysts, verifier) = agents.split_at(agents.len() - 1);
         let total = analysts.len();
-        let stages = analysts
-            .iter()
-            .enumerate()
-            .map(|(i, agent)| Stage {
+        let mut stages = Vec::new();
+        for (i, agent) in analysts.iter().enumerate() {
+            stages.push(Stage {
                 agent: agent.clone(),
                 label: format!("Agente {}/{} ({})", i + 1, total, agent),
                 diff: diff.to_string(),
-            })
-            .collect();
+            });
+        }
         return Plan { stages, synthesize: true, verifier: verifier.first().cloned() };
     }
 
     let agent = agents.first().cloned().unwrap_or_else(|| "claude".to_string());
     let batches = batch_file_diffs(split_diff_into_file_diffs(diff), BATCH_BUDGET);
     let total = batches.len();
-    let stages = batches
-        .into_iter()
-        .enumerate()
-        .map(|(i, batch)| Stage {
+    let mut stages = Vec::new();
+    for (i, batch) in batches.into_iter().enumerate() {
+        stages.push(Stage {
             agent: agent.clone(),
             label: format!("Batch {}/{}", i + 1, total),
             diff: batch,
-        })
-        .collect();
+        });
+    }
     Plan { stages, synthesize: total > 1, verifier: None }
 }
 
 /// Only the three agents the app knows how to drive, never client input
 /// verbatim.
 pub fn parse_agents(raw: &str) -> Vec<String> {
-    let known: Vec<String> = raw
-        .split(',')
-        .map(str::trim)
-        .filter(|s| matches!(*s, "claude" | "opencode" | "codex"))
-        .map(String::from)
-        .collect();
+    let mut known: Vec<String> = Vec::new();
+    for name in raw.split(',') {
+        let name = name.trim();
+        let is_known = matches!(name, "claude" | "opencode" | "codex");
+        if !is_known {
+            continue;
+        }
+        known.push(name.to_string());
+    }
     if known.is_empty() { vec!["claude".to_string()] } else { known }
 }
 

@@ -7,13 +7,14 @@ use sysinfo::{Pid, System};
 pub(crate) fn terminate_process_tree(root: u32) {
     let session = Pid::from_u32(root);
     let members = |system: &System| -> Vec<i32> {
-        system
-            .processes()
-            .iter()
-            .filter_map(|(pid, process)| {
-                (process.session_id() == Some(session)).then_some(pid.as_u32() as i32)
-            })
-            .collect()
+        let mut pids = Vec::new();
+        for (pid, process) in system.processes() {
+            if process.session_id() != Some(session) {
+                continue;
+            }
+            pids.push(pid.as_u32() as i32);
+        }
+        pids
     };
 
     let system = System::new_all();

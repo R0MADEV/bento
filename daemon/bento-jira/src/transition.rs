@@ -23,23 +23,34 @@ pub struct Transition {
 /// `api/2/issue/{key}/transitions`, those without an id left out.
 pub fn parse_transitions(json: &Value) -> Vec<Transition> {
     let transitions = json.get("transitions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    transitions
-        .iter()
-        .map(|t| Transition {
-            id: text(t, "/id"),
+    let mut parsed = Vec::new();
+    for t in transitions {
+        let id = text(t, "/id");
+        if id.is_empty() {
+            continue;
+        }
+        parsed.push(Transition {
+            id,
             name: text(t, "/name"),
             to_id: text(t, "/to/id"),
             to_name: text(t, "/to/name"),
             to_category: text(t, "/to/statusCategory/key"),
-        })
-        .filter(|t| !t.id.is_empty())
-        .collect()
+        });
+    }
+    parsed
 }
 
 /// The transitions worth offering on an issue: those that lead somewhere
 /// other than the status it is in.
 pub fn offered(transitions: &[Transition], current_status: &str) -> Vec<Transition> {
-    transitions.iter().filter(|t| t.to_name != current_status).cloned().collect()
+    let mut kept = Vec::new();
+    for transition in transitions {
+        if transition.to_name == current_status {
+            continue;
+        }
+        kept.push(transition.clone());
+    }
+    kept
 }
 
 /// The transition that moves an issue into a board column, tried three ways:

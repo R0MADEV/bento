@@ -19,8 +19,11 @@ pub(in crate::tui) fn category_label(category: &str) -> &str {
 
 /// Its category and tags, the line under its title in the rail.
 pub(in crate::tui) fn subtitle(note: &Note) -> String {
-    let tags = note.tags.iter().map(|tag| format!("#{tag}"));
-    std::iter::once(category_label(&note.category).to_string()).chain(tags).collect::<Vec<_>>().join(" · ")
+    let mut parts = vec![category_label(&note.category).to_string()];
+    for tag in &note.tags {
+        parts.push(format!("#{tag}"));
+    }
+    parts.join(" · ")
 }
 
 /// The pane: its category and tags over the body, drawn as markdown.

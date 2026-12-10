@@ -156,7 +156,13 @@ index 1..2 100644
     #[test]
     fn the_file_header_is_kept_and_names_the_file() {
         let lines = diff_lines(PATCH);
-        let headers: Vec<&str> = lines.iter().filter(|l| l.kind == DiffLineKind::Header).map(|l| l.text.as_str()).collect();
+        let mut headers: Vec<&str> = Vec::new();
+        for l in &lines {
+            if l.kind != DiffLineKind::Header {
+                continue;
+            }
+            headers.push(l.text.as_str());
+        }
         assert_eq!(headers, ["diff --git a/x.ts b/x.ts", "index 1..2 100644", "--- a/x.ts", "+++ b/x.ts"]);
         assert!(lines.iter().all(|l| l.file == "x.ts"));
     }
@@ -181,7 +187,7 @@ index 1..2 100644
     #[test]
     fn a_removed_line_that_starts_with_dashes_is_code() {
         let lines = diff_lines("diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1 +1 @@\n--- note\n+++ total\n");
-        let code: Vec<(DiffLineKind, &str)> = lines.iter().skip(4).map(|l| (l.kind, l.text.as_str())).collect();
+        let code: Vec<(DiffLineKind, &str)> = lines[4..].iter().map(|l| (l.kind, l.text.as_str())).collect();
         assert_eq!(code, [(DiffLineKind::Removed, "-- note"), (DiffLineKind::Added, "++ total")]);
     }
 
@@ -219,11 +225,14 @@ index 1..2 100644
     #[test]
     fn a_change_block_pairs_removed_with_added_and_leaves_the_short_side_empty() {
         let rows = split_rows(diff_lines(PATCH));
-        let pairs: Vec<(Option<&str>, Option<&str>)> = rows
-            .iter()
-            .filter(|r| r.left.as_ref().is_none_or(|l| l.kind == DiffLineKind::Removed))
-            .map(|r| (r.left.as_ref().map(|l| l.text.as_str()), r.right.as_ref().map(|l| l.text.as_str())))
-            .collect();
+        let mut pairs: Vec<(Option<&str>, Option<&str>)> = Vec::new();
+        for r in &rows {
+            let is_change = r.left.as_ref().is_none_or(|l| l.kind == DiffLineKind::Removed);
+            if !is_change {
+                continue;
+            }
+            pairs.push((r.left.as_ref().map(|l| l.text.as_str()), r.right.as_ref().map(|l| l.text.as_str())));
+        }
         assert_eq!(pairs, [(Some("old a"), Some("new a")), (Some("old b"), Some("new b")), (None, Some("new c"))]);
     }
 

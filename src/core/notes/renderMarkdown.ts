@@ -5,19 +5,19 @@ function escapeHtml(s: string): string {
 // Inline formatting on already-escaped text. Split out code spans and format only
 // the parts outside them, so their content isn't reformatted (collision-proof).
 function inline(text: string): string {
-  return text
-    .split(/(`[^`]+`)/g)
-    .map(part => {
-      if (part.length >= 2 && part.startsWith('`') && part.endsWith('`')) {
-        return `<code>${part.slice(1, -1)}</code>`
-      }
-      return part
-        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, label, url) =>
-          /^(https?:\/\/|mailto:|\/|#)/.test(url) ? `<a href="${url}">${label}</a>` : m)
-        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-        .replace(/\*([^*]+)\*/g, '<em>$1</em>')
-    })
-    .join('')
+  let html = ''
+  for (const part of text.split(/(`[^`]+`)/g)) html += inlinePart(part)
+  return html
+}
+
+function inlinePart(part: string): string {
+  const isCodeSpan = part.length >= 2 && part.startsWith('`') && part.endsWith('`')
+  if (isCodeSpan) return `<code>${part.slice(1, -1)}</code>`
+  return part
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, label, url) =>
+      /^(https?:\/\/|mailto:|\/|#)/.test(url) ? `<a href="${url}">${label}</a>` : m)
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
 }
 
 // Minimal, safe Markdown → HTML: fenced code blocks (```), headings (1-3),

@@ -87,11 +87,15 @@ const CONFLICT_CODES: [&str; 7] = ["UU", "AA", "DD", "AU", "UA", "DU", "UD"];
 
 /// Los ficheros en conflicto de un porcelain ya leído.
 pub fn parse_conflicted(porcelain: &str) -> Vec<String> {
-    porcelain
-        .lines()
-        .filter(|line| line.len() >= 2 && CONFLICT_CODES.contains(&&line[..2]))
-        .map(|line| line[2..].trim().to_string())
-        .collect()
+    let mut conflicted = Vec::new();
+    for line in porcelain.lines() {
+        let is_conflict = line.len() >= 2 && CONFLICT_CODES.contains(&&line[..2]);
+        if !is_conflict {
+            continue;
+        }
+        conflicted.push(line[2..].trim().to_string());
+    }
+    conflicted
 }
 
 /// Los ficheros que quedaron en conflicto en el worktree.
@@ -148,11 +152,13 @@ pub fn rewrite_preflight(cwd: &str, base: &str) -> Result<RewritePreflight, Stri
             .and_then(|value| value.trim().parse::<u32>().ok())
             .unwrap_or(0)
     };
-    let hooks = ["pre-rebase", "pre-commit", "commit-msg"]
-        .iter()
-        .filter(|name| git_dir.join("hooks").join(name).exists())
-        .map(|name| name.to_string())
-        .collect::<Vec<_>>();
+    let mut hooks = Vec::new();
+    for name in ["pre-rebase", "pre-commit", "commit-msg"] {
+        if !git_dir.join("hooks").join(name).exists() {
+            continue;
+        }
+        hooks.push(name.to_string());
+    }
     let signing = git_cmd(cwd, &["config", "--bool", "commit.gpgsign"])
         .map(|value| value.trim() == "true")
         .unwrap_or(false);

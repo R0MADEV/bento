@@ -69,9 +69,11 @@ export function buildReviewAgentControls(): ReviewAgentControls {
   const selectedReviewAgents = (): AgentType[] => {
     const selected: AgentType[] = [reviewAgentSelect.value as AgentType]
     if (!reviewCompareAgentsToggle.checked) return selected
-    const extras = [reviewSecondaryAgentSelect.value, reviewTertiaryAgentSelect.value]
-      .filter((value): value is AgentType => REVIEW_AGENT_TYPES.includes(value as AgentType))
-    return [...selected, ...extras]
+    for (const value of [reviewSecondaryAgentSelect.value, reviewTertiaryAgentSelect.value]) {
+      if (!REVIEW_AGENT_TYPES.includes(value as AgentType)) continue
+      selected.push(value as AgentType)
+    }
+    return selected
   }
 
   const normalizeReviewAgents = (): void => {

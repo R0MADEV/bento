@@ -30,7 +30,10 @@ fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
-        let bits = chunk.iter().enumerate().fold(0u32, |acc, (i, b)| acc | u32::from(*b) << (16 - 8 * i));
+        let mut bits = 0u32;
+        for (i, b) in chunk.iter().enumerate() {
+            bits |= u32::from(*b) << (16 - 8 * i);
+        }
         for i in 0..4 {
             // Los grupos que el trozo no llena van con el relleno de siempre.
             let full = i <= chunk.len();

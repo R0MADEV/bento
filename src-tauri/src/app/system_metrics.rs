@@ -43,7 +43,14 @@ fn terminal_processes(
         }
         false
     };
-    members.iter().copied().filter(|pid| is_below_a_daemon(*pid)).collect()
+    let mut terminals = HashSet::new();
+    for &pid in members {
+        if !is_below_a_daemon(pid) {
+            continue;
+        }
+        terminals.insert(pid);
+    }
+    terminals
 }
 
 const TREE_REFRESH_EVERY: u8 = 5; // full scan every ~15 s (at 3 s poll interval)
@@ -93,12 +100,13 @@ fn app_processes(system: &System, root: Pid) -> HashSet<Pid> {
         if launched_as_app {
             // A packaged app launched by macOS owns an isolated coalition. This
             // is the authoritative grouping and includes its re-parented XPCs.
-            let members: HashSet<Pid> = system
-                .processes()
-                .keys()
-                .copied()
-                .filter(|pid| resource_coalition_id(*pid) == Some(root_coalition))
-                .collect();
+            let mut members: HashSet<Pid> = HashSet::new();
+            for &pid in system.processes().keys() {
+                if resource_coalition_id(pid) != Some(root_coalition) {
+                    continue;
+                }
+                members.insert(pid);
+            }
             if !members.is_empty() {
                 return members;
             }
@@ -107,12 +115,15 @@ fn app_processes(system: &System, root: Pid) -> HashSet<Pid> {
             // contain hundreds of unrelated/old processes. Keep the real child
             // tree and add only this run's re-parented WebKit XPC services.
             let mut members = descendant_processes(system, root);
-            members.extend(system.processes().iter().filter_map(|(pid, process)| {
-                (process.start_time() >= started_at
+            for (&pid, process) in system.processes() {
+                let is_webkit_of_this_run = process.start_time() >= started_at
                     && process.name().contains("WebKit")
-                    && resource_coalition_id(*pid) == Some(root_coalition))
-                .then_some(*pid)
-            }));
+                    && resource_coalition_id(pid) == Some(root_coalition);
+                if !is_webkit_of_this_run {
+                    continue;
+                }
+                members.insert(pid);
+            }
             return members;
         }
     }
@@ -286,11 +297,14 @@ pub fn app_memory_usage(state: State<'_, SystemMetricsState>) -> Result<MemoryUs
     if ms.calls_since_tree_refresh >= TREE_REFRESH_EVERY || ms.cached_pids.is_empty() {
         ms.system.refresh_processes();
         ms.cached_pids = app_processes(&ms.system, root);
-        let daemons: HashSet<Pid> = ms.cached_pids
-            .iter()
-            .copied()
-            .filter(|pid| ms.system.process(*pid).is_some_and(|process| process.name() == DAEMON_NAME))
-            .collect();
+        let mut daemons: HashSet<Pid> = HashSet::new();
+        for &pid in &ms.cached_pids {
+            let is_daemon = ms.system.process(pid).is_some_and(|process| process.name() == DAEMON_NAME);
+            if !is_daemon {
+                continue;
+            }
+            daemons.insert(pid);
+        }
         ms.terminal_pids = terminal_processes(
             &ms.cached_pids,
             |pid| ms.system.process(pid).and_then(Process::parent),

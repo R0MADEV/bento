@@ -42,15 +42,14 @@ impl TaskOverview {
 /// The tasks of the repo at `cwd`, given the containers docker has.
 pub(crate) fn overview(cwd: &str, containers: &[Container]) -> Vec<TaskOverview> {
     crate::pull_requests::follow(cwd);
-    bento_review::tasks::list(cwd)
-        .into_iter()
-        .map(|task| {
-            // No origin/<base> to count against is no badge, as in the app.
-            let (ahead, behind) = bento_review::tasks::ahead_behind_of(&task.path, None).unwrap_or_default();
-            let running = bento_docker::task_is_running(&task.path, containers);
-            TaskOverview::new(task, ahead, behind, running)
-        })
-        .collect()
+    let mut overviews = Vec::new();
+    for task in bento_review::tasks::list(cwd) {
+        // No origin/<base> to count against is no badge, as in the app.
+        let (ahead, behind) = bento_review::tasks::ahead_behind_of(&task.path, None).unwrap_or_default();
+        let running = bento_docker::task_is_running(&task.path, containers);
+        overviews.push(TaskOverview::new(task, ahead, behind, running));
+    }
+    overviews
 }
 
 #[cfg(test)]

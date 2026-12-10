@@ -216,7 +216,12 @@ pub(super) fn mark_matches(lines: &mut [Line<'static>], query: &str) {
     for line in lines {
         // Last first, so marking one side does not move the other.
         for code in super::code_selection::code_ranges(line).into_iter().rev() {
-            let text: Vec<char> = line.spans[code.clone()].iter().flat_map(|span| span.content.chars()).map(fold).collect();
+            let mut text: Vec<char> = Vec::new();
+            for span in &line.spans[code.clone()] {
+                for letter in span.content.chars() {
+                    text.push(fold(letter));
+                }
+            }
             let hits = matched(&text, &needle);
             if hits.iter().any(|hit| *hit) {
                 let pieces = cut_at_hits(&line.spans[code.clone()], &hits);
@@ -401,7 +406,14 @@ mod tests {
     }
 
     fn marked(line: &Line) -> String {
-        line.spans.iter().filter(|span| span.style.bg == MATCH.bg).map(|span| span.content.as_ref()).collect::<Vec<_>>().join("|")
+        let mut pieces: Vec<&str> = Vec::new();
+        for span in &line.spans {
+            if span.style.bg != MATCH.bg {
+                continue;
+            }
+            pieces.push(span.content.as_ref());
+        }
+        pieces.join("|")
     }
 
     #[test]

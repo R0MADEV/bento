@@ -26,41 +26,48 @@ pub struct WorktreeChange {
 /// The state of each path in `git status --porcelain`. A rename is filed
 /// under its new path; a quoted path loses its quotes.
 pub fn file_states(porcelain: &str) -> Vec<(String, String)> {
-    porcelain
-        .lines()
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            let mut codes = line.chars();
-            let (x, y) = (codes.next().unwrap_or(' '), codes.next().unwrap_or(' '));
-            let named = line.get(3..).unwrap_or_default().trim();
-            let path = named.rsplit_once(" -> ").map_or(named, |(_, new)| new);
-            let state = match (x, y) {
-                ('?', '?') => "untracked",
-                (' ', _) => "unstaged",
-                (_, ' ') => "staged",
-                _ => "staged + modified",
-            };
-            (path.trim_matches('"').to_string(), state.to_string())
-        })
-        .collect()
+    let mut states = Vec::new();
+    for line in porcelain.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        let mut codes = line.chars();
+        let (x, y) = (codes.next().unwrap_or(' '), codes.next().unwrap_or(' '));
+        let named = line.get(3..).unwrap_or_default().trim();
+        let path = named.rsplit_once(" -> ").map_or(named, |(_, new)| new);
+        let state = match (x, y) {
+            ('?', '?') => "untracked",
+            (' ', _) => "unstaged",
+            (_, ' ') => "staged",
+            _ => "staged + modified",
+        };
+        states.push((path.trim_matches('"').to_string(), state.to_string()));
+    }
+    states
 }
 
 /// The patch cut into its files, in order, each with its state and counts.
 pub fn changed_files(patch: &str, porcelain: &str) -> Vec<WorktreeChange> {
     let states = file_states(porcelain);
-    let mut starts: Vec<usize> = patch.match_indices("diff --git ").map(|(at, _)| at).filter(|at| *at == 0 || patch[..*at].ends_with('\n')).collect();
+    let mut starts: Vec<usize> = Vec::new();
+    for (at, _) in patch.match_indices("diff --git ") {
+        let starts_a_line = at == 0 || patch[..at].ends_with('\n');
+        if !starts_a_line {
+            continue;
+        }
+        starts.push(at);
+    }
     starts.push(patch.len());
-    starts
-        .windows(2)
-        .map(|bounds| {
-            let chunk = &patch[bounds[0]..bounds[1]];
-            let path = chunk_path(chunk);
-            let state = states.iter().find(|(named, _)| *named == path).map(|(_, state)| state.clone()).unwrap_or_default();
-            let lines = diff_lines(chunk);
-            let count = |kind: DiffLineKind| lines.iter().filter(|line| line.kind == kind).count() as u32;
-            WorktreeChange { added: count(DiffLineKind::Added), removed: count(DiffLineKind::Removed), path, state, patch: chunk.to_string() }
-        })
-        .collect()
+    let mut changes = Vec::new();
+    for bounds in starts.windows(2) {
+        let chunk = &patch[bounds[0]..bounds[1]];
+        let path = chunk_path(chunk);
+        let state = states.iter().find(|(named, _)| *named == path).map(|(_, state)| state.clone()).unwrap_or_default();
+        let lines = diff_lines(chunk);
+        let count = |kind: DiffLineKind| lines.iter().filter(|line| line.kind == kind).count() as u32;
+        changes.push(WorktreeChange { added: count(DiffLineKind::Added), removed: count(DiffLineKind::Removed), path, state, patch: chunk.to_string() });
+    }
+    changes
 }
 
 /// A file of a patch as a review lists it: its path, its part of the patch,

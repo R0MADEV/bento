@@ -1,7 +1,7 @@
 import { t as i18nT } from '../../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import type { DbServer } from '../../core/db/dbServer'
-import { isMongo, isRedis, sqlCmd, creds, target, type TableData } from '../../core/db/dbEngine'
+import { isMongo, isRedis, sqlCmd, creds, target, addTableRelations, type TableData } from '../../core/db/dbEngine'
 import { fetchRelations } from './dbAccess'
 import { note } from './dbWidgets'
 import type { DbDetailHost } from './dbDetailHost'
@@ -33,9 +33,7 @@ export const openData = async (host: DbDetailHost, s: DbServer, db: string, name
     // Relations fill the map in the background: the grid reads it lazily when a
     // foreign-key cell is edited, so the rows need not wait for them.
     const fkColMap = new Map<string, { ref_table: string; ref_column: string }>()
-    fetchRelations(s, db).then(fks => {
-      fks.filter(f => f.table === name).forEach(f => fkColMap.set(f.column, { ref_table: f.ref_table, ref_column: f.ref_column }))
-    }).catch(() => {})
+    fetchRelations(s, db).then(fks => addTableRelations(fkColMap, fks, name)).catch(() => {})
     renderGrid(host, s, db, name, data, pk, fkColMap, () => openData(host, s, db, name))
   } catch (e) {
     host.showDetail(note(String(e), 'db-detail-error'))

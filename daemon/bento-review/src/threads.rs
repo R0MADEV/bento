@@ -61,18 +61,29 @@ fn owner_and_repo(cwd: &str) -> Result<(String, String), String> {
 /// El hilo al que pertenece un comentario, por el id que ya conocen los
 /// clientes: GitHub resuelve hilos, no comentarios sueltos.
 pub fn thread_of(threads: &Value, comment: u64) -> Option<String> {
-    threads.as_array()?.iter().find_map(|thread| {
-        let has = comment_ids(thread).contains(&comment);
-        has.then(|| thread.get("id")?.as_str().map(str::to_string))?
-    })
+    for thread in threads.as_array()? {
+        if !comment_ids(thread).contains(&comment) {
+            continue;
+        }
+        let Some(id) = thread.get("id").and_then(Value::as_str) else { continue };
+        return Some(id.to_string());
+    }
+    None
 }
 
 /// The comments whose thread GitHub marks resolved, by the id every client
 /// knows them by: the whole team sees it, unlike a mark of each client's.
 pub fn resolved_comment_ids(threads: &Value) -> Vec<u64> {
     let threads = threads.as_array().map(Vec::as_slice).unwrap_or_default();
-    let is_resolved = |thread: &&Value| thread.get("isResolved").and_then(Value::as_bool) == Some(true);
-    threads.iter().filter(is_resolved).flat_map(comment_ids).collect()
+    let mut ids = Vec::new();
+    for thread in threads {
+        let is_resolved = thread.get("isResolved").and_then(Value::as_bool) == Some(true);
+        if !is_resolved {
+            continue;
+        }
+        ids.extend(comment_ids(thread));
+    }
+    ids
 }
 
 /// The ids of a thread's comments.

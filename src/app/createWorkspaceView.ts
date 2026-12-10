@@ -44,10 +44,14 @@ export function createWorkspaceView(panels: PanelRegistry, options: WorkspaceOpt
 
   const usedNumbers = (type: string): number[] => {
     const prefix = `${type}-`
-    return api.panels
-      .filter(p => p.id.startsWith(prefix))
-      .map(p => Number(p.id.slice(prefix.length)))
-      .filter(Number.isInteger)
+    const numbers: number[] = []
+    for (const p of api.panels) {
+      if (!p.id.startsWith(prefix)) continue
+      const n = Number(p.id.slice(prefix.length))
+      if (!Number.isInteger(n)) continue
+      numbers.push(n)
+    }
+    return numbers
   }
 
   type Position = AddPanelOptions['position']

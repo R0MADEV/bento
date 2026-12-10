@@ -23,7 +23,10 @@ function relatedRow(relation: string, linked: LinkedIssue, open: (issue: JiraIss
     ['jira-related-summary', linked.summary],
     [`jira-status ${statusCategoryClass(linked.statusCategory)}`, linked.status],
   ]
-  row.append(...parts.filter(([, text]) => text).map(([className, textContent]) => Object.assign(document.createElement('span'), { className, textContent })))
+  for (const [className, textContent] of parts) {
+    if (!textContent) continue
+    row.append(Object.assign(document.createElement('span'), { className, textContent }))
+  }
   row.addEventListener('click', () => open(asIssue(linked)))
   return row
 }

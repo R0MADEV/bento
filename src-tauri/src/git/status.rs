@@ -45,12 +45,14 @@ pub fn task_badges(facts: bento_review::task_badges::TaskFacts) -> Vec<bento_rev
 /// branch and path), by the rule the CLI filters with too.
 #[tauri::command]
 pub fn task_filter(tasks: Vec<(Option<String>, String)>, query: String) -> Vec<usize> {
-    tasks
-        .iter()
-        .enumerate()
-        .filter(|(_, (branch, path))| bento_review::task_badges::matches_filter(branch.as_deref(), path, &query))
-        .map(|(index, _)| index)
-        .collect()
+    let mut matching = Vec::new();
+    for (index, (branch, path)) in tasks.iter().enumerate() {
+        if !bento_review::task_badges::matches_filter(branch.as_deref(), path, &query) {
+            continue;
+        }
+        matching.push(index);
+    }
+    matching
 }
 
 /// The clean / up-to-date bars under the task list. `tasks` is each one's

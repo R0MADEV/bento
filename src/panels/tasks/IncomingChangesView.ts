@@ -5,16 +5,16 @@ export function buildIncomingChangesView(raw: string, selectedFiles: string[] | 
   const section = document.createElement('section')
   section.className = 'tasks-fixup-incoming'
   const selected = selectedFiles ? new Set(selectedFiles) : null
-  const chunks = raw.split(/(?=^diff --git )/m).filter(Boolean).filter(chunk => {
-    if (!selected) return true
-    const firstLine = chunk.split('\n')[0] ?? ''
-    const fileName = firstLine.match(/^diff --git a\/(.+) b\//)?.[1] ?? firstLine
-    return selected.has(fileName)
-  })
+  const chunks: string[] = []
+  for (const chunk of raw.split(/(?=^diff --git )/m)) {
+    if (!chunk) continue
+    const isUnselected = selected !== null && !selected.has(chunkFileName(chunk))
+    if (isUnselected) continue
+    chunks.push(chunk)
+  }
   section.appendChild(Object.assign(document.createElement('h3'), { className: 'tasks-fixup-incoming-title', textContent: taskT('incomingChanges', { count: chunks.length }) }))
   chunks.forEach(chunk => {
-    const firstLine = chunk.split('\n')[0] ?? ''
-    const fileName = firstLine.match(/^diff --git a\/(.+) b\//)?.[1] ?? firstLine
+    const fileName = chunkFileName(chunk)
     const lines = chunk.split('\n')
     const additions = lines.filter(line => line.startsWith('+') && !line.startsWith('+++')).length
     const deletions = lines.filter(line => line.startsWith('-') && !line.startsWith('---')).length
@@ -29,4 +29,10 @@ export function buildIncomingChangesView(raw: string, selectedFiles: string[] | 
   })
   if (!chunks.length) section.appendChild(note(taskT('noSelectedTextDiff'), 'db-detail-hint'))
   return section
+}
+
+// The file a `diff --git` chunk is about, or its first line when it has no header.
+function chunkFileName(chunk: string): string {
+  const firstLine = chunk.split('\n')[0] ?? ''
+  return firstLine.match(/^diff --git a\/(.+) b\//)?.[1] ?? firstLine
 }

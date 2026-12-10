@@ -11,7 +11,11 @@ use crate::i18n::tf;
 /// Where a note is edited: a file of its own name, apart from the notes, so
 /// the daemon stays the one that writes them.
 pub(super) fn scratch_file(name: &str) -> PathBuf {
-    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '_' }).collect();
+    let mut safe = String::new();
+    for c in name.chars() {
+        let is_safe = c == '.' || c.is_alphanumeric();
+        safe.push(if is_safe { c } else { '_' });
+    }
     std::env::temp_dir().join(format!("bento-note-{safe}"))
 }
 

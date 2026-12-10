@@ -155,11 +155,15 @@ fn run_client(
 }
 
 fn lines_of(out: String) -> Vec<String> {
-    out.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(str::to_string)
-        .collect()
+    let mut lines = Vec::new();
+    for raw in out.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        lines.push(line.to_string());
+    }
+    lines
 }
 
 // Reject identifiers that could break out of a backtick (SQL) or single-quote (JS)
@@ -184,21 +188,21 @@ pub struct ForeignKey {
 }
 
 fn parse_fks(out: String) -> Vec<ForeignKey> {
-    out.lines()
-        .filter_map(|l| {
-            let p: Vec<&str> = l.split('\t').collect();
-            if p.len() >= 4 && !p[0].is_empty() && !p[2].is_empty() {
-                Some(ForeignKey {
-                    table: p[0].into(),
-                    column: p[1].into(),
-                    ref_table: p[2].into(),
-                    ref_column: p[3].into(),
-                })
-            } else {
-                None
-            }
-        })
-        .collect()
+    let mut fks = Vec::new();
+    for line in out.lines() {
+        let p: Vec<&str> = line.split('\t').collect();
+        let is_complete = p.len() >= 4 && !p[0].is_empty() && !p[2].is_empty();
+        if !is_complete {
+            continue;
+        }
+        fks.push(ForeignKey {
+            table: p[0].into(),
+            column: p[1].into(),
+            ref_table: p[2].into(),
+            ref_column: p[3].into(),
+        });
+    }
+    fks
 }
 
 // ---------------- detection (Docker + local ports) ----------------
@@ -211,19 +215,21 @@ pub fn db_inspect_env(container: String) -> Vec<String> {
     if !is_safe_container(&container) {
         return Vec::new();
     }
-    docker_output(&[
+    let out = docker_output(&[
         "inspect",
         "-f",
         "{{range .Config.Env}}{{println .}}{{end}}",
         &container,
     ])
-    .map(|s| {
-        s.lines()
-            .filter(|l| !l.is_empty())
-            .map(str::to_string)
-            .collect()
-    })
-    .unwrap_or_default()
+    .unwrap_or_default();
+    let mut env = Vec::new();
+    for line in out.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        env.push(line.to_string());
+    }
+    env
 }
 
 fn is_open(port: u16) -> bool {

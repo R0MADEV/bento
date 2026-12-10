@@ -76,12 +76,19 @@ pub(super) fn parse_table(out: String) -> TableData {
         }
     };
     let mut lines = out.lines();
+    // The first MAX_COLS tab-separated cells of a line, each converted.
+    fn first_cells(line: &str, convert: &dyn Fn(&str) -> String) -> Vec<String> {
+        let mut cells = Vec::new();
+        for cell in line.split('\t') {
+            if cells.len() == MAX_COLS {
+                break;
+            }
+            cells.push(convert(cell));
+        }
+        cells
+    }
     let columns: Vec<String> = match lines.next() {
-        Some(header) => header
-            .split('\t')
-            .take(MAX_COLS)
-            .map(str::to_string)
-            .collect(),
+        Some(header) => first_cells(header, &str::to_string),
         None => {
             return TableData {
                 columns: vec![],
@@ -89,10 +96,13 @@ pub(super) fn parse_table(out: String) -> TableData {
             }
         }
     };
-    let rows = lines
-        .take(MAX_ROWS)
-        .map(|l| l.split('\t').take(MAX_COLS).map(clip).collect())
-        .collect();
+    let mut rows = Vec::new();
+    for line in lines {
+        if rows.len() == MAX_ROWS {
+            break;
+        }
+        rows.push(first_cells(line, &clip));
+    }
     TableData { columns, rows }
 }
 

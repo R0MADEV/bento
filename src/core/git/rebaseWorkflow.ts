@@ -34,14 +34,14 @@ export function previewRebase(items: RebasePlanItem[]): RebasePreview {
     }
     if (item.action === 'fixup' || item.action === 'squash') {
       combinedCommits++
-      const target = [...items.slice(0, index)].reverse().find(candidate => candidate.action !== 'drop')
+      const target = previousKept(items, index)
       if (!target) warnings.push(`${item.short} no tiene un commit anterior donde integrarse.`)
       lines.push(`${item.action === 'fixup' ? 'Integrar' : 'Combinar'} ${item.short} → ${target?.short ?? 'sin destino'}`)
       return
     }
     resultingCommits++
     if (item.action === 'edit' || item.action === 'reword') editedCommits++
-    lines.push(`${item.action === 'pick' ? 'Conservar' : item.action === 'reword' ? 'Renombrar' : 'Pausar'} ${item.short} · ${item.newMessage || item.subject}`)
+    lines.push(`${keptVerb(item.action)} ${item.short} · ${item.newMessage || item.subject}`)
   })
 
   if (items.every(item => item.action === 'drop')) warnings.push('El plan eliminaría todos los commits de la tarea.')
@@ -54,6 +54,20 @@ export function previewRebase(items: RebasePlanItem[]): RebasePreview {
     warnings: [...new Set(warnings)],
     lines,
   }
+}
+
+// The closest commit before `index` that the plan keeps, which a fixup/squash folds into.
+function previousKept(items: RebasePlanItem[], index: number): RebasePlanItem | undefined {
+  for (let i = index - 1; i >= 0; i--) {
+    if (items[i].action !== 'drop') return items[i]
+  }
+  return undefined
+}
+
+function keptVerb(action: RebaseAction): string {
+  if (action === 'pick') return 'Conservar'
+  if (action === 'reword') return 'Renombrar'
+  return 'Pausar'
 }
 
 export interface GitOperationEntry {

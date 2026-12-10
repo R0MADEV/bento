@@ -60,8 +60,13 @@ fn block(line: &str) -> Line<'static> {
         _ if trimmed.starts_with("> ") => (Some(Span::styled("│ ", DIM)), &trimmed[2..]),
         _ => (None, trimmed),
     };
-    let lead = (!indent.is_empty()).then(|| Span::raw(indent.to_string()));
-    Line::from(lead.into_iter().chain(mark).chain(inline(rest)).collect::<Vec<_>>())
+    let mut spans = Vec::new();
+    if !indent.is_empty() {
+        spans.push(Span::raw(indent.to_string()));
+    }
+    spans.extend(mark);
+    spans.extend(inline(rest));
+    Line::from(spans)
 }
 
 /// Prose: bold, code, links and images drawn, their marks gone.

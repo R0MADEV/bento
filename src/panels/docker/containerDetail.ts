@@ -7,6 +7,16 @@ import { createTerminalPanel } from '../terminal/TerminalPanel'
 import { icon } from '../../ui/helpers/icons'
 import type { Container } from '../../core/docker/containers'
 
+// The error lines of a live log chunk, each ending in a newline.
+function errorLinesOf(chunk: string): string {
+  let text = ''
+  for (const line of chunk.split('\n')) {
+    if (!isErrorLine(line)) continue
+    text += `${line}\n`
+  }
+  return text
+}
+
 export interface DetailLifecycle {
   pause: () => void
   resume: () => void
@@ -48,7 +58,7 @@ export function renderContainerLogs(c: Container, target: HTMLElement): DetailLi
   }
   const onChunk = (chunk: string): void => {
     rawLogs += chunk
-    const text = errorsOnly ? chunk.split('\n').filter(isErrorLine).map(l => `${l}\n`).join('') : chunk
+    const text = errorsOnly ? errorLinesOf(chunk) : chunk
     if (!text) return
     pre.textContent += text
     pre.scrollTop = pre.scrollHeight

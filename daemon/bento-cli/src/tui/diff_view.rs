@@ -75,17 +75,18 @@ fn code_spans(text: &str, path: &str, base: Style, kind: DiffKind, left: usize) 
     let Some((sign, code)) = split_sign(text) else {
         return vec![Span::styled(text.to_string(), base)];
     };
-    let code = tokens(code, path).into_iter().map(|(colour, piece)| {
+    let mut code_spans = Vec::new();
+    for (colour, piece) in tokens(code, path) {
         // El fondo lo pone la línea —verde lo añadido, rojo lo quitado—; el
         // resaltado sólo cambia la letra. Sin color reconocido, la de la línea.
         let style = match colour {
             Some(colour) => base.fg(colour),
             None => base,
         };
-        Span::styled(piece, style)
-    });
+        code_spans.push(Span::styled(piece, style));
+    }
     let mut spans = vec![Span::styled(sign.to_string(), sign_style(kind, base))];
-    spans.extend(skip_chars(code, left));
+    spans.extend(skip_chars(code_spans, left));
     spans
 }
 
@@ -184,7 +185,14 @@ mod tests {
     const PATCH: &str = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-const first = 1\n+const later = 2\n";
 
     fn rows() -> Vec<DiffRow> {
-        diff_lines(PATCH).into_iter().filter(|row| row.kind != DiffKind::Header).collect()
+        let mut rows = Vec::new();
+        for row in diff_lines(PATCH) {
+            if row.kind == DiffKind::Header {
+                continue;
+            }
+            rows.push(row);
+        }
+        rows
     }
 
     #[test]

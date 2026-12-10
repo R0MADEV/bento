@@ -214,10 +214,7 @@ mod tests {
     fn render(drawer: &Drawer, width: u16, height: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| { drawer.render(frame, frame.area()); }).unwrap();
-        let buffer = terminal.backend().buffer().clone();
-        (0..height)
-            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol().to_string()).collect())
-            .collect()
+        crate::tui::test_screen::lines(terminal.backend().buffer(), width, height)
     }
 
     fn drawer<'a>(body: &'a str, scroll: u16) -> Drawer<'a> {
@@ -345,10 +342,7 @@ mod tests {
         // and sits on its left — where `grabs_chevron` tests for it. Rendered
         // with the rail's component it came out mirrored, at the far right.
         assert_eq!(buffer[(1, 0)].symbol(), "›");
-        let screen: String = (0..6)
-            .map(|y| (0..30).map(|x| buffer[(x, y)].symbol().to_string()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n");
+        let screen = crate::tui::test_screen::lines(&buffer, 30, 6).join("\n");
         assert!(screen.contains("REVIEWS"));
         assert!(screen.contains("feat/x"));
     }
@@ -358,10 +352,7 @@ mod tests {
         let history = History { rows: &[], selected: 0, focused: false, empty_message: "Sin reviews." };
         let mut terminal = Terminal::new(TestBackend::new(30, 6)).unwrap();
         terminal.draw(|frame| history.render(frame, frame.area())).unwrap();
-        let screen: String = (0..6)
-            .map(|y| (0..30).map(|x| terminal.backend().buffer()[(x, y)].symbol().to_string()).collect::<String>())
-            .collect::<Vec<_>>()
-            .join("\n");
+        let screen = crate::tui::test_screen::lines(terminal.backend().buffer(), 30, 6).join("\n");
 
         assert!(screen.contains("Sin reviews."));
     }

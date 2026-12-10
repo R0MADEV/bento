@@ -369,14 +369,16 @@ fn print_fixup_targets(data: &Value) {
         let field = |key: &str| entry.and_then(|e| e.get(key)).and_then(Value::as_str).unwrap_or("");
         let count = |key: &str| target.get(key).and_then(Value::as_u64).unwrap_or(0);
         let overlap = target.get("overlap").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-        let why = [
-            (!overlap.is_empty()).then(|| tf("{count} en común", &[("count", &overlap.len())])),
-            (count("blame") > 0).then(|| format!("blame {}", count("blame"))),
-            (count("history") > 0).then(|| tf("historial {count}", &[("count", &count("history"))])),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>();
+        let mut why = Vec::new();
+        if !overlap.is_empty() {
+            why.push(tf("{count} en común", &[("count", &overlap.len())]));
+        }
+        if count("blame") > 0 {
+            why.push(format!("blame {}", count("blame")));
+        }
+        if count("history") > 0 {
+            why.push(tf("historial {count}", &[("count", &count("history"))]));
+        }
         let why = match why.is_empty() {
             true => "—".to_string(),
             false => why.join(" · "),

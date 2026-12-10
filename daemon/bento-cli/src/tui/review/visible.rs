@@ -27,7 +27,12 @@ impl ReviewState {
     pub(super) fn visible_files(&self) -> Vec<&Value> {
         let searched = self.searched_files();
         let filtered = file_filter::filter(&self.filter_input(&searched), self.file_filter);
-        filtered.shown.iter().filter_map(|&index| searched.get(index as usize).copied()).collect()
+        let mut visible = Vec::new();
+        for &index in &filtered.shown {
+            let Some(file) = searched.get(index as usize) else { continue };
+            visible.push(*file);
+        }
+        visible
     }
 
     /// The files as the filters see them: their status, and whether a
@@ -35,7 +40,12 @@ impl ReviewState {
     fn filter_input(&self, files: &[&Value]) -> Vec<file_filter::FilterFile> {
         let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         let commented: std::collections::HashSet<String> = self.inline_comments.iter().map(|comment| text(comment, "path")).collect();
-        files.iter().map(|file| file_filter::FilterFile { status: text(file, "status"), commented: commented.contains(&text(file, "path")) }).collect()
+        let mut input = Vec::new();
+        for file in files {
+            let commented = commented.contains(&text(file, "path"));
+            input.push(file_filter::FilterFile { status: text(file, "status"), commented });
+        }
+        input
     }
 
     /// `f`: the next of the filters offered.
@@ -47,13 +57,16 @@ impl ReviewState {
     /// Los que pasan la búsqueda, sea cual sea su estado.
     fn searched_files(&self) -> Vec<&Value> {
         let needle = self.file_search.to_lowercase();
-        self.files
-            .iter()
-            .filter(|f| {
-                let path = f.get("path").and_then(Value::as_str).unwrap_or("");
-                needle.is_empty() || path.to_lowercase().contains(&needle)
-            })
-            .collect()
+        let mut searched = Vec::new();
+        for file in &self.files {
+            let path = file.get("path").and_then(Value::as_str).unwrap_or("");
+            let is_found = needle.is_empty() || path.to_lowercase().contains(&needle);
+            if !is_found {
+                continue;
+            }
+            searched.push(file);
+        }
+        searched
     }
 
     /// Cuántos ficheros hay de cada tipo, para los cuatro filtros que el
@@ -133,7 +146,9 @@ impl ReviewState {
                     let line = row_line(&row);
                     rows.push(row);
                     // Los de esa línea van justo debajo, que es donde se leen.
-                    rows.extend(self.comments_on(path, line).map(PaneRow::Comment));
+                    for comment in self.comments_on(path, line) {
+                        rows.push(PaneRow::Comment(comment));
+                    }
                 }
             }
             for (offset, row) in rows.into_iter().enumerate() {
@@ -161,21 +176,29 @@ impl ReviewState {
     /// por siete para contar unas filas. Casi ningún fichero tiene
     /// comentarios, así que primero se mira eso.
     fn comments_in(&self, path: &str, diff: &[super::format::DiffRow]) -> usize {
-        let mine: Vec<&Value> = self
-            .inline_comments
-            .iter()
-            .filter(|c| c.get("path").and_then(Value::as_str) == Some(path))
-            .collect();
+        let mut mine: Vec<&Value> = Vec::new();
+        for comment in &self.inline_comments {
+            if comment.get("path").and_then(Value::as_str) != Some(path) {
+                continue;
+            }
+            mine.push(comment);
+        }
         if mine.is_empty() {
             return 0;
         }
-        let lines: std::collections::HashSet<u64> = diff.iter().filter_map(|row| row.new_no).collect();
-        mine.iter()
-            .filter(|c| {
-                let at = bento_review::pr::comment_line(c);
-                matches!(at, Some(line) if lines.contains(&line))
-            })
-            .count()
+        let mut lines = std::collections::HashSet::new();
+        for row in diff {
+            let Some(line) = row.new_no else { continue };
+            lines.insert(line);
+        }
+        let mut count = 0;
+        for comment in mine {
+            let Some(line) = bento_review::pr::comment_line(comment) else { continue };
+            if lines.contains(&line) {
+                count += 1;
+            }
+        }
+        count
     }
 
     /// Cuántas filas hay, sin armarlas. Armarlas copia cada línea de cada
@@ -193,15 +216,15 @@ impl ReviewState {
 
     fn count_rows(&self) -> usize {
         let parsed = self.parsed.borrow();
-        self.listed_files()
-            .iter()
-            .map(|row| {
-                let super::rows::TreeRow::File(file) = row else { return 1 };
-                let Some(path) = file.get("path").and_then(Value::as_str) else { return 1 };
-                let Some(diff) = parsed.rows.get(path) else { return 1 };
-                1 + self.rows_of(path, diff)
-            })
-            .sum()
+        let mut total = 0;
+        for row in self.listed_files() {
+            total += 1;
+            let super::rows::TreeRow::File(file) = row else { continue };
+            let Some(path) = file.get("path").and_then(Value::as_str) else { continue };
+            let Some(diff) = parsed.rows.get(path) else { continue };
+            total += self.rows_of(path, diff);
+        }
+        total
     }
 
     /// Vuelve a partir los diffs sólo si cambió lo que se ve. Partirlos es lo
@@ -301,12 +324,14 @@ impl ReviewState {
     /// para ir al siguiente sin bajar línea a línea: en un PR de sesenta
     /// ficheros, encontrarlos a mano no es encontrarlos.
     pub(in crate::tui) fn comment_rows(&self) -> Vec<usize> {
-        self.pane_rows()
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| matches!(row, PaneRow::Comment(_)))
-            .map(|(index, _)| index)
-            .collect()
+        let mut rows = Vec::new();
+        for (index, row) in self.pane_rows().iter().enumerate() {
+            if !matches!(row, PaneRow::Comment(_)) {
+                continue;
+            }
+            rows.push(index);
+        }
+        rows
     }
 
     /// Si el diff de un fichero está desplegado bajo su fila.
@@ -315,14 +340,22 @@ impl ReviewState {
     }
 
     /// Los comentarios puestos en una línea de un fichero.
-    fn comments_on<'a>(&'a self, path: &'a str, line: Option<u64>) -> impl Iterator<Item = &'a Value> {
-        self.inline_comments.iter().filter(move |c| {
-            let same_file = c.get("path").and_then(Value::as_str) == Some(path);
+    fn comments_on(&self, path: &str, line: Option<u64>) -> Vec<&Value> {
+        let mut found = Vec::new();
+        if line.is_none() {
+            return found;
+        }
+        for comment in &self.inline_comments {
+            let same_file = comment.get("path").and_then(Value::as_str) == Some(path);
             // `line` viene a null cuando la línea ya no está en la versión
             // nueva; GitHub guarda entonces la que tenía al comentarse.
-            let at = bento_review::pr::comment_line(c);
-            same_file && line.is_some() && at == line
-        })
+            let is_on_the_line = same_file && bento_review::pr::comment_line(comment) == line;
+            if !is_on_the_line {
+                continue;
+            }
+            found.push(comment);
+        }
+        found
     }
 
     /// Si el hilo de un comentario está resuelto en GitHub.
@@ -424,7 +457,15 @@ impl ReviewState {
     /// Las ramas que pasan el filtro escrito con `/`.
     pub(super) fn visible_branches(&self) -> Vec<&String> {
         let needle = self.search.to_lowercase();
-        self.branches.iter().filter(|b| needle.is_empty() || b.to_lowercase().contains(&needle)).collect()
+        let mut visible = Vec::new();
+        for branch in &self.branches {
+            let is_found = needle.is_empty() || branch.to_lowercase().contains(&needle);
+            if !is_found {
+                continue;
+            }
+            visible.push(branch);
+        }
+        visible
     }
 
     /// El texto con solo las líneas que contienen la búsqueda. Se aplica al
@@ -434,7 +475,14 @@ impl ReviewState {
             return text.to_string();
         }
         let needle = self.file_search.to_lowercase();
-        text.lines().filter(|l| l.to_lowercase().contains(&needle)).collect::<Vec<_>>().join("\n")
+        let mut kept: Vec<&str> = Vec::new();
+        for line in text.lines() {
+            if !line.to_lowercase().contains(&needle) {
+                continue;
+            }
+            kept.push(line);
+        }
+        kept.join("\n")
     }
 }
 

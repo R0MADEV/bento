@@ -45,23 +45,31 @@ pub fn default_branch(cwd: &str) -> String {
 /// tarea?", donde el remoto se da por supuesto.
 pub fn remote_branches(cwd: &str) -> Result<Vec<String>, String> {
     let raw = for_each_ref(cwd, "refs/remotes/origin")?;
-    Ok(raw
-        .lines()
-        .filter_map(|line| line.strip_prefix("origin/"))
-        .filter(|branch| *branch != "HEAD" && is_safe_branch(branch))
-        .map(str::to_string)
-        .collect())
+    let mut branches = Vec::new();
+    for line in raw.lines() {
+        let Some(branch) = line.strip_prefix("origin/") else { continue };
+        let is_usable = branch != "HEAD" && is_safe_branch(branch);
+        if !is_usable {
+            continue;
+        }
+        branches.push(branch.to_string());
+    }
+    Ok(branches)
 }
 
 /// Las ramas de todos los remotos, cualificadas (`daimoxd/feat/foo`), porque
 /// con varios remotos el nombre pelado es ambiguo.
 pub fn all_remote_branches(cwd: &str) -> Result<Vec<String>, String> {
     let raw = for_each_ref(cwd, "refs/remotes")?;
-    Ok(raw
-        .lines()
-        .filter(|line| !line.ends_with("/HEAD") && is_safe_branch(line))
-        .map(str::to_string)
-        .collect())
+    let mut branches = Vec::new();
+    for line in raw.lines() {
+        let is_usable = !line.ends_with("/HEAD") && is_safe_branch(line);
+        if !is_usable {
+            continue;
+        }
+        branches.push(line.to_string());
+    }
+    Ok(branches)
 }
 
 /// La rama de git que hay que comparar para ver un PR. La del PR es la de
@@ -127,7 +135,11 @@ fn parse_review_branches(local: &str, remote: &str) -> Vec<String> {
             || branch == "HEAD"
             || branch.ends_with("/HEAD")
             || !is_safe_branch(branch);
-        if unusable || branches.iter().any(|existing| existing == branch) {
+        if unusable {
+            continue;
+        }
+        let is_listed = branches.iter().any(|existing| existing == branch);
+        if is_listed {
             continue;
         }
         branches.push(branch.to_string());

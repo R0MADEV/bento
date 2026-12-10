@@ -65,6 +65,35 @@ export async function deleteWorktree(ctx: TasksPanelCtx, wt: Worktree): Promise<
 }
 
 // ---- load ----
+async function loadRepo(repo: string) {
+  return {
+    repo,
+    base: await invoke<string>('git_default_branch', { repo }).catch(() => 'main'),
+    worktrees: await taskGit.worktrees(repo),
+  }
+}
+
+// Fills the panel's per-task maps (and `statuses`) with one worktree's git, PR and issue state.
+async function loadWorktreeState(ctx: TasksPanelCtx, wt: Worktree, statuses: Map<string, number>): Promise<void> {
+  const base = baseFor(ctx, wt)
+  const [status, aheadBehind, issue, pr, backup, rebase, upstream] = await Promise.all([
+    taskGit.safeStatus(wt.path),
+    taskGit.aheadBehind(wt.path, base),
+    fetchTaskIssue(wt.branch),
+    invoke<PrStatus | null>('git_pr_status', { path: wt.path }).catch(() => null),
+    invoke<BackupStatus>('git_backup_status', { path: wt.path }).catch(() => ({ available: false, different: null, hash: null, short: null, subject: null })),
+    invoke<RebaseStatus>('git_rebase_status', { path: wt.path }).catch(() => ({ active: false } as RebaseStatus)),
+    invoke<UpstreamStatus | null>('git_upstream_status', { path: wt.path }).catch(() => null),
+  ])
+  statuses.set(wt.path, status.total)
+  ctx.aheadBehindMap.set(wt.path, aheadBehind)
+  ctx.issueMap.set(wt.path, issue)
+  ctx.prStatusMap.set(wt.path, pr)
+  ctx.backupStatusMap.set(wt.path, backup)
+  ctx.rebaseStatusMap.set(wt.path, rebase)
+  if (upstream) ctx.upstreamStatusMap.set(wt.path, upstream)
+}
+
 export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promise<void> {
   ctx.listWrap.replaceChildren(note(taskT('loading'), 'db-detail-loading'))
   ctx.repoOf.clear()
@@ -73,40 +102,20 @@ export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promis
   ctx.aheadBehindMap.clear()
   try {
     const [repoData, containers] = await Promise.all([
-      Promise.all(repos.map(async repo => ({
-        repo,
-        base: await invoke<string>('git_default_branch', { repo }).catch(() => 'main'),
-        worktrees: await taskGit.worktrees(repo),
-      }))),
+      Promise.all(repos.map(loadRepo)),
       loadContainers(),
     ])
-    ctx.worktrees = repoData.flatMap(({ repo, base, worktrees: items }) => {
-      items.forEach(wt => {
+    const worktrees = []
+    for (const { repo, base, worktrees: items } of repoData) {
+      for (const wt of items) {
         ctx.repoOf.set(wt.path, repo)
         ctx.baseOf.set(wt.path, base)
-      })
-      return items
-    })
+        worktrees.push(wt)
+      }
+    }
+    ctx.worktrees = worktrees
     const statuses = new Map<string, number>()
-    await Promise.all(ctx.worktrees.map(async wt => {
-      const base = baseFor(ctx, wt)
-      const [status, aheadBehind, issue, pr, backup, rebase, upstream] = await Promise.all([
-        taskGit.safeStatus(wt.path),
-        taskGit.aheadBehind(wt.path, base),
-        fetchTaskIssue(wt.branch),
-        invoke<PrStatus | null>('git_pr_status', { path: wt.path }).catch(() => null),
-        invoke<BackupStatus>('git_backup_status', { path: wt.path }).catch(() => ({ available: false, different: null, hash: null, short: null, subject: null })),
-        invoke<RebaseStatus>('git_rebase_status', { path: wt.path }).catch(() => ({ active: false } as RebaseStatus)),
-        invoke<UpstreamStatus | null>('git_upstream_status', { path: wt.path }).catch(() => null),
-      ])
-      statuses.set(wt.path, status.total)
-      ctx.aheadBehindMap.set(wt.path, aheadBehind)
-      ctx.issueMap.set(wt.path, issue)
-      ctx.prStatusMap.set(wt.path, pr)
-      ctx.backupStatusMap.set(wt.path, backup)
-      ctx.rebaseStatusMap.set(wt.path, rebase)
-      if (upstream) ctx.upstreamStatusMap.set(wt.path, upstream)
-    }))
+    await Promise.all(ctx.worktrees.map(wt => loadWorktreeState(ctx, wt, statuses)))
     const runningPaths = await runningTaskPaths(ctx.worktrees.map(wt => wt.path), containers)
     await renderList(ctx, statuses, runningPaths)
   } catch (error) {

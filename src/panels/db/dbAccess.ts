@@ -38,7 +38,13 @@ export const fetchColumns = async (s: DbServer, db: string, table: string): Prom
       const esc = sqlEscQ
       const script = `Object.keys(db.getSiblingDB('${esc(db)}').getCollection('${esc(table)}').findOne()||{}).join('\\n')`
       const out = await invoke<string>('db_docker_mongo_query', { ...target(s), db, script, ...creds(s) })
-      return out.split('\n').map(x => x.trim()).filter(Boolean)
+      const columns: string[] = []
+      for (const raw of out.split('\n')) {
+        const column = raw.trim()
+        if (!column) continue
+        columns.push(column)
+      }
+      return columns
     }
     if (isPg(s)) {
       const parts = table.split('.')

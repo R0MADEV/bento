@@ -30,7 +30,15 @@ pub fn grep(cwd: &str, query: &str) -> Result<Vec<Found>, String> {
     args.extend(["-e", query, "--"]);
     // Exit 1 is "nothing found", not a failure.
     let out = git_cmd_exit1_ok(cwd, &args)?;
-    Ok(out.lines().filter_map(found).take(MOST).collect())
+    let mut hits = Vec::new();
+    for line in out.lines() {
+        if hits.len() == MOST {
+            break;
+        }
+        let Some(hit) = found(line) else { continue };
+        hits.push(hit);
+    }
+    Ok(hits)
 }
 
 /// One line of `git grep -z -n`: path, number and text apart by NULs.
