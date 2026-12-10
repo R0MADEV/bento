@@ -62,19 +62,21 @@ pub fn plan_stages(diff: &str, agents: &[String]) -> Plan {
     Plan { stages, synthesize: total > 1, verifier: None }
 }
 
-/// Only the three agents the app knows how to drive, never client input
-/// verbatim.
+/// Only the agents the app knows how to drive (`agents::AGENTS`, the one
+/// list), never client input verbatim; the first of them when none is.
 pub fn parse_agents(raw: &str) -> Vec<String> {
     let mut known: Vec<String> = Vec::new();
     for name in raw.split(',') {
         let name = name.trim();
-        let is_known = matches!(name, "claude" | "opencode" | "codex");
-        if !is_known {
+        if !crate::agents::is_known(name) {
             continue;
         }
         known.push(name.to_string());
     }
-    if known.is_empty() { vec!["claude".to_string()] } else { known }
+    if known.is_empty() {
+        return vec![crate::agents::AGENTS[0].id.to_string()];
+    }
+    known
 }
 
 
