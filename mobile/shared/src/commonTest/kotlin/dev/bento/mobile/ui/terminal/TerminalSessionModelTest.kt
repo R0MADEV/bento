@@ -83,7 +83,8 @@ class TerminalSessionModelTest {
     }
 
     @Test
-    fun typingTakesTheSizeBackWhenAnotherClientHadIt() = runTest(dispatcher) {
+    fun typingWhileAnotherClientHasTheSizeOnlyTypesTheDaemonGivesItBack() = runTest(dispatcher) {
+        // `bento_core::pty::size_to_claim`: the daemon takes the size back for it.
         val link = FakeLink()
         val (model, _) = session(FakeConnector(link))
         model.fitted(phone)
@@ -94,7 +95,7 @@ class TerminalSessionModelTest {
         model.type("ls\r")
         runCurrent()
 
-        assertEquals(listOf(resize, "ls\r"), link.sent)
+        assertEquals(listOf("ls\r"), link.sent)
     }
 
     @Test

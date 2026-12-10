@@ -69,12 +69,10 @@ class TerminalSessionModel(
         if (current.value.isConnected) outgoing.trySend(ToDaemon.resize(size))
     }
 
-    /** Typing makes this the client in use, so it takes the size back first. */
+    /** Typing makes this the client in use: the daemon gives it its size back
+     *  (`bento_core::pty::size_to_claim`). */
     fun type(text: String) {
         if (!current.value.isConnected) return
-        val own = ownSize
-        val isOtherSize = own != null && own != current.value.size
-        if (isOtherSize) outgoing.trySend(ToDaemon.resize(own))
         outgoing.trySend(text)
     }
 

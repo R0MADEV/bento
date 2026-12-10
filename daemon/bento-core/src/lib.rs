@@ -20,4 +20,4 @@ mod pty;
 mod screen_state;
 
 pub use flow::FlowClient;
-pub use pty::{belongs, task_scope, ForegroundProcess, OpenOptions, PtyEvent, PtyInfo, PtyManager};
+pub use pty::{belongs, size_to_claim, task_scope, ForegroundProcess, OpenOptions, PtyEvent, PtyInfo, PtyManager};

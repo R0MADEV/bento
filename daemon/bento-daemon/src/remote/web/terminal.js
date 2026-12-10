@@ -26,7 +26,9 @@ function onSearchKey(e){
 
 // ── Terminals ─────────────────────────────────────────────────────────────────
 
-function s(d){claimSizeIfTaken();if(ws&&ws.readyState===1)ws.send(d)}
+// Typing takes the size back when another client changed it: the daemon
+// does it (`bento_core::pty::size_to_claim`).
+function s(d){if(ws&&ws.readyState===1)ws.send(d)}
 
 function sendInp(){
   const inp=document.getElementById('inp');
@@ -68,7 +70,6 @@ const ATTENTION_WORDS={bell:'te llama',waiting:'esperándote'};
 // (`ownSize`) cuando es el que se está usando: al abrir, al girar la pantalla y
 // al escribir.
 let ownSize=null,sharedSize=null;
-function sameSize(a,b){return !!a&&!!b&&a.rows===b.rows&&a.cols===b.cols}
 function drawAtSharedSize(){
   const grid=sharedSize||ownSize;
   if(term&&grid&&(term.rows!==grid.rows||term.cols!==grid.cols))term.resize(grid.cols,grid.rows);
@@ -79,9 +80,6 @@ function sendResize(){
   if(ws&&ws.readyState===1&&ownSize)
     ws.send(JSON.stringify({type:'resize',rows:ownSize.rows,cols:ownSize.cols}));
   drawAtSharedSize();
-}
-function claimSizeIfTaken(){
-  if(sharedSize&&ownSize&&!sameSize(sharedSize,ownSize))sendResize();
 }
 
 function connect(id){

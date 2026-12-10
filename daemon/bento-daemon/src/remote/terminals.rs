@@ -251,18 +251,26 @@ async fn bridge(socket: WebSocket, manager: PtyManager, id: String) {
         }
     });
 
+    // The size this client asked for: typing takes it back when someone else
+    // resized the terminal (`bento_core::pty::size_to_claim`).
+    let mut own: Option<(u16, u16)> = None;
+    let type_in = |own: Option<(u16, u16)>, text: &str| {
+        if let Some((rows, cols)) = bento_core::size_to_claim(own, manager.size(&id)) {
+            let _ = manager.resize(&id, rows, cols);
+        }
+        let _ = manager.write(&id, text);
+    };
     while let Some(Ok(message)) = receiver.next().await {
         match message {
             Message::Text(text) => match ToDaemon::read(&text) {
                 Some(ToDaemon::Resize { rows, cols }) => {
+                    own = Some((rows, cols));
                     let _ = manager.resize(&id, rows, cols);
                 }
-                None => {
-                    let _ = manager.write(&id, &text);
-                }
+                None => type_in(own, &text),
             },
             Message::Binary(bytes) => {
-                if let Ok(text) = std::str::from_utf8(&bytes) { let _ = manager.write(&id, text); }
+                if let Ok(text) = std::str::from_utf8(&bytes) { type_in(own, text); }
             }
             Message::Close(_) => break,
             _ => {}
