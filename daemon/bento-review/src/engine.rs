@@ -29,7 +29,7 @@ pub enum ReviewEvent {
     /// which already distinguishes an agent pass ("Agente 1/3 (codex)") from
     /// a slice of a large diff ("Batch 1/3") — calling both "pass N" claims
     /// three agents ran when one read the diff in three pieces.
-    Batch { index: usize, total: usize, label: String },
+    Batch { index: usize, total: usize, agent: String, label: String },
     /// Consolidating the reports into one.
     Synthesis,
     /// The session that can be resumed to ask follow-up questions.
@@ -393,7 +393,7 @@ async fn run_stages(
         }
         let stage = &plan.stages[index];
         index += 1;
-        let _ = tx.send(ReviewEvent::Batch { index, total, label: stage.label.clone() }).await;
+        let _ = tx.send(ReviewEvent::Batch { index, total, agent: stage.agent.clone(), label: stage.label.clone() }).await;
         match attempt {
             Ok((report, sid)) => {
                 if let Some(id) = sid {

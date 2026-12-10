@@ -165,9 +165,11 @@ function startReview(){
   const closeStream=()=>{reviewSse.close();reviewSse=null;};
   const keepBatch=()=>{if(batchBuf.trim())agentReports.push(batchBuf);batchBuf='';};
   const paintFinal=()=>{out.className='rv-md';out.innerHTML=mdToHtml(finalBuf);};
-  const stageLabel=({index,total})=>{
+  // The engine says who runs each stage: a plan is not one stage per agent
+  // (a large diff is sliced), so its position does not say it.
+  const stageLabel=({index,total,agent})=>{
     if(agents.length<=1)return 'Batch '+index+'/'+total;
-    return agentLabel(agents[index-1]||agents[0])+' · '+index+'/'+total;
+    return agentLabel(agent)+' · '+index+'/'+total;
   };
   const onEvent={
     // The whole document, assembled by the engine: replaces what was accumulated here.

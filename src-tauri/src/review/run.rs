@@ -131,8 +131,8 @@ async fn stream_review(app: &AppHandle, id: &str, request: serde_json::Value, te
             IpcLine::Stream(piece) => piece,
         };
         match piece {
-            StreamLine::Batch { index, total, label } => {
-                emit(app, id, "batch", json!({ "index": index, "total": total, "label": label }))
+            StreamLine::Batch { index, total, agent, label } => {
+                emit(app, id, "batch", json!({ "index": index, "total": total, "agent": agent, "label": label }))
             }
             StreamLine::Synthesis => emit(app, id, "synthesis", json!({})),
             StreamLine::Session { agent, id: session } => {

@@ -25,7 +25,7 @@ export interface ReviewEngineCallbacks {
   onRunId?: (runId: string) => void
 }
 
-interface BatchPayload { index: number; total: number; label: string }
+interface BatchPayload { index: number; total: number; agent: AgentType; label: string }
 
 /**
  * Rebuilds the runs the drawer renders from the engine's event stream.
@@ -102,10 +102,12 @@ export function runReviewOnEngine(
 
     void (async () => {
       await Promise.all([
-        on<BatchPayload>('batch', ({ index, total, label }) => {
+        on<BatchPayload>('batch', ({ index, total, agent, label }) => {
           const finished = collector.close()
           if (finished) callbacks.onRun(finished, collector.runs)
-          stageAgent = args.agents[index - 1] ?? stageAgent
+          // The engine says who runs the stage: a plan is not one stage per
+          // agent (a large diff is sliced), so its position does not say it.
+          stageAgent = agent
           collector.startStage(label, stageAgent)
           callbacks.onStatus(`${label} · ${index}/${total}`)
         }),

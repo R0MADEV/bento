@@ -158,7 +158,7 @@ describe('the review stream, already typed by the daemon', () => {
 
   it("renders the engine's document, not loose text", () => {
     const { send } = startWithStream()
-    send({ kind: 'batch', value: { index: 1, total: 1, label: 'Agente 1/1 (claude)' } })
+    send({ kind: 'batch', value: { index: 1, total: 1, agent: 'claude', label: 'Agente 1/1 (claude)' } })
     send({ kind: 'text', value: 'parcial' })
     send({ kind: 'document', value: '# Informe' })
     send({ kind: 'done' })

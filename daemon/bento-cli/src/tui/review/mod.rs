@@ -2217,9 +2217,9 @@ mod tests {
         // ran at all.
         let mut state = ReviewState::new("/repo".to_string());
 
-        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 1, total: 3, label: "Agente 1/3 (claude)".into() }));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 1, total: 3, agent: "claude".into(), label: "Agente 1/3 (claude)".into() }));
         state.handle_stream_event(ReviewEvent::Content("veredicto uno".into()));
-        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 2, total: 3, label: "Agente 2/3 (codex)".into() }));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 2, total: 3, agent: "codex".into(), label: "Agente 2/3 (codex)".into() }));
         state.handle_stream_event(ReviewEvent::Content("veredicto dos".into()));
 
         assert!(state.output.contains("claude"), "falta quién escribió el primero:\n{}", state.output);
@@ -2234,7 +2234,7 @@ mod tests {
         // agents having run — that is exactly the claim that cannot be made
         // from the screen otherwise.
         let mut state = ReviewState::new("/repo".to_string());
-        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 1, total: 3, label: "Batch 1/3".into() }));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 1, total: 3, agent: "claude".into(), label: "Batch 1/3".into() }));
 
         assert!(state.output.contains("Batch 1/3"));
         assert!(!state.output.to_lowercase().contains("agente"), "no hubo tres agentes:\n{}", state.output);
@@ -2252,7 +2252,7 @@ mod tests {
     fn a_single_pass_run_is_not_cluttered_with_a_heading() {
         // With one agent there is nothing to tell apart.
         let mut state = ReviewState::new("/repo".to_string());
-        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 1, total: 1, label: "Agente 1/1 (claude)".into() }));
+        state.handle_stream_event(ReviewEvent::Marker(StreamLine::Batch { index: 1, total: 1, agent: "claude".into(), label: "Agente 1/1 (claude)".into() }));
 
         assert!(state.output.is_empty(), "una sola pasada no necesita cabecera");
     }

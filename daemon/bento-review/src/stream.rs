@@ -11,8 +11,9 @@
 #[derive(Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum StreamLine {
-    /// Stage `index` of `total` starting, with the stage's own label.
-    Batch { index: usize, total: usize, label: String },
+    /// Stage `index` of `total` starting: the agent running it and the
+    /// stage's own label.
+    Batch { index: usize, total: usize, agent: String, label: String },
     /// The final verification pass.
     Synthesis,
     /// The session that can be resumed to ask follow-up questions.
@@ -46,16 +47,7 @@ pub fn parse_stream_line(line: &str) -> StreamLine {
         return StreamLine::Document(document.to_string());
     }
     if let Some(rest) = bracketed(line, "[BATCH:") {
-        // "index/total:label" — the label may contain colons of its own, so
-        // only the counts are split off.
-        if let Some((counts, label)) = rest.split_once(':') {
-            if let Some((index, total)) = counts.split_once('/') {
-                if let (Ok(index), Ok(total)) = (index.parse(), total.parse()) {
-                    return StreamLine::Batch { index, total, label: label.to_string() };
-                }
-            }
-        }
-        return StreamLine::Text(line.to_string());
+        return batch_of(rest).unwrap_or_else(|| StreamLine::Text(line.to_string()));
     }
     if let Some(id) = bracketed(line, "[RUN:") {
         return StreamLine::Run(id.to_string());
@@ -84,7 +76,7 @@ pub fn line_of(event: &crate::engine::ReviewEvent) -> String {
     match event {
         ReviewEvent::Content(text) => text.clone(),
         ReviewEvent::Tool(tool) => format!("[TOOL] {tool}"),
-        ReviewEvent::Batch { index, total, label } => format!("[BATCH:{index}/{total}:{label}]"),
+        ReviewEvent::Batch { index, total, agent, label } => format!("[BATCH:{index}/{total}:{agent}:{label}]"),
         ReviewEvent::Synthesis => "[SYNTHESIS]".to_string(),
         ReviewEvent::Session { agent, id } => format!("[SESSION:{agent}:{id}]"),
         ReviewEvent::Error(message) => format!("[ERROR] {message}"),
@@ -128,6 +120,20 @@ pub fn parse_ipc_line(line: &str) -> IpcLine {
     }
 }
 
+/// A stage marker's body, "index/total:agent:label". The label may contain
+/// colons of its own, so only the counts and the agent are split off.
+fn batch_of(body: &str) -> Option<StreamLine> {
+    let (counts, rest) = body.split_once(':')?;
+    let (agent, label) = rest.split_once(':')?;
+    let (index, total) = counts.split_once('/')?;
+    Some(StreamLine::Batch {
+        index: index.parse().ok()?,
+        total: total.parse().ok()?,
+        agent: agent.to_string(),
+        label: label.to_string(),
+    })
+}
+
 /// The body of a `[PREFIX…]` marker, if the line is one.
 fn bracketed<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
     line.strip_prefix(prefix)?.strip_suffix(']')
@@ -141,14 +147,14 @@ mod tests {
     fn what_is_written_reads_back_the_same() {
         use crate::engine::ReviewEvent;
         let events = [
-            ReviewEvent::Batch { index: 1, total: 2, label: "Agente 1/2 (claude)".into() },
+            ReviewEvent::Batch { index: 1, total: 2, agent: "claude".into(), label: "Agente 1/2 (claude)".into() },
             ReviewEvent::Session { agent: "claude".into(), id: "s-1".into() },
             ReviewEvent::Error("sin red".into()),
             ReviewEvent::Document("# Informe\nuno".into()),
         ];
         let read: Vec<StreamLine> = events.iter().map(|event| parse_stream_line(&line_of(event))).collect();
         assert_eq!(read, [
-            StreamLine::Batch { index: 1, total: 2, label: "Agente 1/2 (claude)".into() },
+            StreamLine::Batch { index: 1, total: 2, agent: "claude".into(), label: "Agente 1/2 (claude)".into() },
             StreamLine::Session { agent: "claude".into(), id: "s-1".into() },
             StreamLine::Error("sin red".into()),
             StreamLine::Document("# Informe\nuno".into()),
@@ -173,10 +179,10 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_marker_carries_its_counts_and_label() {
+    fn a_batch_marker_carries_its_counts_agent_and_label() {
         assert_eq!(
-            parse_stream_line("[BATCH:1/3:Agente 1/3 (claude)]"),
-            StreamLine::Batch { index: 1, total: 3, label: "Agente 1/3 (claude)".into() }
+            parse_stream_line("[BATCH:1/3:codex:Batch 1/3]"),
+            StreamLine::Batch { index: 1, total: 3, agent: "codex".into(), label: "Batch 1/3".into() }
         );
     }
 
@@ -184,8 +190,8 @@ mod tests {
     fn a_label_with_colons_survives_intact() {
         // Only the counts are split off; the label is whatever follows.
         assert_eq!(
-            parse_stream_line("[BATCH:1/2:algo: con dos puntos]"),
-            StreamLine::Batch { index: 1, total: 2, label: "algo: con dos puntos".into() }
+            parse_stream_line("[BATCH:1/2:claude:algo: con dos puntos]"),
+            StreamLine::Batch { index: 1, total: 2, agent: "claude".into(), label: "algo: con dos puntos".into() }
         );
     }
 
@@ -239,8 +245,8 @@ mod tests {
 
     #[test]
     fn a_line_travels_as_a_typed_event() {
-        let batch = serde_json::to_value(parse_stream_line("[BATCH:1/2:Agente 1/2 (claude)]")).expect("json");
-        assert_eq!(batch, serde_json::json!({ "kind": "batch", "value": { "index": 1, "total": 2, "label": "Agente 1/2 (claude)" } }));
+        let batch = serde_json::to_value(parse_stream_line("[BATCH:1/2:claude:Agente 1/2 (claude)]")).expect("json");
+        assert_eq!(batch, serde_json::json!({ "kind": "batch", "value": { "index": 1, "total": 2, "agent": "claude", "label": "Agente 1/2 (claude)" } }));
         let text = serde_json::to_value(parse_stream_line("## Informe")).expect("json");
         assert_eq!(text, serde_json::json!({ "kind": "text", "value": "## Informe" }));
         let done = serde_json::to_value(parse_stream_line("[DONE]")).expect("json");
