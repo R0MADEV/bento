@@ -1,0 +1,59 @@
+package dev.bento.mobile.domain
+
+import kotlinx.serialization.Serializable
+
+/** A project of the Tasks panel and its tasks, as the daemon lists them (`mobile/contract/tasks.json`). */
+@Serializable
+data class TaskProject(val repo: String, val name: String, val tasks: List<Task>)
+
+/** A task: a worktree of the project, with the badges its row carries. */
+@Serializable
+data class Task(
+    val path: String,
+    val branch: String? = null,
+    val isMain: Boolean,
+    /** Whether a container of its stack is running. */
+    val running: Boolean,
+    val badges: List<TaskBadge>,
+)
+
+/** A badge, worked out by the daemon; the app only words it. A [kind] it does not know
+ *  yet is left unpainted rather than failing the list. */
+@Serializable
+data class TaskBadge(
+    val kind: String,
+    val ahead: Int = 0,
+    val behind: Int = 0,
+    val count: Int = 0,
+    /** A stopped rebase's step, when git says how far it went. */
+    val current: Int? = null,
+    val total: Int? = null,
+)
+
+/** A file the task changed and has not committed (`mobile/contract/task-changes.json`). Its
+ *  lines are asked for apart, when it is unfolded. */
+@Serializable
+data class TaskChange(
+    val path: String,
+    /** `untracked`, `staged + modified`, `staged` or `unstaged`. */
+    val state: String,
+    val added: Int,
+    val removed: Int,
+)
+
+/** One line of a diff (`mobile/contract/task-file.json`), numbered by the daemon as every client numbers it: a removed line
+ *  has no [newNo], an added one no [oldNo]. [kind] is `hunk`, `context`, `added` or `removed`;
+ *  [tokens] is its code cut by kind, to colour (none on a hunk line). */
+@Serializable
+data class DiffLine(
+    val kind: String,
+    val oldNo: Int? = null,
+    val newNo: Int? = null,
+    val text: String,
+    val tokens: List<CodeToken> = emptyList(),
+)
+
+/** A piece of a line of code and what it is: `keyword`, `string`, `comment`, `number`,
+ *  `title` (a function's, type's or tag's name) or `plain`. */
+@Serializable
+data class CodeToken(val kind: String, val text: String)

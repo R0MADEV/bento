@@ -37,6 +37,12 @@ pub fn with_added(repos: &[String], repo: &str) -> Vec<String> {
     repos
 }
 
+/// What a project is called: the last folder of its path, as every client
+/// names it.
+pub fn project_name(repo: &str) -> &str {
+    repo.trim_end_matches('/').rsplit('/').next().unwrap_or(repo)
+}
+
 pub fn list() -> Option<Vec<String>> {
     repos_path().and_then(|path| list_in(&path))
 }
@@ -62,6 +68,13 @@ mod tests {
         assert_eq!(with_added(&repos, "/r/bento/"), vec!["/r/deitu", "/r/bento"]);
         assert_eq!(with_added(&repos, " /r/deitu "), repos, "already there");
         assert_eq!(with_added(&repos, "  "), repos, "nothing to add");
+    }
+
+    #[test]
+    fn a_project_is_called_by_its_folder() {
+        assert_eq!(project_name("/r/bento/"), "bento");
+        assert_eq!(project_name("/r/deitu"), "deitu");
+        assert_eq!(project_name("solo"), "solo");
     }
 
     #[test]

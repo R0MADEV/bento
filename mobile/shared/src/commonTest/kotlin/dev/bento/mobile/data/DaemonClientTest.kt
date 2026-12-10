@@ -1,0 +1,194 @@
+package dev.bento.mobile.data
+
+import dev.bento.mobile.domain.DaemonError
+import dev.bento.mobile.domain.JiraBoard
+import dev.bento.mobile.domain.Pairing
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlin.test.Test
+import kotlinx.io.IOException
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.test.runTest
+
+class DaemonClientTest {
+    private val pairing = Pairing(baseUrl = "http://100.64.0.7:7878", token = "s3cret")
+    private val requests = mutableListOf<HttpRequestData>()
+
+    private fun client(answer: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData) =
+        DaemonClient(pairing, MockEngine { request -> requests += request; answer(request) })
+
+    private fun MockRequestHandleScope.json(body: String, status: HttpStatusCode = HttpStatusCode.OK) =
+        respond(body, status, headersOf("Content-Type", "application/json"))
+
+    @Test
+    fun theTerminalsAreAskedForWithTheToken() = runTest {
+        val terminals = client {
+            json("""[{"id":"pty-1","title":"zsh","cwd":"/u/bento","branch":null,"agent":null,"scope":null,"later":1}]""")
+        }.list()
+
+        assertEquals(listOf("pty-1"), terminals.map { it.id })
+        assertEquals(HttpMethod.Get, requests.single().method)
+        assertEquals("http://100.64.0.7:7878/api/terminals?token=s3cret", requests.single().url.toString())
+    }
+
+    @Test
+    fun openingOneAnswersWithItsId() = runTest {
+        val id = client { json("""{"id":"pty-mobile-9"}""") }.open()
+
+        assertEquals("pty-mobile-9", id)
+        assertEquals(HttpMethod.Post, requests.single().method)
+        assertEquals("/api/terminals", requests.single().url.encodedPath)
+    }
+
+    @Test
+    fun aTasksTerminalsAreListedAndOpenedByItsFolder() = runTest {
+        val daemon = client { request ->
+            if (request.method == HttpMethod.Post) json("""{"id":"pty-mobile-3"}""") else json("[]")
+        }
+
+        daemon.list(task = "/u/bento-login")
+        daemon.open(task = "/u/bento-login")
+        daemon.list()
+
+        assertEquals(listOf("/u/bento-login", "/u/bento-login", null), requests.map { it.url.parameters["task"] })
+    }
+
+    @Test
+    fun theTasksComeGroupedByProject() = runTest {
+        val projects = client {
+            json("""[{"repo":"/u/bento","name":"bento","tasks":[{"path":"/u/bento","branch":"main","isMain":true,"running":false,"badges":[{"kind":"clean"}]}]}]""")
+        }.projects()
+
+        assertEquals("bento", projects.single().name)
+        assertEquals("main", projects.single().tasks.single().branch)
+        assertEquals("http://100.64.0.7:7878/api/tasks?token=s3cret", requests.single().url.toString())
+    }
+
+    @Test
+    fun aReadThatLosesItsConnectionIsAskedOnceMore() = runTest {
+        // A kept-alive connection can die while the app sits idle; the next read must not fail for it.
+        var calls = 0
+        val terminals = client {
+            calls++
+            if (calls == 1) throw IOException("unexpected end of stream")
+            json("[]")
+        }.list()
+
+        assertEquals(emptyList(), terminals)
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun openingATerminalIsNotRepeatedWhenItsConnectionIsLost() = runTest {
+        // The daemon may have opened it already: asking again could open a second one.
+        assertFailsWith<DaemonError.Unreachable> { client { throw IOException("unexpected end of stream") }.open() }
+
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun aTasksChangesAreAskedForByItsFolder() = runTest {
+        val changes = client {
+            json("""[{"path":"a.ts","state":"unstaged","added":1,"removed":0}]""")
+        }.changes(task = "/u/bento-login")
+
+        assertEquals("a.ts", changes.single().path)
+        assertEquals("/api/tasks/changes", requests.single().url.encodedPath)
+        assertEquals("/u/bento-login", requests.single().url.parameters["task"])
+    }
+
+    @Test
+    fun aFilesLinesAreAskedForByTheTaskAndThePath() = runTest {
+        val lines = client { json("""[{"kind":"added","oldNo":null,"newNo":1,"text":"x","tokens":[]}]""") }
+            .fileDiff(task = "/u/bento-login", path = "src/a b.ts")
+
+        assertEquals("x", lines.single().text)
+        assertEquals("/api/tasks/changes/file", requests.single().url.encodedPath)
+        assertEquals("src/a b.ts", requests.single().url.parameters["path"])
+        assertEquals("/u/bento-login", requests.single().url.parameters["task"])
+    }
+
+    @Test
+    fun aJiraBoardIsAskedForByAccountBoardAndWhose() = runTest {
+        val daemon = client { json("""{"lanes":[],"people":[],"me":null}""") }
+
+        daemon.board(account = "acme", board = null, assignee = null)
+        daemon.board(account = "acme", board = 7, assignee = "a-1")
+
+        assertEquals(listOf(null, "7"), requests.map { it.url.parameters["board"] })
+        assertEquals(listOf(null, "a-1"), requests.map { it.url.parameters["assignee"] })
+        assertEquals("/api/jira/board", requests.first().url.encodedPath)
+        assertEquals("acme", requests.first().url.parameters["account"])
+    }
+
+    @Test
+    fun movingAnIssueAndCommentingOnItArePosts() = runTest {
+        val daemon = client { respond("", HttpStatusCode.NoContent) }
+
+        daemon.move(account = "acme", key = "DEITU-12", transition = "31")
+        daemon.comment(account = "acme", key = "DEITU-12", text = "listo")
+
+        assertEquals(listOf(HttpMethod.Post, HttpMethod.Post), requests.map { it.method })
+        assertEquals(listOf("/api/jira/transition", "/api/jira/comment"), requests.map { it.url.encodedPath })
+        assertEquals("31", requests.first().url.parameters["transition"])
+        assertEquals("listo", (requests.last().body as io.ktor.http.content.TextContent).text)
+    }
+
+    @Test
+    fun boardsAreSearchedByName() = runTest {
+        client { json("[]") }.boards(account = "acme", filter = "COMMS")
+
+        assertEquals("/api/jira/boards", requests.single().url.encodedPath)
+        assertEquals("COMMS", requests.single().url.parameters["filter"])
+    }
+
+    @Test
+    fun aBoardChosenIsKeptForEveryClientAndNoneIsTheOpenIssues() = runTest {
+        val daemon = client { respond("", HttpStatusCode.NoContent) }
+
+        daemon.choose(account = "acme", board = JiraBoard(12, "COMMS DEV"))
+        daemon.choose(account = "acme", board = null)
+
+        assertEquals(listOf(HttpMethod.Post, HttpMethod.Post), requests.map { it.method })
+        assertEquals("/api/jira/choice", requests.first().url.encodedPath)
+        assertEquals(listOf("12", null), requests.map { it.url.parameters["board"] })
+        assertEquals("COMMS DEV", requests.first().url.parameters["name"])
+    }
+
+    @Test
+    fun aMoveThatLosesItsConnectionIsNotSentAgain() = runTest {
+        // It may have moved already: a second one could move it twice.
+        assertFailsWith<DaemonError.Unreachable> {
+            client { throw IOException("unexpected end of stream") }.move(account = "acme", key = "DEITU-12", transition = "31")
+        }
+
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun closingOneNamesItInThePath() = runTest {
+        client { respond("", HttpStatusCode.NoContent) }.close("pty/1")
+
+        assertEquals(HttpMethod.Delete, requests.single().method)
+        assertEquals("/api/terminals/pty%2F1", requests.single().url.encodedPath)
+    }
+
+    @Test
+    fun aWrongTokenIsToldApartFromOtherFailures() = runTest {
+        assertFailsWith<DaemonError.Unauthorized> { client { respond("unauthorized", HttpStatusCode.Unauthorized) }.list() }
+        val failed = assertFailsWith<DaemonError.Failed> { client { respond("boom", HttpStatusCode.InternalServerError) }.list() }
+        assertEquals(500, failed.status)
+    }
+
+    @Test
+    fun aDaemonThatCannotBeReachedSaysSo() = runTest {
+        assertFailsWith<DaemonError.Unreachable> { client { throw IllegalStateException("connection refused") }.list() }
+    }
+}

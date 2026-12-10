@@ -1,0 +1,19 @@
+{
+  "key": "DEITU-12",
+  "summary": "Login con SSO",
+  "status": "In Progress",
+  "statusCategory": "indeterminate",
+  "url": "https://acme.atlassian.net/browse/DEITU-12",
+  "assignee": "Ana",
+  "reporter": "Luis",
+  "priority": "High",
+  "sprint": "Sprint 7",
+  "estimate": "2h",
+  "description": "**Retener:** re-INVITE en `Sip.ts:488`",
+  "comments": [
+    { "author": "Luis", "created": "2026-12-01T10:00:00.000+0100", "body": "es *muy* claro" }
+  ],
+  "transitions": [
+    { "id": "31", "name": "Done", "toId": "10002", "toName": "Done", "toCategory": "done" }
+  ]
+}

@@ -1,0 +1,14 @@
+*.iml
+.kotlin
+.gradle
+**/build/
+xcuserdata
+local.properties
+.idea
+.DS_Store
+captures
+*.xcodeproj/*
+!*.xcodeproj/project.pbxproj
+!*.xcodeproj/xcshareddata/
+!*.xcodeproj/project.xcworkspace/
+**/xcshareddata/WorkspaceSettings.xcsettings

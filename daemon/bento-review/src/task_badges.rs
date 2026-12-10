@@ -34,8 +34,10 @@ pub enum TaskBadge {
 }
 
 /// What a row needs to know to be badged. What a client does not know (the
-/// CLI does not read backups) is left out and counts as nothing to show.
-#[derive(Clone, Debug, Default, Deserialize)]
+/// daemon does not ask GitHub for pull requests) is left out and counts as
+/// nothing to show. The daemon puts it together (`tasks.overview`); clients
+/// read it from there.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/", optional_fields))]
@@ -54,6 +56,23 @@ pub struct TaskFacts {
     pub rebase_current: Option<u32>,
     pub rebase_total: Option<u32>,
     pub backup_differs: bool,
+}
+
+impl TaskFacts {
+    /// Adds what the worktree on disk says: a rebase stopped halfway, and a
+    /// backup the branch has moved away from. What cannot be read counts as
+    /// nothing to show.
+    pub fn with_worktree_state(self, cwd: &str) -> TaskFacts {
+        let rebase = crate::rebase::status(cwd).ok().filter(|status| status.active);
+        let backup_differs = crate::backup::status(cwd).is_ok_and(|backup| backup.available && backup.different == Some(true));
+        TaskFacts {
+            rebase_active: rebase.is_some(),
+            rebase_current: rebase.as_ref().and_then(|status| status.current),
+            rebase_total: rebase.as_ref().and_then(|status| status.total),
+            backup_differs,
+            ..self
+        }
+    }
 }
 
 pub fn task_badges(facts: &TaskFacts) -> Vec<TaskBadge> {
@@ -226,5 +245,46 @@ mod tests {
     fn facts_read_from_the_app_s_json_with_gaps() {
         let facts: TaskFacts = serde_json::from_value(serde_json::json!({ "changes": 2, "upstreamState": "behind", "upstreamBehind": 1 })).unwrap();
         assert_eq!(task_badges(&facts), [TaskBadge::RemoteAhead { count: 1 }, TaskBadge::Changes { count: 2 }]);
+    }
+
+    /// The worktree on disk says whether a rebase stopped halfway and whether
+    /// the branch moved away from its last backup.
+    #[test]
+    fn the_worktree_tells_a_backup_that_differs() {
+        use crate::test_support::{commit_file, repo};
+        let repo = repo("facts-backup");
+        commit_file(&repo.0, "one\n", "one");
+        let path = repo.0.to_str().unwrap();
+        let untouched = facts().with_worktree_state(path);
+        assert!(!untouched.backup_differs && !untouched.rebase_active);
+
+        crate::backup::create_history_backup(path).unwrap();
+        assert!(!facts().with_worktree_state(path).backup_differs, "a backup where the branch is says nothing");
+        commit_file(&repo.0, "two\n", "two");
+        assert!(facts().with_worktree_state(path).backup_differs);
+    }
+
+    #[test]
+    fn the_worktree_tells_a_rebase_stopped_on_a_conflict() {
+        use crate::test_support::{commit_file, repo, run};
+        let repo = repo("facts-rebase");
+        commit_file(&repo.0, "shared\n", "root");
+        let base = run(&repo.0, &["rev-parse", "--abbrev-ref", "HEAD"]);
+        run(&repo.0, &["branch", "task"]);
+        commit_file(&repo.0, "base version\n", "base change");
+        run(&repo.0, &["checkout", "-q", "task"]);
+        commit_file(&repo.0, "task version\n", "task change");
+        let _ = std::process::Command::new("git").arg("-C").arg(&repo.0).args(["rebase", "-i", base.trim()]).env("GIT_SEQUENCE_EDITOR", "true").output();
+
+        let stopped = facts().with_worktree_state(repo.0.to_str().unwrap());
+        assert!(stopped.rebase_active);
+        assert_eq!((stopped.rebase_current, stopped.rebase_total), (Some(1), Some(1)));
+        run(&repo.0, &["rebase", "--abort"]);
+    }
+
+    #[test]
+    fn what_cannot_be_read_counts_as_nothing_to_show() {
+        let unread = facts().with_worktree_state("/nowhere/at/all");
+        assert!(!unread.backup_differs && !unread.rebase_active);
     }
 }

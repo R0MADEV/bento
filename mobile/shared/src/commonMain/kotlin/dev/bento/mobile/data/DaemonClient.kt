@@ -1,0 +1,152 @@
+package dev.bento.mobile.data
+
+import dev.bento.mobile.domain.DaemonError
+import dev.bento.mobile.domain.DiffLine
+import dev.bento.mobile.domain.Jira
+import dev.bento.mobile.domain.JiraAccount
+import dev.bento.mobile.domain.JiraBoard
+import dev.bento.mobile.domain.JiraIssueView
+import dev.bento.mobile.domain.JiraBoardView
+import dev.bento.mobile.domain.Pairing
+import dev.bento.mobile.domain.TaskChange
+import dev.bento.mobile.domain.TaskProject
+import dev.bento.mobile.domain.Tasks
+import dev.bento.mobile.domain.Terminal
+import dev.bento.mobile.domain.TerminalConnector
+import dev.bento.mobile.domain.TerminalLink
+import dev.bento.mobile.domain.Terminals
+import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.call.body
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
+import io.ktor.http.encodeURLParameter
+import io.ktor.http.isSuccess
+import io.ktor.serialization.kotlinx.json.json
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** The answer to opening a terminal (`mobile/contract/opened.json`). */
+@Serializable
+internal data class Opened(val id: String)
+
+private const val CONNECT_TIMEOUT_MS = 8_000L
+
+/** The daemon's HTTP API and terminal sockets, as the [Terminals] and [TerminalConnector]
+ *  the screens use. The engine is the platform's unless one is given (the tests'). */
+class DaemonClient(private val pairing: Pairing, engine: HttpClientEngine? = null) : Terminals, Tasks, Jira, TerminalConnector {
+    private val http: HttpClient = if (engine == null) HttpClient { defaults() } else HttpClient(engine) { defaults() }
+
+    override suspend fun list(task: String?): List<Terminal> = callAgain { get(api("terminals")) { auth(); parameter("task", task) } }.body()
+
+    override suspend fun open(task: String?): String = call { post(api("terminals")) { auth(); parameter("task", task) } }.body<Opened>().id
+
+    override suspend fun projects(): List<TaskProject> = callAgain { get(api("tasks")) { auth() } }.body()
+
+    override suspend fun changes(task: String): List<TaskChange> =
+        callAgain { get(api("tasks/changes")) { auth(); parameter("task", task) } }.body()
+
+    override suspend fun fileDiff(task: String, path: String): List<DiffLine> =
+        callAgain { get(api("tasks/changes/file")) { auth(); parameter("task", task); parameter("path", path) } }.body()
+
+    override suspend fun close(id: String) {
+        callAgain { delete(api("terminals/${id.encodeURLParameter()}")) { auth() } }
+    }
+
+    override suspend fun accounts(): List<JiraAccount> = callAgain { get(api("jira/accounts")) { auth() } }.body()
+
+    override suspend fun boards(account: String, filter: String): List<JiraBoard> =
+        callAgain { get(api("jira/boards")) { auth(); parameter("account", account); parameter("filter", filter.ifBlank { null }) } }.body()
+
+    override suspend fun board(account: String, board: Long?, assignee: String?): JiraBoardView = callAgain {
+        get(api("jira/board")) {
+            auth()
+            parameter("account", account)
+            parameter("board", board)
+            parameter("assignee", assignee)
+        }
+    }.body()
+
+    // Saying the same choice twice keeps the same: it can be sent again.
+    override suspend fun choose(account: String, board: JiraBoard?) {
+        callAgain { post(api("jira/choice")) { auth(); parameter("account", account); parameter("board", board?.id); parameter("name", board?.name) } }
+    }
+
+    override suspend fun issue(account: String, key: String): JiraIssueView =
+        callAgain { get(api("jira/issue")) { auth(); parameter("account", account); parameter("key", key) } }.body()
+
+    // Writes are sent once: one lost on the way may have been done already.
+    override suspend fun move(account: String, key: String, transition: String) {
+        call { post(api("jira/transition")) { auth(); parameter("account", account); parameter("key", key); parameter("transition", transition) } }
+    }
+
+    override suspend fun comment(account: String, key: String, text: String) {
+        call {
+            post(api("jira/comment")) {
+                auth()
+                parameter("account", account)
+                parameter("key", key)
+                setBody(TextContent(text, ContentType.Text.Plain))
+            }
+        }
+    }
+
+    /** Lets go of the connections; the client is not used after. */
+    fun close() = http.close()
+
+    override suspend fun connect(id: String): TerminalLink {
+        val session = reaching { http.webSocketSession(pairing.socketUrl(id)) }
+        return SocketLink(session)
+    }
+
+    private fun api(path: String) = "${pairing.baseUrl}/api/$path"
+
+    private fun HttpRequestBuilder.auth() = parameter("token", pairing.token)
+
+    /** Sends a request and turns what can go wrong into a [DaemonError]. */
+    private suspend fun call(request: suspend HttpClient.() -> HttpResponse): HttpResponse {
+        val response = reaching { http.request() }
+        if (response.status == HttpStatusCode.Unauthorized) throw DaemonError.Unauthorized()
+        if (!response.status.isSuccess()) throw DaemonError.Failed(response.status.value)
+        return response
+    }
+
+    /** [call] for a request that does the same however many times it arrives: a connection
+     *  kept alive while the app sat idle can be dead by the next request, so one lost on the
+     *  way is sent once more, on a new one. Opening a terminal is not such a request. */
+    private suspend fun callAgain(request: suspend HttpClient.() -> HttpResponse): HttpResponse = try {
+        call(request)
+    } catch (_: DaemonError.Unreachable) {
+        call(request)
+    }
+
+    private suspend fun <T> reaching(block: suspend () -> T): T = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        throw DaemonError.Unreachable(failure)
+    }
+
+    private fun HttpClientConfig<*>.defaults() {
+        // Tolerant at run time: a field the daemon adds later must not break an older app.
+        // The contract test is the strict one.
+        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+        install(WebSockets)
+        install(HttpTimeout) { connectTimeoutMillis = CONNECT_TIMEOUT_MS }
+    }
+}

@@ -1,7 +1,7 @@
 mod docker;
 mod review;
 mod tasks;
-mod task_overview;
+pub(crate) mod task_overview;
 
 use crate::remote::RemoteControl;
 use bento_core::{OpenOptions, PtyEvent, PtyManager};

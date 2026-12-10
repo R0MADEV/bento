@@ -1,0 +1,28 @@
+[
+  {
+    "repo": "/Users/ana/code/bento",
+    "name": "bento",
+    "tasks": [
+      {
+        "path": "/Users/ana/code/bento",
+        "branch": "main",
+        "isMain": true,
+        "running": false,
+        "badges": [{ "kind": "clean" }]
+      },
+      {
+        "path": "/Users/ana/code/bento-login",
+        "branch": "feat/login",
+        "isMain": false,
+        "running": true,
+        "badges": [
+          { "kind": "aheadBehind", "ahead": 2, "behind": 1 },
+          { "kind": "rebase", "current": 2, "total": 5 },
+          { "kind": "unpublished" },
+          { "kind": "backup" },
+          { "kind": "changes", "count": 3 }
+        ]
+      }
+    ]
+  }
+]

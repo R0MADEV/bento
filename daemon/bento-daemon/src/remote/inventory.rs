@@ -11,7 +11,11 @@ use axum::{
 use bento_core::PtyManager;
 use serde_json::json;
 
+use bento_review::task_badges::task_badges;
+
+use super::wire::{TaskProject, TaskSummary};
 use super::{authorized, git_branch, Auth, RemoteState};
+use crate::ipc::task_overview::{overview, TaskOverview};
 
 // ── /api/projects ─────────────────────────────────────────────────────────────
 
@@ -45,21 +49,45 @@ pub(super) async fn docker_handler(
     Json(bento_docker::list()).into_response()
 }
 
-/// Las tareas (worktrees) de un proyecto: en qué rama está cada una y sobre
-/// qué commit. Solo lectura — crear, borrar o rebasear una tarea se queda en
-/// la app, donde hay confirmaciones y deshacer.
+/// Every project's tasks, as the Tasks panel lists them: the projects are the
+/// ones shared with the app (`~/.bento/task-repos.json`), each task with its
+/// badges worked out. Read only: making, deleting or rebasing a task stays in
+/// the app, where there are confirmations and undo.
 pub(super) async fn tasks_handler(
     State(state): State<Arc<RemoteState>>,
     Query(auth): Query<Auth>,
-    Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
     if !authorized(&state, &auth) {
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
-    let Some(cwd) = params.get("cwd").filter(|c| !c.is_empty()) else {
-        return (StatusCode::BAD_REQUEST, "missing cwd").into_response();
-    };
-    Json(bento_review::worktrees::list(cwd)).into_response()
+    // Several `git`s per task: off the async workers.
+    let listed = tokio::task::spawn_blocking(|| {
+        let repos = bento_core::task_repos::list().unwrap_or_default();
+        let containers = bento_docker::list();
+        task_projects(&repos, |repo| overview(repo, &containers))
+    })
+    .await;
+    match listed {
+        Ok(projects) => Json(projects).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
+/// `repos` with their tasks, as `overview_of` reads them.
+fn task_projects(repos: &[String], overview_of: impl Fn(&str) -> Vec<TaskOverview>) -> Vec<TaskProject> {
+    repos
+        .iter()
+        .map(|repo| TaskProject {
+            repo: repo.clone(),
+            name: bento_core::task_repos::project_name(repo).to_string(),
+            tasks: overview_of(repo).into_iter().map(summary).collect(),
+        })
+        .collect()
+}
+
+fn summary(row: TaskOverview) -> TaskSummary {
+    let badges = task_badges(&row.facts);
+    TaskSummary { path: row.task.path, branch: row.task.branch, is_main: row.task.is_main, running: row.running, badges }
 }
 
 pub(super) async fn projects_handler(
@@ -70,4 +98,46 @@ pub(super) async fn projects_handler(
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
     Json(list_projects(&state.manager)).into_response()
+}
+
+/// Whether `path` is one of the tasks of the projects shared with the app.
+pub(super) fn is_known_task(path: &str) -> bool {
+    let repos = bento_core::task_repos::list().unwrap_or_default();
+    repos.iter().any(|repo| bento_review::worktrees::list(repo).iter().any(|task| task.path == path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bento_review::tasks::{Task, TaskStatus, Upstream};
+
+    fn overview(path: &str, changes: u32, behind: u32) -> TaskOverview {
+        let task = Task {
+            path: path.into(),
+            branch: Some("feat/login".into()),
+            head: "abc123".into(),
+            is_main: false,
+            status: TaskStatus { total: changes, ..TaskStatus::default() },
+            upstream: Upstream { state: "behind".into(), behind: 1, ..Upstream::default() },
+        };
+        TaskOverview::new(task, 0, behind, true)
+    }
+
+    #[test]
+    fn each_project_is_named_by_its_folder_and_its_tasks_carry_their_badges() {
+        let repos = vec!["/r/bento/".to_string()];
+
+        let projects = task_projects(&repos, |repo| vec![overview(&format!("{repo}login"), 4, 2)]);
+
+        let listed = serde_json::to_value(&projects).unwrap();
+        assert_eq!(listed[0]["name"], "bento");
+        assert_eq!(listed[0]["tasks"][0]["path"], "/r/bento/login");
+        assert_eq!(listed[0]["tasks"][0]["running"], true);
+        let badges = json!([
+            { "kind": "aheadBehind", "ahead": 0, "behind": 2 },
+            { "kind": "remoteAhead", "count": 1 },
+            { "kind": "changes", "count": 4 },
+        ]);
+        assert_eq!(listed[0]["tasks"][0]["badges"], badges);
+    }
 }

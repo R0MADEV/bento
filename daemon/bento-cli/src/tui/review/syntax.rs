@@ -1,46 +1,23 @@
 //! Resaltado del código dentro del diff.
 //!
-//! Con `syntect`, las mismas definiciones que usa Sublime: reconoce el
-//! lenguaje de verdad en vez de buscar palabras en una lista, así que
-//! distingue un tipo de una función y cubre las decenas de lenguajes que trae
-//! —JSON, CSS, Markdown, SQL, YAML…—, no los cuatro que teníamos a mano.
-//!
-//! Las sintaxis y el tema se cargan una vez: hacerlo por línea cuesta cientos
-//! de milisegundos, y esto se pinta en cada frame.
+//! Qué es cada trozo (palabra clave, cadena, comentario…) lo dice el core
+//! (`bento_syntax`), el mismo que trocea el código que el daemon manda al
+//! móvil; aquí solo se elige el color de cada clase, el del escritorio.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::OnceLock;
 
+use bento_syntax::TokenKind;
 use ratatui::style::Color;
-use syntect::easy::HighlightLines;
-use syntect::highlighting::{Theme, ThemeSet};
-use syntect::parsing::SyntaxSet;
 
-struct Syntaxes {
-    set: SyntaxSet,
-    theme: Theme,
-}
-
-fn syntaxes() -> &'static Syntaxes {
-    static SYNTAXES: OnceLock<Syntaxes> = OnceLock::new();
-    SYNTAXES.get_or_init(|| Syntaxes {
-        set: SyntaxSet::load_defaults_newlines(),
-        // Oscuro y de contraste suave, para que el resaltado no compita con
-        // el verde y el rojo del diff, que son los que dicen qué cambió.
-        theme: ThemeSet::load_defaults().themes["base16-ocean.dark"].clone(),
-    })
-}
-
-/// El código partido en trozos con su color. Un lenguaje que `syntect` no
+/// El código partido en trozos con su color. Un lenguaje que el core no
 /// conozca sale de una pieza y sin color, que es mejor que pintarlo mal.
 pub(in crate::tui) fn tokens(code: &str, path: &str) -> Vec<(Option<Color>, String)> {
-    let extension = closest_known(path.rsplit_once('.').map(|(_, e)| e).unwrap_or(""));
-    let key = (extension.to_string(), code.to_string());
+    let key = (extension_of(path).to_string(), code.to_string());
     if let Some(known) = TOKENS.with(|memo| memo.borrow().get(&key).cloned()) {
         return known;
     }
-    let tokens = highlight(code, extension);
+    let tokens: Vec<_> = bento_syntax::tokens(code, path).into_iter().map(|token| (colour_of(token.kind), token.text)).collect();
     TOKENS.with(|memo| {
         let mut memo = memo.borrow_mut();
         if memo.len() >= MEMO_LINES {
@@ -60,31 +37,21 @@ thread_local! {
     static TOKENS: RefCell<Memo> = RefCell::new(HashMap::new());
 }
 
-fn highlight(code: &str, extension: &str) -> Vec<(Option<Color>, String)> {
-    let Syntaxes { set, theme } = syntaxes();
-    let Some(syntax) = set.find_syntax_by_extension(extension) else {
-        return vec![(None, code.to_string())];
-    };
-    let mut lines = HighlightLines::new(syntax, theme);
-    match lines.highlight_line(code, set) {
-        Ok(pieces) => pieces
-            .into_iter()
-            .map(|(style, text)| {
-                let color = style.foreground;
-                (Some(Color::Rgb(color.r, color.g, color.b)), text.to_string())
-            })
-            .collect(),
-        Err(_) => vec![(None, code.to_string())],
-    }
+fn extension_of(path: &str) -> &str {
+    path.rsplit_once('.').map(|(_, extension)| extension).unwrap_or("")
 }
 
-/// The extension to read a file with: its own, or for a language `syntect`
-/// does not ship, the closest one it does. TypeScript and JSX are JavaScript
-/// with more on top, and read as it far better than as plain text.
-fn closest_known(extension: &str) -> &str {
-    match extension {
-        "ts" | "tsx" | "mts" | "cts" | "jsx" | "mjs" | "cjs" => "js",
-        other => other,
+/// The desktop's colour for each kind (`.hljs-*` in its styles), but strings:
+/// the desktop's string green is the CLI's added-line `+`, and only the sign
+/// goes that green here. Plain text keeps the terminal's.
+fn colour_of(kind: TokenKind) -> Option<Color> {
+    match kind {
+        TokenKind::Keyword => Some(Color::Rgb(0xbb, 0x9a, 0xf7)),
+        TokenKind::String => Some(Color::Rgb(0xa3, 0xbe, 0x8c)),
+        TokenKind::Comment => Some(Color::Rgb(0x56, 0x5f, 0x89)),
+        TokenKind::Number => Some(Color::Rgb(0xff, 0x9e, 0x64)),
+        TokenKind::Title => Some(Color::Rgb(0x7a, 0xa2, 0xf7)),
+        TokenKind::Plain => None,
     }
 }
 

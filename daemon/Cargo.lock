@@ -168,11 +168,11 @@ dependencies = [
  "bento-notes",
  "bento-review",
  "bento-sessions",
+ "bento-syntax",
  "crossterm",
  "libc",
  "ratatui",
  "serde_json",
- "syntect",
  "tokio",
  "tokio-stream",
  "unicode-width",
@@ -199,9 +199,11 @@ dependencies = [
  "axum",
  "bento-core",
  "bento-docker",
+ "bento-jira",
  "bento-notes",
  "bento-review",
  "bento-sessions",
+ "bento-syntax",
  "futures-util",
  "getrandom 0.2.17",
  "serde",
@@ -267,6 +269,14 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "bento-syntax"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "syntect",
 ]
 
 [[package]]

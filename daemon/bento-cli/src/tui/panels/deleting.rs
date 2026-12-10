@@ -18,7 +18,7 @@ impl Panel {
             self.status = t("La carpeta del repo no es una tarea: no se elimina").into();
             return;
         }
-        let deleting = Deleting { repo: row.repo.clone(), path: row.path.clone(), branch: row.branch.clone(), changes: row.changes };
+        let deleting = Deleting { repo: row.repo.clone(), path: row.path.clone(), branch: row.branch.clone(), changes: row.facts.changes };
         tasks.deleting = Some(deleting);
     }
 

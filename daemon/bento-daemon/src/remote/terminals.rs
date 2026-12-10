@@ -10,25 +10,31 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
-use serde_json::json;
 use std::sync::Arc;
 
 use bento_core::{PtyEvent, PtyManager};
 use tokio::sync::broadcast;
 
+use super::wire::{FromDaemon, Opened, TerminalSummary, ToDaemon};
+use super::inventory::is_known_task;
 use super::{authorized, git_branch, Auth, RemoteState};
 
+/// The general terminals, or with `task` the ones docked to that task: a
+/// terminal is listed only where it belongs (`bento_core::belongs`).
 pub(super) async fn terminals(
     State(state): State<Arc<RemoteState>>,
     Query(auth): Query<Auth>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
     if !authorized(&state, &auth) {
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
+    let task = params.get("task").map(String::as_str);
     let list: Vec<_> = state
         .manager
         .list()
         .into_iter()
+        .filter(|info| bento_core::belongs(info.scope.as_deref(), task))
         .map(|info| {
             // An agent's folder and branch win over the ones the terminal was
             // born in: it is what the app and the CLI show too.
@@ -39,7 +45,7 @@ pub(super) async fn terminals(
                 None if cwd.is_empty() => None,
                 None => git_branch(&cwd),
             };
-            json!({ "id": info.id, "title": info.title, "cwd": cwd, "branch": branch, "agent": agent.map(|agent| agent.agent), "scope": info.scope })
+            TerminalSummary { id: info.id, title: info.title, cwd, branch, agent: agent.map(|agent| agent.agent), scope: info.scope }
         })
         .collect();
     Json(list).into_response()
@@ -108,6 +114,16 @@ fn open_cwd(requested: Option<String>, home: &str) -> String {
         .unwrap_or_else(|| home.to_string())
 }
 
+/// Where a new terminal opens and what it is docked to: in a task (one the
+/// daemon knows, `is_task`), in its folder and docked to it; otherwise where
+/// asked, or home, docked to nothing.
+fn opening(task: Option<&str>, is_task: impl Fn(&str) -> bool, cwd: Option<String>, home: &str) -> (String, Option<String>) {
+    match task.filter(|path| is_task(path)) {
+        Some(path) => (path.to_string(), Some(bento_core::task_scope(path))),
+        None => (open_cwd(cwd, home), None),
+    }
+}
+
 pub(super) async fn new_terminal(
     State(state): State<Arc<RemoteState>>,
     Query(auth): Query<Auth>,
@@ -125,18 +141,20 @@ pub(super) async fn new_terminal(
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     // Sin esto el móvil solo sabía abrir una shell en casa, que para trabajar
     // en un proyecto no vale de nada.
-    let home = open_cwd(params.get("cwd").cloned(), &home);
+    let task = params.get("task").map(String::as_str);
+    let (cwd, scope) = opening(task, is_known_task, params.get("cwd").cloned(), &home);
     let id = format!("pty-mobile-{}", uuid_v4());
     let opts = bento_core::OpenOptions {
         id: Some(id.clone()),
         shell: Some(shell),
-        cwd: Some(home),
+        cwd: Some(cwd),
+        scope,
         rows: 24,
         cols: 80,
         ..Default::default()
     };
     match state.manager.open(opts) {
-        Ok((id, _)) => Json(json!({ "id": id })).into_response(),
+        Ok((id, _)) => Json(Opened { id }).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     }
 }
@@ -165,7 +183,7 @@ async fn bridge(socket: WebSocket, manager: PtyManager, id: String) {
     let (mut sender, mut receiver) = socket.split();
 
     // The size first: the replay only makes sense drawn at it.
-    let size_message = |rows: u16, cols: u16| Message::Text(json!({ "type": "size", "rows": rows, "cols": cols }).to_string());
+    let size_message = |rows: u16, cols: u16| Message::Text(FromDaemon::Size { rows, cols }.text());
     if let Some((rows, cols)) = manager.size(&id) {
         if sender.send(size_message(rows, cols)).await.is_err() {
             return;
@@ -187,12 +205,11 @@ async fn bridge(socket: WebSocket, manager: PtyManager, id: String) {
                 Ok(PtyEvent::Output(text)) => {
                     if sender.send(Message::Text(text)).await.is_err() { break; }
                 }
-                Ok(PtyEvent::TitleChanged(title)) => {
-                    let msg = format!("{{\"type\":\"title\",\"value\":{}}}", serde_json::json!(title));
-                    if sender.send(Message::Text(msg)).await.is_err() { break; }
+                Ok(PtyEvent::TitleChanged(value)) => {
+                    if sender.send(Message::Text(FromDaemon::Title { value }.text())).await.is_err() { break; }
                 }
                 Ok(PtyEvent::Exit(_)) => {
-                    let _ = sender.send(Message::Text(r#"{"type":"exit"}"#.into())).await;
+                    let _ = sender.send(Message::Text(FromDaemon::Exit.text())).await;
                     break;
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
@@ -203,19 +220,14 @@ async fn bridge(socket: WebSocket, manager: PtyManager, id: String) {
 
     while let Some(Ok(message)) = receiver.next().await {
         match message {
-            Message::Text(text) => {
-                if let Ok(ctrl) = serde_json::from_str::<serde_json::Value>(&text) {
-                    if ctrl.get("type").and_then(serde_json::Value::as_str) == Some("resize") {
-                        let rows = ctrl.get("rows").and_then(serde_json::Value::as_u64).unwrap_or(24) as u16;
-                        let cols = ctrl.get("cols").and_then(serde_json::Value::as_u64).unwrap_or(80) as u16;
-                        let _ = manager.resize(&id, rows, cols);
-                    } else {
-                        let _ = manager.write(&id, &text);
-                    }
-                } else {
+            Message::Text(text) => match ToDaemon::read(&text) {
+                Some(ToDaemon::Resize { rows, cols }) => {
+                    let _ = manager.resize(&id, rows, cols);
+                }
+                None => {
                     let _ = manager.write(&id, &text);
                 }
-            }
+            },
             Message::Binary(bytes) => {
                 if let Ok(text) = std::str::from_utf8(&bytes) { let _ = manager.write(&id, text); }
             }
@@ -247,5 +259,23 @@ mod tests {
         assert_eq!(open_cwd(Some("/no/existe/esto".into()), &home), home);
         assert_eq!(open_cwd(Some(String::new()), &home), home);
         assert_eq!(open_cwd(None, &home), home);
+    }
+
+    #[test]
+    fn a_terminal_opened_in_a_task_opens_in_its_folder_docked_to_it() {
+        let task = std::env::temp_dir().to_string_lossy().to_string();
+
+        let (cwd, scope) = opening(Some(&task), |path| path == task, None, "/home/quien-sea");
+
+        assert_eq!(cwd, task);
+        assert_eq!(scope, Some(bento_core::task_scope(&task)));
+    }
+
+    #[test]
+    fn a_task_the_daemon_does_not_know_opens_a_general_terminal() {
+        // Llega por HTTP: solo una tarea de verdad se lleva la terminal.
+        let (cwd, scope) = opening(Some("/no/es/tarea"), |_| false, None, "/home/quien-sea");
+
+        assert_eq!((cwd.as_str(), scope), ("/home/quien-sea", None));
     }
 }

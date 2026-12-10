@@ -4,6 +4,7 @@
 //! counts and the filter are `bento_review::task_badges`, shared with the
 //! other clients; this only words and colours them.
 
+pub(super) use bento_core::task_repos::project_name;
 use bento_review::changes::WorktreeChange;
 use bento_review::pr::PrStatus;
 use bento_review::task_badges::{self, TaskBadge, TaskFacts};
@@ -25,12 +26,9 @@ pub(super) struct TaskRow {
     pub(super) repo: String,
     pub(super) path: String,
     pub(super) branch: Option<String>,
-    pub(super) changes: u32,
-    pub(super) upstream_state: String,
-    pub(super) upstream_behind: u32,
-    /// Against the base branch on origin.
-    pub(super) ahead: u32,
-    pub(super) behind: u32,
+    /// What its badges are worked out from, as the daemon put it together.
+    pub(super) facts: TaskFacts,
+    /// Asked for apart (`tasks.pr`): each one is a `gh` call.
     pub(super) pr: Option<PrStatus>,
     /// Some container of this task is running.
     pub(super) running: bool,
@@ -45,18 +43,13 @@ pub(super) fn rows_from(data: &Value, repo: &str) -> Vec<TaskRow> {
     tasks
         .iter()
         .map(|task| {
-            let number = |section: &str, key: &str| task.get(section).and_then(|s| s.get(key)).and_then(Value::as_u64).unwrap_or(0) as u32;
             let text = |key: &str| task.get(key).and_then(Value::as_str).map(str::to_string);
             TaskRow {
                 repo: repo.to_string(),
                 path: text("path").unwrap_or_default(),
                 branch: text("branch"),
-                changes: number("status", "total"),
-                upstream_state: task.get("upstream").and_then(|u| u.get("state")).and_then(Value::as_str).unwrap_or_default().to_string(),
-                upstream_behind: number("upstream", "behind"),
+                facts: task.get("facts").cloned().and_then(|facts| serde_json::from_value(facts).ok()).unwrap_or_default(),
                 is_main: task.get("is_main").and_then(Value::as_bool).unwrap_or(false),
-                ahead: task.get("ahead").and_then(Value::as_u64).unwrap_or(0) as u32,
-                behind: task.get("behind").and_then(Value::as_u64).unwrap_or(0) as u32,
                 running: task.get("running").and_then(Value::as_bool).unwrap_or(false),
                 ..TaskRow::default()
             }
@@ -65,17 +58,9 @@ pub(super) fn rows_from(data: &Value, repo: &str) -> Vec<TaskRow> {
 }
 
 impl TaskRow {
-    /// The CLI does not read rebases nor backups yet: those badges stay off.
+    /// The daemon's facts with the pull request, which the CLI asks for apart.
     fn facts(&self) -> TaskFacts {
-        TaskFacts {
-            changes: self.changes,
-            ahead: self.ahead,
-            behind: self.behind,
-            upstream_state: self.upstream_state.clone(),
-            upstream_behind: self.upstream_behind,
-            pr: self.pr.clone(),
-            ..TaskFacts::default()
-        }
+        TaskFacts { pr: self.pr.clone(), ..self.facts.clone() }
     }
 
     /// The rail row: branch, the last two folders of its path, its badges.
@@ -213,10 +198,6 @@ async fn read_changes(path: &str) -> std::io::Result<Vec<WorktreeChange>> {
     Ok(bento_review::changes::changed_files(patch.as_str().unwrap_or_default(), porcelain))
 }
 
-/// A project's name: the last folder of its path.
-pub(super) fn project_name(repo: &str) -> &str {
-    repo.trim_end_matches('/').rsplit('/').next().unwrap_or(repo)
-}
 
 /// How often the list is read again: each read runs several `git`s per task.
 const LIST_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
@@ -490,7 +471,8 @@ mod tests {
     use serde_json::json;
 
     fn row(repo: &str, path: &str, branch: &str) -> TaskRow {
-        TaskRow { repo: repo.into(), path: path.into(), branch: Some(branch.into()), upstream_state: "synced".into(), ..TaskRow::default() }
+        let facts = TaskFacts { upstream_state: "synced".into(), ..TaskFacts::default() };
+        TaskRow { repo: repo.into(), path: path.into(), branch: Some(branch.into()), facts, ..TaskRow::default() }
     }
 
     fn pr(state: &str) -> PrStatus {
@@ -503,23 +485,24 @@ mod tests {
 
     #[test]
     fn a_task_list_becomes_rows_of_its_project() {
-        let data = json!([{ "path": "/r/wt", "branch": "feat/a", "status": { "total": 2 }, "upstream": { "state": "behind", "behind": 3 } }]);
+        let data = json!([{ "path": "/r/wt", "branch": "feat/a", "facts": { "changes": 2, "upstreamState": "behind", "upstreamBehind": 3 } }]);
         let rows = rows_from(&data, "/r/deitu");
-        let read: Vec<_> = rows.iter().map(|r| (r.repo.as_str(), r.path.as_str(), r.branch.as_deref(), r.changes, r.upstream_state.as_str(), r.upstream_behind)).collect();
+        let read: Vec<_> = rows.iter().map(|r| (r.repo.as_str(), r.path.as_str(), r.branch.as_deref(), r.facts.changes, r.facts.upstream_state.as_str(), r.facts.upstream_behind)).collect();
         assert_eq!(read, [("/r/deitu", "/r/wt", Some("feat/a"), 2, "behind", 3)]);
         assert!(rows_from(&Value::Null, "/r").is_empty());
     }
 
     #[test]
-    fn the_overview_brings_each_row_its_counts_and_docker_state() {
-        let data = json!([{ "path": "/r/wt", "ahead": 2, "behind": 5, "running": true }]);
+    fn the_overview_brings_each_row_its_facts_and_docker_state() {
+        let data = json!([{ "path": "/r/wt", "facts": { "ahead": 2, "behind": 5 }, "running": true }]);
         let row = &rows_from(&data, "/r")[0];
-        assert_eq!((row.ahead, row.behind, row.running), (2, 5, true));
+        assert_eq!((row.facts.ahead, row.facts.behind, row.running), (2, 5, true));
     }
 
     #[test]
     fn the_row_is_branch_place_and_badges() {
-        let task = TaskRow { ahead: 19, behind: 32, upstream_state: "unpublished".into(), changes: 1, running: true, ..row("/r/deitu", "/u/irontec/deitu", "DEITU-1636") };
+        let facts = TaskFacts { ahead: 19, behind: 32, upstream_state: "unpublished".into(), changes: 1, ..TaskFacts::default() };
+        let task = TaskRow { facts, running: true, ..row("/r/deitu", "/u/irontec/deitu", "DEITU-1636") };
         let item = task.item();
         assert_eq!(item.label, "DEITU-1636");
         assert_eq!(item.detail, "irontec/deitu");

@@ -1,0 +1,10 @@
+{
+  "fromDaemon": [
+    { "type": "size", "rows": 40, "cols": 120 },
+    { "type": "title", "value": "vim notes.md" },
+    { "type": "exit" }
+  ],
+  "toDaemon": [
+    { "type": "resize", "rows": 30, "cols": 90 }
+  ]
+}

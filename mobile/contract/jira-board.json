@@ -1,0 +1,34 @@
+{
+  "lanes": [
+    {
+      "name": "En curso",
+      "category": null,
+      "issues": [
+        {
+          "key": "DEITU-12",
+          "summary": "Login con SSO",
+          "status": "In Progress",
+          "statusId": "3",
+          "statusCategory": "indeterminate",
+          "type": "Story",
+          "assignee": "Ana",
+          "assigneeId": "a-1",
+          "assigneeAvatar": ""
+        }
+      ]
+    },
+    {
+      "name": "",
+      "category": "done",
+      "issues": []
+    }
+  ],
+  "people": [
+    {
+      "id": "a-1",
+      "name": "Ana",
+      "avatar": ""
+    }
+  ],
+  "me": "a-1"
+}

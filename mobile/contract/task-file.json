@@ -1,0 +1,49 @@
+[
+  {
+    "kind": "hunk",
+    "oldNo": null,
+    "newNo": null,
+    "text": "@@ -1,2 +1,2 @@",
+    "tokens": []
+  },
+  {
+    "kind": "removed",
+    "oldNo": 2,
+    "newNo": null,
+    "text": "const retries = 1",
+    "tokens": [
+      {
+        "kind": "keyword",
+        "text": "const"
+      },
+      {
+        "kind": "plain",
+        "text": " retries = "
+      },
+      {
+        "kind": "number",
+        "text": "1"
+      }
+    ]
+  },
+  {
+    "kind": "added",
+    "oldNo": null,
+    "newNo": 2,
+    "text": "const retries = 3",
+    "tokens": [
+      {
+        "kind": "keyword",
+        "text": "const"
+      },
+      {
+        "kind": "plain",
+        "text": " retries = "
+      },
+      {
+        "kind": "number",
+        "text": "3"
+      }
+    ]
+  }
+]

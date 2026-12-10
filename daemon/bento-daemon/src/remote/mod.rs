@@ -4,8 +4,12 @@
 
 mod assets;
 pub(crate) mod inventory;
+mod jira;
 pub(crate) mod review;
+mod tailnet;
+mod task_changes;
 mod terminals;
+mod wire;
 
 use axum::{
     extract::{
@@ -23,6 +27,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+
+use tailnet::Tailnet;
 
 use review::{
     review_pr_line_comments_handler, review_pr_reply_handler, review_pr_resolve_handler,
@@ -101,7 +107,7 @@ impl RemoteControl {
         *self.0.active.lock().unwrap() = None;
 
         let token = token.unwrap_or_else(generate_token);
-        let res = resolve_bind_ip(use_tailscale, tailscale_ip(), local_ip());
+        let res = resolve_bind_ip(use_tailscale, tailnet::current(), local_ip());
         let bind_addr = format!("{}:{}", res.bind_host, port);
         let url = format!("http://{}:{}/?token={}", res.display_ip, port, token);
         let info = RemoteInfo {
@@ -129,6 +135,15 @@ impl RemoteControl {
             .route("/api/projects", get(inventory::projects_handler))
             .route("/api/profiles", get(terminals::profiles))
             .route("/api/tasks", get(inventory::tasks_handler))
+            .route("/api/tasks/changes", get(task_changes::changes_handler))
+            .route("/api/tasks/changes/file", get(task_changes::file_handler))
+            .route("/api/jira/accounts", get(jira::accounts_handler))
+            .route("/api/jira/boards", get(jira::boards_handler))
+            .route("/api/jira/board", get(jira::board_handler))
+            .route("/api/jira/issue", get(jira::issue_handler))
+            .route("/api/jira/transition", post(jira::transition_handler))
+            .route("/api/jira/comment", post(jira::comment_handler))
+            .route("/api/jira/choice", post(jira::choice_handler))
             .route("/api/docker", get(inventory::docker_handler))
             .route("/api/fs/dirs", get(fs_dirs_handler))
             .route("/api/review", get(review_handler))
@@ -211,9 +226,12 @@ struct BindResolution {
     display_ip: String,
 }
 
-fn resolve_bind_ip(use_tailscale: bool, tailscale_ip: Option<String>, lan_ip: String) -> BindResolution {
-    match (use_tailscale, tailscale_ip) {
-        (true, Some(ts_ip)) => BindResolution { bind_host: ts_ip.clone(), display_ip: ts_ip },
+/// Where to listen and what the link calls the Mac. On the tailnet it listens
+/// on its Tailscale address and is linked by its MagicDNS name when it has
+/// one: iOS lets plain http through to *.ts.net but not to a bare 100.x.
+fn resolve_bind_ip(use_tailscale: bool, tailnet: Option<Tailnet>, lan_ip: String) -> BindResolution {
+    match (use_tailscale, tailnet) {
+        (true, Some(Tailnet { ip, name })) => BindResolution { display_ip: name.unwrap_or_else(|| ip.clone()), bind_host: ip },
         _ => BindResolution { bind_host: lan_ip.clone(), display_ip: lan_ip },
     }
 }
@@ -226,27 +244,6 @@ fn local_ip() -> String {
         .unwrap_or_else(|_| "127.0.0.1".to_string())
 }
 
-/// `Command::new("tailscale")` relies on PATH, but a GUI-launched macOS app
-/// (Finder/Launchpad/Dock) gets launchd's minimal PATH — `/usr/bin:/bin:/usr/sbin:/sbin` —
-/// which doesn't include where the CLI actually lives, so the plain name is
-/// never found there. Check the well-known install locations directly first.
-fn tailscale_binary() -> std::path::PathBuf {
-    for candidate in ["/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale"] {
-        if std::path::Path::new(candidate).exists() {
-            return candidate.into();
-        }
-    }
-    "tailscale".into()
-}
-
-pub fn tailscale_ip() -> Option<String> {
-    let output = std::process::Command::new(tailscale_binary())
-        .args(["ip", "-4"])
-        .output()
-        .ok()?;
-    let ip = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if output.status.success() && !ip.is_empty() { Some(ip) } else { None }
-}
 
 // ── HTTP server state ─────────────────────────────────────────────────────────
 
@@ -318,16 +315,29 @@ mod tests {
 
     #[test]
     fn lan_mode_binds_to_lan_ip_only() {
-        let r = resolve_bind_ip(false, Some("100.64.0.1".into()), "192.168.1.10".into());
+        let r = resolve_bind_ip(false, Some(tailnet()), "192.168.1.10".into());
         assert_eq!(r.bind_host, "192.168.1.10");
         assert_eq!(r.display_ip, "192.168.1.10");
     }
 
     #[test]
     fn tailscale_mode_binds_to_tailscale_ip() {
-        let r = resolve_bind_ip(true, Some("100.64.0.1".into()), "192.168.1.10".into());
+        let r = resolve_bind_ip(true, Some(Tailnet { ip: "100.64.0.1".into(), name: None }), "192.168.1.10".into());
         assert_eq!(r.bind_host, "100.64.0.1");
         assert_eq!(r.display_ip, "100.64.0.1");
+    }
+
+    /// iOS refuses plain http to a bare 100.x address but lets it through to
+    /// *.ts.net (the app's Info.plist), so the link names the Mac by MagicDNS.
+    #[test]
+    fn tailscale_mode_links_by_the_macs_magicdns_name_when_it_has_one() {
+        let r = resolve_bind_ip(true, Some(tailnet()), "192.168.1.10".into());
+        assert_eq!(r.bind_host, "100.64.0.1");
+        assert_eq!(r.display_ip, "mac.tail1234.ts.net");
+    }
+
+    fn tailnet() -> Tailnet {
+        Tailnet { ip: "100.64.0.1".into(), name: Some("mac.tail1234.ts.net".into()) }
     }
 
     #[test]

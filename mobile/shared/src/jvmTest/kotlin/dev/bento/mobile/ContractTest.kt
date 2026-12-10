@@ -1,0 +1,119 @@
+package dev.bento.mobile
+
+import dev.bento.mobile.data.Opened
+import dev.bento.mobile.domain.CodeToken
+import dev.bento.mobile.domain.DiffLine
+import dev.bento.mobile.domain.FromDaemon
+import dev.bento.mobile.domain.JiraAccount
+import dev.bento.mobile.domain.JiraBoard
+import dev.bento.mobile.domain.JiraBoardView
+import dev.bento.mobile.domain.JiraPerson
+import dev.bento.mobile.domain.JiraIssueView
+import dev.bento.mobile.domain.JiraTransition
+import dev.bento.mobile.domain.TaskBadge
+import dev.bento.mobile.domain.TaskChange
+import dev.bento.mobile.domain.TaskProject
+import dev.bento.mobile.domain.Terminal
+import dev.bento.mobile.domain.TerminalSize
+import dev.bento.mobile.domain.ToDaemon
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+
+/** The same examples the daemon's tests check (`mobile/contract`), read strictly: a field
+ *  the daemon adds or renames fails here until the app knows it. */
+class ContractTest {
+    private val strict = Json
+
+    private fun contract(name: String): String = File(System.getProperty("bento.contract"), name).readText()
+
+    @Test
+    fun theTerminalListDecodes() {
+        val terminals = strict.decodeFromString<List<Terminal>>(contract("terminals.json"))
+
+        assertEquals(listOf("pty-1", "pty-mobile-2"), terminals.map(Terminal::id))
+        assertEquals("bento-task · feat/login", terminals[1].place)
+        assertEquals("claude", terminals[1].agent)
+    }
+
+    @Test
+    fun theTaskListDecodes() {
+        val projects = strict.decodeFromString<List<TaskProject>>(contract("tasks.json"))
+
+        val tasks = projects.single().tasks
+        assertEquals(listOf("main", "feat/login"), tasks.map { it.branch })
+        assertEquals(TaskBadge(kind = "aheadBehind", ahead = 2, behind = 1), tasks[1].badges.first())
+        assertEquals(TaskBadge(kind = "changes", count = 3), tasks[1].badges.last())
+        assertEquals(TaskBadge(kind = "rebase", current = 2, total = 5), tasks[1].badges[1])
+        assertEquals(TaskBadge(kind = "backup"), tasks[1].badges[3])
+    }
+
+    @Test
+    fun aTasksChangesDecode() {
+        val change = strict.decodeFromString<List<TaskChange>>(contract("task-changes.json")).single()
+
+        assertEquals(TaskChange(path = "src/login.ts", state = "unstaged", added = 1, removed = 1), change)
+    }
+
+    @Test
+    fun aFilesLinesDecode() {
+        val lines = strict.decodeFromString<List<DiffLine>>(contract("task-file.json"))
+
+        assertEquals(listOf("hunk", "removed", "added"), lines.map { it.kind })
+        assertEquals(2, lines.last().newNo)
+        assertEquals(null, lines.last().oldNo)
+        assertEquals(listOf(CodeToken("keyword", "const"), CodeToken("plain", " retries = "), CodeToken("number", "3")), lines.last().tokens)
+        assertEquals(emptyList(), lines.first().tokens)
+    }
+
+    @Test
+    fun theJiraAccountsDecodeWithoutEmailOrToken() {
+        val accounts = strict.decodeFromString<List<JiraAccount>>(contract("jira-accounts.json"))
+
+        assertEquals(JiraAccount(id = "acme.atlassian.net", site = "https://acme.atlassian.net", board = JiraBoard(12, "COMMS DEV open sprints"), last = true), accounts.first())
+        assertEquals(null, accounts.last().board)
+    }
+
+    @Test
+    fun aJiraBoardDecodes() {
+        val board = strict.decodeFromString<JiraBoardView>(contract("jira-board.json"))
+        val lanes = board.lanes
+        assertEquals(listOf(JiraPerson(id = "a-1", name = "Ana", avatar = "")), board.people)
+        assertEquals("a-1", board.me)
+
+        assertEquals("DEITU-12", lanes.first().issues.single().key)
+        assertEquals("Story", lanes.first().issues.single().kind)
+        assertEquals(null, lanes.first().category)
+        assertEquals("done", lanes.last().category)
+    }
+
+    @Test
+    fun aJiraIssueDecodes() {
+        val issue = strict.decodeFromString<JiraIssueView>(contract("jira-issue.json"))
+
+        assertEquals("**Retener:** re-INVITE en `Sip.ts:488`", issue.description)
+        assertEquals("es *muy* claro", issue.comments.single().body)
+        assertEquals(JiraTransition(id = "31", name = "Done", toId = "10002", toName = "Done", toCategory = "done"), issue.transitions.single())
+    }
+
+    @Test
+    fun anOpenedTerminalDecodes() {
+        assertEquals(Opened("pty-mobile-1a2b3c4d"), strict.decodeFromString<Opened>(contract("opened.json")))
+    }
+
+    @Test
+    fun theSocketMessagesAreReadAndWrittenAsTheDaemonDoes() {
+        val socket = strict.parseToJsonElement(contract("socket.json")).jsonObject
+        val fromDaemon = socket.getValue("fromDaemon").jsonArray.map { FromDaemon.read(it.toString()) }
+
+        assertEquals(
+            listOf(FromDaemon.Size(TerminalSize(rows = 40, cols = 120)), FromDaemon.Title("vim notes.md"), FromDaemon.Exit),
+            fromDaemon,
+        )
+        val resize = socket.getValue("toDaemon").jsonArray.single()
+        assertEquals(resize, strict.parseToJsonElement(ToDaemon.resize(TerminalSize(rows = 30, cols = 90))))
+    }
+}

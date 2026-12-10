@@ -1,0 +1,9 @@
+[
+  {
+    "id": "acme.atlassian.net",
+    "site": "https://acme.atlassian.net",
+    "board": { "id": 12, "name": "COMMS DEV open sprints" },
+    "last": true
+  },
+  { "id": "other.atlassian.net", "site": "https://other.atlassian.net", "board": null, "last": false }
+]

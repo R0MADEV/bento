@@ -1,0 +1,19 @@
+package dev.bento.mobile
+
+import android.content.Context
+import dev.bento.mobile.domain.Preferences
+
+/** The app's preferences in plain SharedPreferences: nothing in them is secret. */
+class SettingsPreferences(context: Context) : Preferences {
+    private val settings = context.getSharedPreferences("bento-preferences", Context.MODE_PRIVATE)
+
+    override fun fontSize(): Int? = settings.getInt(FONT_SIZE, 0).takeIf { it > 0 }
+
+    override fun keepFontSize(fontSize: Int) {
+        settings.edit().putInt(FONT_SIZE, fontSize).apply()
+    }
+
+    private companion object {
+        const val FONT_SIZE = "fontSize"
+    }
+}

@@ -16,26 +16,26 @@ function load(): Client {
 }
 
 describe('la lista de terminales del móvil', () => {
-  it('no enseña las terminales de una tarea, como el escritorio y la CLI', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+  // Qué terminales son generales lo decide el daemon (`bento_core::belongs`):
+  // la página pinta lo que le llega, sin volver a filtrar.
+  it('pide las generales y enseña todas las que le llegan', async () => {
+    const fetch = vi.fn(() => Promise.resolve({
       ok: true,
       json: () => Promise.resolve([
         { id: 'pty-1', title: 'general', cwd: '/r', scope: null },
-        { id: 'pty-2', title: 'de la tarea', cwd: '/r/wt', scope: 'task:/r/wt' },
         { id: 'pty-3', title: 'de antes', cwd: '/r' },
       ]),
-    } as Response)))
+    } as Response))
+    vi.stubGlobal('fetch', fetch)
     const client = load()
     await client.load()
     const names = [...document.querySelectorAll('.tb-name')].map(el => el.textContent)
     expect(names).toEqual(['general', 'de antes'])
+    expect(fetch).toHaveBeenCalledWith('/api/terminals?token=t')
   })
 
-  it('con solo terminales de tareas dice que no hay ninguna', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
-      ok: true,
-      json: () => Promise.resolve([{ id: 'pty-2', title: 'de la tarea', cwd: '/r/wt', scope: 'task:/r/wt' }]),
-    } as Response)))
+  it('sin terminales dice que no hay ninguna', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) } as Response)))
     const client = load()
     await client.load()
     expect(document.getElementById('list')?.textContent).toContain('No hay terminales abiertos')

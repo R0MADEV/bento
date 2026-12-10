@@ -3,29 +3,48 @@
 //! request per task for its ahead/behind, then the containers.
 
 use bento_docker::Container;
+use bento_review::task_badges::TaskFacts;
 use bento_review::tasks::Task;
 
-/// A task and the facts its row shows beyond the list: how far it is from
-/// its base on origin (0/0 when there is no such branch to count against, as
-/// in the app) and whether a container of its stack is running.
+/// A task and what its row shows beyond the list: the facts its badges are
+/// worked out from (with how far it is from its base on origin, 0/0 when there
+/// is no such branch to count against, as in the app) and whether a container
+/// of its stack is running.
 #[derive(serde::Serialize)]
-pub(super) struct TaskOverview {
+pub(crate) struct TaskOverview {
     #[serde(flatten)]
     pub task: Task,
-    pub ahead: u32,
-    pub behind: u32,
     pub running: bool,
+    /// What its badges are worked out from (`TaskOverview::new`).
+    pub facts: TaskFacts,
+}
+
+impl TaskOverview {
+    /// A task's row, with the facts its badges are worked out from. The pull
+    /// request is not read here: it is a call to GitHub per task.
+    pub(crate) fn new(task: Task, ahead: u32, behind: u32, running: bool) -> TaskOverview {
+        let facts = TaskFacts {
+            changes: task.status.total,
+            ahead,
+            behind,
+            upstream_state: task.upstream.state.clone(),
+            upstream_behind: task.upstream.behind,
+            ..TaskFacts::default()
+        }
+        .with_worktree_state(&task.path);
+        TaskOverview { task, running, facts }
+    }
 }
 
 /// The tasks of the repo at `cwd`, given the containers docker has.
-pub(super) fn overview(cwd: &str, containers: &[Container]) -> Vec<TaskOverview> {
+pub(crate) fn overview(cwd: &str, containers: &[Container]) -> Vec<TaskOverview> {
     bento_review::tasks::list(cwd)
         .into_iter()
         .map(|task| {
             // No origin/<base> to count against is no badge, as in the app.
             let (ahead, behind) = bento_review::tasks::ahead_behind_of(&task.path, None).unwrap_or_default();
             let running = bento_docker::task_is_running(&task.path, containers);
-            TaskOverview { task, ahead, behind, running }
+            TaskOverview::new(task, ahead, behind, running)
         })
         .collect()
 }
@@ -59,8 +78,39 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         let row = serde_json::to_value(&tasks[0]).expect("json");
         assert_eq!(row["is_main"], true, "the task's own fields stay at the top level");
-        assert_eq!((row["ahead"].clone(), row["behind"].clone()), (serde_json::json!(0), serde_json::json!(0)), "no origin: nothing to count");
+        assert_eq!((row["facts"]["ahead"].clone(), row["facts"]["behind"].clone()), (serde_json::json!(0), serde_json::json!(0)), "no origin: nothing to count");
         assert_eq!(row["running"], true);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// What its badges are worked out from, put together here once: the CLI
+    /// and the phone read it instead of each reading the task's fields.
+    #[test]
+    fn each_task_comes_with_the_facts_its_badges_are_worked_out_from() {
+        let root = repo("facts");
+        std::fs::write(root.join("new.txt"), "x").unwrap();
+
+        let tasks = overview(&root.to_string_lossy(), &[]);
+
+        let facts = &serde_json::to_value(&tasks[0]).expect("json")["facts"];
+        assert_eq!(facts["changes"], 1);
+        assert_eq!(facts["upstreamState"], tasks[0].task.upstream.state.as_str());
+        assert_eq!(facts["behind"], 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A branch moved away from its last backup is a badge on every client,
+    /// not only on the desktop that reads the backup itself.
+    #[test]
+    fn each_task_says_whether_its_backup_differs() {
+        let root = repo("backup");
+        let path = root.to_string_lossy().to_string();
+        bento_review::backup::create_history_backup(&path).unwrap();
+        git(&root, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "second"]);
+
+        let tasks = overview(&path, &[]);
+
+        assert_eq!(serde_json::to_value(&tasks[0]).expect("json")["facts"]["backupDiffers"], true);
         let _ = std::fs::remove_dir_all(&root);
     }
 

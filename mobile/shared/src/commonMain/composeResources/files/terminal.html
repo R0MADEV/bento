@@ -1,0 +1,122 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>/*XTERM_CSS*/</style>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #terminal { position: absolute; inset: 0; padding: 4px; }
+</style>
+<script>/*XTERM_JS*/</script>
+<script>/*FIT_JS*/</script>
+</head>
+<body>
+<div id="terminal"></div>
+<script>
+// The terminal page the app shows: xterm.js paints, the app owns the socket.
+// The app calls window.bento.*; the page answers through post(). The rules are
+// the web client's (daemon/bento-daemon/src/remote/web/terminal.js).
+(function () {
+  function post(message) {
+    var text = JSON.stringify(message);
+    if (window.BentoBridge) { window.BentoBridge.post(text); return; }
+    window.webkit.messageHandlers.bento.postMessage(text);
+  }
+
+  var MIN_FONT = 7, MAX_FONT = 20;
+  // The app writes the size the last pinch left here, before the page loads.
+  var FONT_SIZE = 11;
+  var term = new Terminal({
+    fontSize: Math.min(MAX_FONT, Math.max(MIN_FONT, FONT_SIZE)),
+    fontFamily: 'Menlo, Monaco, monospace',
+    theme: { background: '#000000', foreground: '#e2e8f8', cursor: '#a78bfa', selectionBackground: '#3a3a5c' },
+    cursorBlink: true,
+    scrollback: 2000,
+  });
+  var fit = new FitAddon.FitAddon();
+  var element = document.getElementById('terminal');
+  term.loadAddon(fit);
+  term.open(element);
+
+  // One terminal can be open in the app, the CLI and here: it has ONE size, the
+  // daemon's, and everybody draws at it so what an agent paints lands in the
+  // same cells. Until the daemon says, this page draws at its own.
+  var own = null, shared = null;
+  function draw() {
+    var grid = shared || own;
+    var isOtherSize = grid && (term.rows !== grid.rows || term.cols !== grid.cols);
+    if (isOtherSize) term.resize(grid.cols, grid.rows);
+  }
+  function measure() {
+    var fitting = fit.proposeDimensions();
+    var isUsable = fitting && fitting.rows > 0 && fitting.cols > 0;
+    if (!isUsable) return;
+    own = { rows: fitting.rows, cols: fitting.cols };
+    post({ kind: 'fitted', rows: own.rows, cols: own.cols });
+    draw();
+  }
+  new ResizeObserver(measure).observe(element);
+  term.onData(function (text) { post({ kind: 'typed', text: text }); });
+
+  // Phones send no `wheel`, the only event xterm scrolls with: make it from the
+  // finger, and xterm decides what scrolling means (scrollback, arrows, mouse).
+  var lastY = null;
+  element.addEventListener('touchstart', function (event) {
+    if (event.touches.length === 1) lastY = event.touches[0].clientY;
+  }, { passive: true });
+  element.addEventListener('touchmove', function (event) {
+    var isTrackingOneFinger = lastY !== null && event.touches.length === 1;
+    if (!isTrackingOneFinger) return;
+    var touch = event.touches[0];
+    var deltaY = lastY - touch.clientY;
+    lastY = touch.clientY;
+    if (!deltaY) return;
+    var target = term.element.querySelector('.xterm-screen') || term.element;
+    target.dispatchEvent(new WheelEvent('wheel', { deltaY: deltaY, deltaMode: 0, bubbles: true, cancelable: true, clientX: touch.clientX, clientY: touch.clientY }));
+    event.preventDefault();
+  }, { passive: false });
+  function stopTracking() { lastY = null; }
+  element.addEventListener('touchend', stopTracking, { passive: true });
+  element.addEventListener('touchcancel', stopTracking, { passive: true });
+
+  // Two fingers change the letter size, as in other phone terminals: smaller
+  // fits more columns. It is drawn while pinching and measured once at the end,
+  // so the shell is resized once and not at every step.
+  var pinch = null;
+  function spread(touches) {
+    return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+  }
+  element.addEventListener('touchstart', function (event) {
+    if (event.touches.length !== 2) return;
+    pinch = { spread: spread(event.touches), fontSize: term.options.fontSize };
+    lastY = null;
+  }, { passive: true });
+  element.addEventListener('touchmove', function (event) {
+    var isPinching = pinch !== null && event.touches.length === 2;
+    if (!isPinching) return;
+    var wanted = Math.round(pinch.fontSize * spread(event.touches) / pinch.spread);
+    var fontSize = Math.min(MAX_FONT, Math.max(MIN_FONT, wanted));
+    if (fontSize !== term.options.fontSize) term.options.fontSize = fontSize;
+    event.preventDefault();
+  }, { passive: false });
+  function stopPinching() {
+    if (pinch === null) return;
+    pinch = null;
+    post({ kind: 'zoomed', fontSize: term.options.fontSize });
+    measure();
+  }
+  element.addEventListener('touchend', stopPinching, { passive: true });
+  element.addEventListener('touchcancel', stopPinching, { passive: true });
+
+  window.bento = {
+    write: function (text) { term.write(text); },
+    reset: function () { term.reset(); },
+    drawAt: function (rows, cols) { shared = { rows: rows, cols: cols }; draw(); },
+  };
+  post({ kind: 'ready' });
+  measure();
+})();
+</script>
+</body>
+</html>
