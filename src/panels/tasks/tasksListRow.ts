@@ -9,6 +9,7 @@ import { fetchTaskIssue, fetchTransitions, applyTransition } from './taskJiraCli
 import type { RecipeApplyResult } from './TaskDockerView'
 import type { RewritePreflight } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
+import { AGENTS_SLOT } from './taskAgents'
 import { badgeSlots, loadTaskBadges, paintBadges } from './taskRowBadges'
 import { taskGit } from './taskGitClient'
 import { taskRowActions } from './TaskRowActions'
@@ -345,7 +346,12 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
   // always predominates and never gets crowded out. Empty ones are hidden by CSS.
   const badges = document.createElement('div')
   badges.className = 'tasks-row-badges'
-  badges.append(slots.aheadBehind, slots.pr, slots.rebase, slots.upstream, slots.backup, recipeEl, slots.changes)
+  // The task's agents: the panel fills every row's slot on its refresh.
+  const agentsEl = document.createElement('span')
+  agentsEl.className = AGENTS_SLOT
+  agentsEl.dataset.path = wt.path
+  agentsEl.addEventListener('click', e => { e.stopPropagation(); ctx.revealTerminal(wt) })
+  badges.append(agentsEl, slots.aheadBehind, slots.pr, slots.rebase, slots.upstream, slots.backup, recipeEl, slots.changes)
   left.appendChild(badges)
 
   // Row: status dot · name/path/badges column · always-visible actions menu.

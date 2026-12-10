@@ -26,6 +26,14 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
             None => send(fail(&req.id, "cwd required".into())),
         },
 
+        // The agents at work in each of these tasks (their folders), with what
+        // they are doing: the desktop's task rows, by the rule every client uses.
+        "tasks.agents" => {
+            let tasks = req.paths.clone().unwrap_or_default();
+            let placed = crate::task_agents::place(crate::task_agents::running(manager), &tasks);
+            send(ok(&req.id, json!(placed)))
+        }
+
         "tasks.create" => match (&req.cwd, &req.base, &req.data) {
             (Some(cwd), Some(base), Some(name)) => match bento_review::tasks::create(cwd, name, base) {
                 Ok(path) => send(ok(&req.id, json!({ "path": path }))),

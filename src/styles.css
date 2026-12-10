@@ -3667,6 +3667,11 @@ select.db-cell-input { appearance: auto; cursor: pointer; }
 .tasks-badge--dirty { background: rgba(247,118,110,.15); color: #f7768e; }
 .tasks-badge--ok { background: rgba(158,206,106,.15); color: #9ece6a; }
 .tasks-badge--error { background: rgba(247,118,110,.15); color: #f7768e; }
+.tasks-agents { display: contents; }
+.tasks-agent-chip { font: inherit; font-size: 10px; padding: 2px 6px; border: none; border-radius: 10px; background: var(--surface-2); color: var(--fg-dim); white-space: nowrap; flex-shrink: 0; cursor: pointer; }
+.tasks-agent-chip--calling { background: rgba(247,118,110,.15); color: #f7768e; }
+.tasks-agent-chip--waiting { background: rgba(255,158,100,.15); color: #ff9e64; }
+.tasks-agent-chip--working { background: rgba(158,206,106,.15); color: #9ece6a; }
 /* ahead/behind indicator — orange tint when the branch is behind remote */
 .tasks-ahead-behind { font-size: 10px; color: var(--fg-dim); white-space: nowrap; flex-shrink: 0; }
 .tasks-ahead-behind.tasks-behind { color: #ff9e64; }

@@ -78,6 +78,13 @@ pub async fn pty_list(state: tauri::State<'_, Arc<PtyManager>>) -> Result<Vec<Pt
     }).collect())
 }
 
+/// The agents at work in each of these tasks (their folders), by task, with
+/// what they are doing: worked out in the daemon for every client.
+#[tauri::command]
+pub async fn task_agents(paths: Vec<String>, state: tauri::State<'_, Arc<PtyManager>>) -> Result<Value, String> {
+    state.request(json!({ "cmd": "tasks.agents", "paths": paths })).await
+}
+
 /// The agent a terminal is running (`{ agent, sessionId, configDir, cwd }`), or
 /// null while it's just the shell.
 #[tauri::command]

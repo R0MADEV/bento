@@ -12,6 +12,7 @@ import { applyFilter } from './tasksListView'
 import { showTaskSettings } from './tasksDetailViews'
 import { load } from './tasksLifecycle'
 import { createTerminalDock } from './tasksTerminalDock'
+import { followTaskAgents } from './taskAgents'
 
 // The panel used to be one closure over ~30 shared mutable variables with
 // ~30 nested functions. It is now a plain mutable `TasksPanelCtx` (see
@@ -208,9 +209,11 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
   void load(ctx)
   // Projects added or removed in the CLI (or another panel) show up here too.
   const stopFollowingRepos = followTaskRepos(() => { void load(ctx) })
+  const stopFollowingAgents = followTaskAgents(ctx.listWrap)
   // Dispose all live worktree hubs when the panel/tab closes (persists each).
   const dispose = (): void => {
     stopFollowingRepos()
+    stopFollowingAgents()
     stopDiffRefresh(ctx)
     disposeDetail(ctx)
     for (const panel of ctx.worktreeTerminals.values()) panel.dispose()
