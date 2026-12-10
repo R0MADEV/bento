@@ -1,6 +1,5 @@
 import { appendOperation, type GitOperationEntry } from '../../core/git/rebaseWorkflow'
-import { addRepo, removeRepo } from '../../core/git/repoList'
-import { setTaskRepos, taskRepos } from '../../core/git/taskRepos'
+import { addTaskRepo, removeTaskRepo, taskRepos } from '../../core/git/taskRepos'
 
 export class TaskPanelStore {
   private readonly prefix: string
@@ -25,8 +24,8 @@ export class TaskPanelStore {
   // The repositories are shared with the CLI and every Tasks panel
   // (`core/git/taskRepos`); the rest of this store is this panel's own.
   repositories(): string[] { return taskRepos() }
-  addRepository(path: string): void { setTaskRepos(addRepo(taskRepos(), path)) }
-  removeRepository(path: string): void { setTaskRepos(removeRepo(taskRepos(), path)) }
+  addRepository(path: string): Promise<void> { return addTaskRepo(path) }
+  removeRepository(path: string): Promise<void> { return removeTaskRepo(path) }
 
   projectKey(): string | null { return localStorage.getItem(this.key('projectKey')) }
   setProjectKey(projectKey: string): void {

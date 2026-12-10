@@ -104,7 +104,7 @@ export function buildProjectGroup(ctx: TasksPanelCtx, repo: string, wts: Worktre
     const remove = Object.assign(document.createElement('button'), {
       type: 'button', className: 'tasks-project-remove', textContent: '×', title: taskT('removeRepo'),
     })
-    remove.addEventListener('click', e => { e.stopPropagation(); ctx.panelStore.removeRepository(repo); void load(ctx) })
+    remove.addEventListener('click', e => { e.stopPropagation(); void ctx.panelStore.removeRepository(repo).then(() => load(ctx)) })
     header.appendChild(remove)
   }
   toggle.addEventListener('click', () => {

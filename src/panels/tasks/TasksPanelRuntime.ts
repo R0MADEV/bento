@@ -46,7 +46,7 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
     const picked = await pickFolder({ directory: true, defaultPath: ctx.repoPath || undefined }).catch(() => null)
     if (!picked || typeof picked !== 'string') return
     // Add to the repo list (multi-repo). First pick behaves as before (one repo).
-    ctx.panelStore.addRepository(picked)
+    await ctx.panelStore.addRepository(picked)
     void load(ctx)
   })
 
@@ -144,8 +144,7 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
   // disk or its worktrees).
   const removeRepoBtn = iconBtn('x', taskT('removeRepo'), () => {
     if (!ctx.repoPath) return
-    ctx.panelStore.removeRepository(ctx.repoPath)
-    void load(ctx)
+    void ctx.panelStore.removeRepository(ctx.repoPath).then(() => load(ctx))
   })
   removeRepoBtn.classList.add('tasks-repo-remove')
   const repoRow = document.createElement('div')

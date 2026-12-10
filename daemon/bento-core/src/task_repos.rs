@@ -18,23 +18,63 @@ pub fn list_in(path: &Path) -> Option<Vec<String>> {
     serde_json::from_str(&raw).ok()
 }
 
-/// Replaces the whole list. Written to a sibling file and renamed over the
-/// old one, so a reader never sees half a list.
-pub fn save_in(path: &Path, repos: &[String]) -> Result<(), String> {
-    let raw = serde_json::to_string(repos).map_err(|e| e.to_string())?;
-    crate::atomic::write(path, &raw)
+/// Replaces the whole list, as the list keeps repos (no trailing slash, no
+/// repeats, nothing blank); says what was kept. Written to a sibling file and
+/// renamed over the old one, so a reader never sees half a list.
+pub fn save_in(path: &Path, repos: &[String]) -> Result<Vec<String>, String> {
+    let kept = repos.iter().fold(Vec::new(), |kept, repo| with_added(&kept, repo));
+    let raw = serde_json::to_string(&kept).map_err(|e| e.to_string())?;
+    crate::atomic::write(path, &raw)?;
+    Ok(kept)
+}
+
+/// A repo as the list keeps it: no surrounding blanks, no trailing slash.
+fn normalized(repo: &str) -> &str {
+    repo.trim().trim_end_matches('/')
 }
 
 /// `repos` with `repo` at the end, unless it is already there; as the app
 /// adds one: no trailing slash, nothing blank.
 pub fn with_added(repos: &[String], repo: &str) -> Vec<String> {
-    let repo = repo.trim().trim_end_matches('/');
+    let repo = normalized(repo);
     let is_new = !repo.is_empty() && !repos.iter().any(|known| known == repo);
     let mut repos = repos.to_vec();
     if is_new {
         repos.push(repo.to_string());
     }
     repos
+}
+
+/// `repos` without `repo`, however it is written.
+pub fn without(repos: &[String], repo: &str) -> Vec<String> {
+    let repo = normalized(repo);
+    repos.iter().filter(|known| known.as_str() != repo).cloned().collect()
+}
+
+/// Adds `repo` to the shared list, starting from `otherwise` while the list
+/// holds none (the CLI shows its own folder then); says what the list is now.
+/// Every client adds through here, so each one's change is kept.
+pub fn add_in(path: &Path, repo: &str, otherwise: &[String]) -> Result<Vec<String>, String> {
+    change_in(path, otherwise, |repos| with_added(repos, repo))
+}
+
+/// Takes `repo` out of the shared list; says what the list is now.
+pub fn remove_in(path: &Path, repo: &str) -> Result<Vec<String>, String> {
+    change_in(path, &[], |repos| without(repos, repo))
+}
+
+/// Changes the list from what is on disk, with the other clients waiting. A
+/// file that cannot be read is left alone rather than written over.
+fn change_in(path: &Path, otherwise: &[String], change: impl FnOnce(&[String]) -> Vec<String>) -> Result<Vec<String>, String> {
+    let mut changed = Vec::new();
+    crate::atomic::update(path, |raw| {
+        let is_unset = raw.trim().is_empty();
+        let stored: Vec<String> = if is_unset { Vec::new() } else { serde_json::from_str(raw).map_err(|e| format!("the projects file cannot be read: {e}"))? };
+        let base = if stored.is_empty() { otherwise.to_vec() } else { stored };
+        changed = change(&base);
+        serde_json::to_string(&changed).map_err(|e| e.to_string())
+    })?;
+    Ok(changed)
 }
 
 /// What a project is called: the last folder of its path, as every client
@@ -47,9 +87,19 @@ pub fn list() -> Option<Vec<String>> {
     repos_path().and_then(|path| list_in(&path))
 }
 
-pub fn save(repos: &[String]) -> Result<(), String> {
+pub fn save(repos: &[String]) -> Result<Vec<String>, String> {
     let path = repos_path().ok_or_else(|| "no home dir".to_string())?;
     save_in(&path, repos)
+}
+
+pub fn add(repo: &str, otherwise: &[String]) -> Result<Vec<String>, String> {
+    let path = repos_path().ok_or_else(|| "no home dir".to_string())?;
+    add_in(&path, repo, otherwise)
+}
+
+pub fn remove(repo: &str) -> Result<Vec<String>, String> {
+    let path = repos_path().ok_or_else(|| "no home dir".to_string())?;
+    remove_in(&path, repo)
 }
 
 #[cfg(test)]
@@ -112,5 +162,54 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "{ not json").unwrap();
         assert_eq!(list_in(&path), None);
+    }
+
+    #[test]
+    fn a_repo_is_removed_however_it_is_written() {
+        let repos = vec!["/r/deitu".to_string(), "/r/bento".to_string()];
+        assert_eq!(without(&repos, " /r/bento/ "), vec!["/r/deitu"]);
+        assert_eq!(without(&repos, "/r/other"), repos);
+    }
+
+    #[test]
+    fn a_saved_list_is_kept_as_the_list_keeps_repos() {
+        let path = scratch("cleaned");
+        let given = ["/r/a/", "/r/a", " ", "/r/b"].map(String::from);
+        assert_eq!(save_in(&path, &given).expect("saved"), vec!["/r/a", "/r/b"]);
+    }
+
+    /// The desktop and the CLI add and remove through here: the rule and the
+    /// write are the same for both.
+    #[test]
+    fn adding_and_removing_change_the_shared_list_and_say_what_it_is_now() {
+        let path = scratch("add-remove");
+        assert_eq!(add_in(&path, "/r/bento/", &[]).expect("added"), vec!["/r/bento"]);
+        assert_eq!(add_in(&path, "/r/deitu", &[]).expect("added"), vec!["/r/bento", "/r/deitu"]);
+        assert_eq!(remove_in(&path, "/r/bento").expect("removed"), vec!["/r/deitu"]);
+        assert_eq!(list_in(&path), Some(vec!["/r/deitu".to_string()]));
+    }
+
+    /// The CLI shows its own folder while nothing was ever shared: adding keeps it.
+    #[test]
+    fn adding_to_a_list_never_written_starts_from_what_was_shown() {
+        let path = scratch("add-unset");
+        let shown = vec!["/r/cwd".to_string()];
+        assert_eq!(add_in(&path, "/r/bento", &shown).expect("added"), vec!["/r/cwd", "/r/bento"]);
+    }
+
+    #[test]
+    fn repos_added_at_the_same_time_are_all_kept() {
+        let path = scratch("race");
+        let adders: Vec<_> = (0..8)
+            .map(|n| {
+                let path = path.clone();
+                std::thread::spawn(move || add_in(&path, &format!("/r/{n}"), &[]))
+            })
+            .collect();
+        for adder in adders {
+            let added: Result<Vec<String>, String> = adder.join().unwrap();
+            added.expect("added");
+        }
+        assert_eq!(list_in(&path).map(|repos| repos.len()), Some(8));
     }
 }

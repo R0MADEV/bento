@@ -75,9 +75,21 @@ pub fn task_repos_get() -> Option<Vec<String>> {
     bento_core::task_repos::list()
 }
 
+/// Moves the app's old lists in, the first time; says what was kept.
 #[tauri::command]
-pub fn task_repos_set(repos: Vec<String>) -> Result<(), String> {
+pub fn task_repos_set(repos: Vec<String>) -> Result<Vec<String>, String> {
     bento_core::task_repos::save(&repos)
+}
+
+/// Adds a repo by the core's rule, as the CLI does; says what the list is now.
+#[tauri::command]
+pub fn task_repos_add(repo: String) -> Result<Vec<String>, String> {
+    bento_core::task_repos::add(&repo, &[])
+}
+
+#[tauri::command]
+pub fn task_repos_remove(repo: String) -> Result<Vec<String>, String> {
+    bento_core::task_repos::remove(&repo)
 }
 
 /// The ids of a PR's comments whose thread GitHub marks resolved, by the

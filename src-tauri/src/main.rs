@@ -131,6 +131,8 @@ fn main() {
             review::terminal_profiles_set,
             review::task_repos_get,
             review::task_repos_set,
+            review::task_repos_add,
+            review::task_repos_remove,
             review::review_viewed_get,
             review::review_file_filter,
             review::review_file_tree,

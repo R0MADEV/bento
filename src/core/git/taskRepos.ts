@@ -1,5 +1,4 @@
 import { invoke } from '@tauri-apps/api/core'
-import { addRepo } from './repoList'
 
 // The Tasks panel's repositories live in the store the CLI reads too
 // (`bento_core::task_repos`): the projects you add here are the ones the
@@ -13,10 +12,6 @@ const SINGLE_PREFIX = 'bento.tasks.repo.'
 
 let repos: string[] = []
 let loading: Promise<void> | null = null
-let loaded = false
-// A change made before the store answered: kept, not written, so it can
-// neither be dropped by the answer nor overwrite the stored list on its own.
-let changedEarly = false
 
 /// Fetches the list once, however many panels ask. The first time ever (the
 /// store was never written) every panel's old list is moved in, merged; the old
@@ -31,13 +26,18 @@ async function fetchRepos(): Promise<void> {
     stored => ({ reached: true, stored }),
     () => ({ reached: false, stored: null }),
   )
-  const base = answer.stored ?? legacyRepos()
-  const merged = changedEarly ? repos.reduce(addRepo, base) : base
-  repos = merged
-  loaded = true
+  if (answer.stored !== null) {
+    repos = answer.stored
+    return
+  }
+  const legacy = legacyRepos()
   // Unreachable store: show what this browser had, but write nothing over it.
-  const mustWrite = answer.reached && (answer.stored === null || changedEarly)
-  if (mustWrite) await persist()
+  if (!answer.reached) {
+    repos = legacy
+    return
+  }
+  // Moved in as the core keeps a list: no trailing slash, no repeats.
+  repos = await invoke<string[]>('task_repos_set', { repos: legacy }).catch(() => legacy)
 }
 
 /// Every panel's old list, as `TaskPanelStore` read it: its `repos` key when
@@ -49,7 +49,7 @@ function legacyRepos(): string[] {
     if (key.startsWith(LIST_PREFIX)) panels.add(key.slice(LIST_PREFIX.length))
     if (key.startsWith(SINGLE_PREFIX)) panels.add(key.slice(SINGLE_PREFIX.length))
   }
-  return [...panels].flatMap(panelRepos).reduce(addRepo, [] as string[])
+  return [...panels].flatMap(panelRepos)
 }
 
 function panelRepos(panel: string): string[] {
@@ -64,19 +64,22 @@ function panelRepos(panel: string): string[] {
   return single ? [single] : []
 }
 
-async function persist(): Promise<void> {
-  await invoke('task_repos_set', { repos }).catch(() => {})
-}
-
 export function taskRepos(): string[] {
   return repos
 }
 
-export function setTaskRepos(next: string[]): void {
-  repos = next
-  if (!loaded) {
-    changedEarly = true
-    return
-  }
-  void persist()
+/// Adds a repo by the core's rule and write, the ones the CLI uses, and shows
+/// the list the core says is left. After the first load, so a change made early
+/// cannot get ahead of moving the old lists in.
+export function addTaskRepo(repo: string): Promise<void> {
+  return changeRepos('task_repos_add', repo)
+}
+
+export function removeTaskRepo(repo: string): Promise<void> {
+  return changeRepos('task_repos_remove', repo)
+}
+
+async function changeRepos(command: 'task_repos_add' | 'task_repos_remove', repo: string): Promise<void> {
+  await loadTaskRepos()
+  repos = await invoke<string[]>(command, { repo }).catch(() => repos)
 }

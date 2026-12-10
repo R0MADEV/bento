@@ -9,8 +9,12 @@ async function fresh() {
   return import('../../../src/core/git/taskRepos')
 }
 
-function storeAnswers(repos: string[] | null) {
-  mocks.invoke.mockImplementation(async (cmd: string) => (cmd === 'task_repos_get' ? repos : null))
+function storeAnswers(repos: string[] | null, cleaned: string[] = []) {
+  mocks.invoke.mockImplementation(async (cmd: string) => {
+    if (cmd === 'task_repos_get') return repos
+    if (cmd === 'task_repos_set') return cleaned
+    return null
+  })
 }
 
 const saved = () => mocks.invoke.mock.calls.filter(([cmd]) => cmd === 'task_repos_set').map(([, args]) => (args as { repos: string[] }).repos)
@@ -35,11 +39,12 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
     localStorage.setItem('bento.tasks.repos.p1', JSON.stringify(['/r/deitu', '/r/ivoz']))
     localStorage.setItem('bento.tasks.repos.p2', JSON.stringify(['/r/ivoz/', '/r/aps']))
     localStorage.setItem('bento.tasks.repo.p3', '/r/solo')
-    storeAnswers(null)
+    storeAnswers(null, ['/r/deitu', '/r/ivoz', '/r/aps', '/r/solo'])
     const repos = await fresh()
     await repos.loadTaskRepos()
+    // Sent as they were; the core leaves them without slashes or repeats.
+    expect(saved()).toEqual([['/r/deitu', '/r/ivoz', '/r/ivoz/', '/r/aps', '/r/solo']])
     expect(repos.taskRepos()).toEqual(['/r/deitu', '/r/ivoz', '/r/aps', '/r/solo'])
-    expect(saved()).toEqual([['/r/deitu', '/r/ivoz', '/r/aps', '/r/solo']])
     expect(localStorage.getItem('bento.tasks.repos.p1')).not.toBeNull()
   })
 
@@ -61,26 +66,53 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
     expect(saved()).toEqual([])
   })
 
-  it('cambiar la lista la guarda en el almacén', async () => {
-    storeAnswers(['/r/a'])
+  // La regla (sin barra final, sin repetidos) y la escritura son del core, las mismas que
+  // usa la CLI: la app enseña la lista que el core dice que queda.
+  it('añadir y quitar lo hace el core, y la lista es la que él dice', async () => {
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'task_repos_get') return ['/r/a']
+      if (cmd === 'task_repos_add') return ['/r/a', '/r/b']
+      if (cmd === 'task_repos_remove') return ['/r/b']
+      return null
+    })
     const repos = await fresh()
     await repos.loadTaskRepos()
-    repos.setTaskRepos(['/r/a', '/r/b'])
+
+    await repos.addTaskRepo('/r/b/')
     expect(repos.taskRepos()).toEqual(['/r/a', '/r/b'])
-    expect(saved()).toEqual([['/r/a', '/r/b']])
+    await repos.removeTaskRepo('/r/a')
+    expect(repos.taskRepos()).toEqual(['/r/b'])
+    expect(mocks.invoke).toHaveBeenCalledWith('task_repos_add', { repo: '/r/b/' })
+    expect(mocks.invoke).toHaveBeenCalledWith('task_repos_remove', { repo: '/r/a' })
   })
 
-  it('un repo añadido antes de que el almacén conteste no se pierde', async () => {
+  it('un repo añadido antes de que el almacén conteste espera a la carga, y no se pierde', async () => {
     let answer: (repos: string[]) => void = () => {}
-    mocks.invoke.mockImplementation((cmd: string) =>
-      cmd === 'task_repos_get' ? new Promise(resolve => { answer = resolve }) : Promise.resolve(null))
+    mocks.invoke.mockImplementation((cmd: string) => {
+      if (cmd === 'task_repos_get') return new Promise(resolve => { answer = resolve })
+      if (cmd === 'task_repos_add') return Promise.resolve(['/r/a', '/r/nuevo'])
+      return Promise.resolve(null)
+    })
     const repos = await fresh()
-    const loading = repos.loadTaskRepos()
-    repos.setTaskRepos(['/r/nuevo'])
+    const adding = repos.addTaskRepo('/r/nuevo')
+    await Promise.resolve()
+    expect(mocks.invoke.mock.calls.map(([cmd]) => cmd)).not.toContain('task_repos_add')
+
     answer(['/r/a'])
-    await loading
+    await adding
     expect(repos.taskRepos()).toEqual(['/r/a', '/r/nuevo'])
-    expect(saved().at(-1)).toEqual(['/r/a', '/r/nuevo'])
+  })
+
+  it('si el core no contesta al añadir, la lista se queda como estaba', async () => {
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'task_repos_get') return ['/r/a']
+      throw new Error('sin backend')
+    })
+    const repos = await fresh()
+    await repos.loadTaskRepos()
+
+    await repos.addTaskRepo('/r/b')
+    expect(repos.taskRepos()).toEqual(['/r/a'])
   })
 
   it('lo pide una sola vez aunque lo pidan varios paneles', async () => {

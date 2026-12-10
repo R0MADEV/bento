@@ -90,9 +90,8 @@ impl Panel {
             return;
         };
         // On top of the projects shown, which are the CLI's folder while the
-        // shared list was never written.
-        let shown = listing::task_repos(bento_core::task_repos::list(), &self.cwd);
-        if let Err(error) = bento_core::task_repos::save(&bento_core::task_repos::with_added(&shown, &repo)) {
+        // shared list holds none.
+        if let Err(error) = bento_core::task_repos::add(&repo, std::slice::from_ref(&self.cwd)) {
             self.status = tf("No se pudo añadir: {error}", &[("error", &error)]);
             return;
         }
