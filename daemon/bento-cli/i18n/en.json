@@ -395,6 +395,7 @@
   "receta: {key}": "recipe: {key}",
   "registra el daemon para que arranque al iniciar sesión": "register daemon as a login service",
   "reiniciar": "restart",
+  "solo los errores del log": "only the log's errors",
   "remoto +{count}": "remote +{count}",
   "repos, ramas o PRs": "repos, branches or PRs",
   "resolviendo la conversación…": "resolving the conversation…",

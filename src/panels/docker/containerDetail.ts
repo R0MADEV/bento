@@ -1,21 +1,11 @@
 import { t as i18nT } from '../../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { errorLines, isErrorLine } from '../../core/docker/logFilter'
+import { errorLines } from '../../core/docker/logFilter'
 import { askAi } from '../../ui/askAi'
 import { createTerminalPanel } from '../terminal/TerminalPanel'
 import { icon } from '../../ui/helpers/icons'
 import type { Container } from '../../core/docker/containers'
-
-// The error lines of a live log chunk, each ending in a newline.
-function errorLinesOf(chunk: string): string {
-  let text = ''
-  for (const line of chunk.split('\n')) {
-    if (!isErrorLine(line)) continue
-    text += `${line}\n`
-  }
-  return text
-}
 
 export interface DetailLifecycle {
   pause: () => void
@@ -45,23 +35,28 @@ export function renderContainerLogs(c: Container, target: HTMLElement): DetailLi
   let disposed = false
   let streamGeneration = 0
 
-  const applyStatic = (): void => {
+  const applyStatic = async (): Promise<void> => {
     pre.textContent = errorsOnly
-      ? (errorLines(rawLogs).join('\n') || i18nT('docker.noErrorsInTheLatestLogs'))
+      ? ((await errorLines(rawLogs)).join('\n') || i18nT('docker.noErrorsInTheLatestLogs'))
       : (rawLogs || i18nT('docker.noLogs'))
     pre.scrollTop = pre.scrollHeight
   }
   const loadStatic = async (): Promise<void> => {
     pre.textContent = i18nT('common.loading')
     try { rawLogs = await invoke<string>('docker_logs', { id: c.name, tail: 500 }) } catch (e) { rawLogs = String(e) }
-    applyStatic()
+    await applyStatic()
   }
-  const onChunk = (chunk: string): void => {
-    rawLogs += chunk
-    const text = errorsOnly ? errorLinesOf(chunk) : chunk
+  // Chunks are painted in the order they came, even while the core filters one.
+  let painting = Promise.resolve()
+  const paintChunk = async (chunk: string): Promise<void> => {
+    const text = errorsOnly ? (await errorLines(chunk)).map(line => `${line}\n`).join('') : chunk
     if (!text) return
     pre.textContent += text
     pre.scrollTop = pre.scrollHeight
+  }
+  const onChunk = (chunk: string): void => {
+    rawLogs += chunk
+    painting = painting.then(() => paintChunk(chunk))
   }
   const stopLiveStream = (): void => {
     if (!live) return
@@ -92,19 +87,19 @@ export function renderContainerLogs(c: Container, target: HTMLElement): DetailLi
   const liveBtn = btn('play', i18nT('docker.followLiveLogs'), () => live ? stopLive() : startLive())
   const errBtn = btn('alert', 'Solo errores', () => {
     errorsOnly = !errorsOnly; errBtn.classList.toggle('active', errorsOnly)
-    if (!live) applyStatic()
+    if (!live) void applyStatic()
   })
   const refreshBtn = btn('refresh', i18nT('common.reload'), () => { if (live) { stopLive(); startLive() } else loadStatic() })
-  const sendToAi = (): void => {
+  const sendToAi = async (): Promise<void> => {
     const sel = window.getSelection()?.toString().trim()
-    const content = (sel || errorLines(rawLogs).join('\n') || rawLogs).slice(-16000)
+    const content = (sel || (await errorLines(rawLogs)).join('\n') || rawLogs).slice(-16000)
     if (content.trim()) askAi(`/explica estos logs de Docker:\n\n\`\`\`\n${content}\n\`\`\``, true)
   }
-  const aiBtn = btn('chat', 'Explicar errores con IA (⌘⇧E)', sendToAi)
+  const aiBtn = btn('chat', 'Explicar errores con IA (⌘⇧E)', () => { void sendToAi() })
 
   pre.tabIndex = 0
   pre.addEventListener('keydown', e => {
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); sendToAi() }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'e') { e.preventDefault(); void sendToAi() }
   })
 
   const head = document.createElement('div')

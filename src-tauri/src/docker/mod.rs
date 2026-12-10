@@ -170,6 +170,13 @@ pub async fn docker_compose_down(worktree_path: String) -> Result<(), String> {
 }
 
 // Stream `docker compose logs -f` for all services; emits to event `docker-compose-logs-<dir>`.
+/// The error lines of a container's log, each with its trace, by the rule
+/// the CLI filters with too (`bento_docker::log_filter`).
+#[tauri::command]
+pub fn docker_error_lines(text: String) -> Vec<String> {
+    bento_docker::log_filter::error_lines(&text)
+}
+
 #[tauri::command]
 pub fn docker_compose_logs_follow(
     worktree_path: String,

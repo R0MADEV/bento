@@ -66,7 +66,7 @@ const TASK_CODE: Sheet = &[
 ];
 
 const DOCKER: Sheet = &[
-    (n_("Contenedores"), &[("↑ ↓", n_("elegir contenedor")), ("x", n_("arrancar o parar")), ("R", n_("reiniciar")), ("u", n_("actualizar"))]),
+    (n_("Contenedores"), &[("↑ ↓", n_("elegir contenedor")), ("x", n_("arrancar o parar")), ("R", n_("reiniciar")), ("e", n_("solo los errores del log")), ("u", n_("actualizar"))]),
     GENERAL,
 ];
 

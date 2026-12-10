@@ -161,6 +161,8 @@ pub(super) struct Panel {
     dragging_bar: Option<bars::Bar>,
     /// Every key of the place, on `?`, filling the pane.
     help: bool,
+    /// The Docker tab shows only the errors of a container's log (`e`).
+    pub(super) errors_only: bool,
 }
 
 impl Panel {
@@ -181,6 +183,7 @@ impl Panel {
             notice: String::new(),
             dragging_bar: None,
             help: false,
+            errors_only: false,
         };
         panel.first_read().await;
         panel
@@ -256,7 +259,7 @@ impl Panel {
             return;
         };
         let answer = match self.tab {
-            Tab::Docker => docker_tab::logs(&entry.key).await,
+            Tab::Docker => docker_tab::logs(&entry.key, self.errors_only).await,
             _ => Ok(listing::note::lines(entry.body.as_deref().unwrap_or_default())),
         };
         match answer {
@@ -295,6 +298,10 @@ impl Panel {
             self.clamp_scroll();
             return;
         }
+        let is_docker_key = self.tab == Tab::Docker && self.docker_key(key.code).await;
+        if is_docker_key {
+            return;
+        }
         match (self.tab, key.code) {
             // From the code, → goes on to the task's terminal, as ← goes back
             // to the tasks.
@@ -324,13 +331,6 @@ impl Panel {
                     tasks.dock.open = !tasks.dock.open;
                 }
             }
-            (Tab::Docker, KeyCode::Char('x')) => {
-                if let Some(entry) = self.selected() {
-                    let cmd = listing::toggle_command(entry);
-                    self.container(cmd).await;
-                }
-            }
-            (Tab::Docker, KeyCode::Char('R')) => self.container("docker.restart").await,
             (_, KeyCode::Char('u')) => {
                 self.refresh(true).await;
                 self.load_detail().await;

@@ -357,6 +357,7 @@ fn main() {
             git::edit::git_write_file,
             git::edit::git_reset,
             git::edit::open_in_editor,
+            docker::docker_error_lines,
             docker::docker_compose_logs_follow,
             docker::docker_compose_logs_stop,
         ])
