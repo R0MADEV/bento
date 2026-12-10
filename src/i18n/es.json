@@ -866,6 +866,8 @@
       "deleteFailedHint": "No se pudo borrar esta nota. La nota se restauró."
     },
     "remote": {
+      "newLink": "Nuevo enlace",
+      "newLinkHint": "Deja de valer el enlace actual: los móviles emparejados tendrán que emparejarse de nuevo",
       "panelTitle": "Móvil",
       "enableWifiServer": "Activar servidor WiFi",
       "serverRunning": "Servidor activo",

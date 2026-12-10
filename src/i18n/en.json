@@ -866,6 +866,8 @@
       "deleteFailedHint": "Could not delete this note. The note was restored."
     },
     "remote": {
+      "newLink": "New link",
+      "newLinkHint": "The current link stops working: paired phones will have to pair again",
       "panelTitle": "Phone",
       "enableWifiServer": "Start the WiFi server",
       "serverRunning": "Server running",

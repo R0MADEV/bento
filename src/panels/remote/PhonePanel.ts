@@ -102,7 +102,14 @@ export function createPhonePanel(): { element: HTMLElement } {
     const text = urlCode.textContent
     if (text) void navigator.clipboard.writeText(text)
   }
-  urlRow.append(urlCode, copyBtn)
+  // A link that may have been seen elsewhere stops working: a new token, and
+  // every paired phone pairs again with the new link.
+  const newLinkBtn = document.createElement('button')
+  newLinkBtn.className = 'phone-copy-btn'
+  newLinkBtn.textContent = i18nT('remote.newLink')
+  newLinkBtn.title = i18nT('remote.newLinkHint')
+  newLinkBtn.onclick = () => { void renewLink().catch(error => showError(`Error: ${String(error)}`)) }
+  urlRow.append(urlCode, copyBtn, newLinkBtn)
 
   const qrImg = document.createElement('img')
   qrImg.className = 'phone-qr'
@@ -159,6 +166,12 @@ export function createPhonePanel(): { element: HTMLElement } {
     const s = await invoke<RemoteStatus>('remote_start', { port, token: savedToken, useTailscale })
     if (s.token) localStorage.setItem(TOKEN_KEY, s.token)
     await render(s)
+  }
+
+  const renewLink = async (): Promise<void> => {
+    localStorage.removeItem(TOKEN_KEY)
+    await invoke('remote_stop')
+    await startServer()
   }
 
   const stopServer = async (): Promise<void> => {
