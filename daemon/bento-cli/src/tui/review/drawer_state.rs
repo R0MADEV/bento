@@ -29,10 +29,10 @@ impl ReviewState {
     /// Scrolls the report. `saturating_add_signed` on an unsigned counter
     /// already stops at the top, which is what scrolling up past the
     /// beginning should do.
-    /// Qué se lee en el cajón. Es uno solo: mientras corre una review enseña
-    /// la review —que es lo que estás esperando—, y si no, el PR abierto.
-    /// El diff del PR no va aquí: ese se lee en la lista de archivos, que ya
-    /// está puesta en su rama.
+    /// What the drawer shows. There is only one: while a review runs it shows
+    /// the review —which is what you are waiting for—, otherwise the open PR.
+    /// The PR's diff doesn't go here: that one is read in the file list, which
+    /// is already on its branch.
     pub(super) fn drawer_body(&self) -> &str {
         match self.shows_pr() {
             true => &self.pr_detail,
@@ -111,8 +111,8 @@ impl ReviewState {
         self.shows_review = true;
         self.last_progress.clear();
         self.showing_history = false;
-        // El listado ya dice cuáles dejó atrás la rama; al abrir una, se dice
-        // otra vez, que es cuando se va a leer el informe.
+        // The listing already says which ones the branch left behind; when opening
+        // one, it says so again, since that's when the report is going to be read.
         self.status = match stale {
             true => t("esta review es de un commit que la rama ya dejó atrás").into(),
             false => String::new(),
@@ -154,8 +154,8 @@ impl ReviewState {
         }
     }
 
-    /// Mueve el borde del informe con el teclado, con los mismos topes que el
-    /// ratón: es la única forma de cambiarlo sin ratón.
+    /// Moves the report's edge with the keyboard, with the same limits as the
+    /// mouse: it is the only way to change it without a mouse.
     pub(in crate::tui) fn nudge_drawer(&mut self, delta: i16, total: u16) {
         let moved = i32::from(self.drawer_width) + i32::from(delta);
         let column = u16::try_from(i32::from(total) - moved.max(0)).unwrap_or(0);
@@ -163,9 +163,9 @@ impl ReviewState {
         self.drawer_open = true;
     }
 
-    /// Si hay un cuadro de texto abierto (contexto, pregunta, buscar). Mientras
-    /// lo haya, las teclas son suyas: los atajos del panel que las miran antes
-    /// —el modo tamaño— tienen que apartarse, o una "s" no se podría teclear.
+    /// Whether a text box is open (context, question, search). While one is,
+    /// the keys are its own: panel shortcuts that look at them first —size
+    /// mode— have to step aside, or an "s" could not be typed.
     pub(in crate::tui) fn is_typing(&self) -> bool {
         self.input_purpose.is_some()
     }

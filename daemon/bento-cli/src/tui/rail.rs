@@ -1,6 +1,6 @@
-//! El raíl izquierdo visto desde el ratón: plegar, arrastrar el divisor y
-//! elegir fila. Lo comparten la lista de terminales y la review, y estaba en
-//! `mod.rs`, que se pasaba del presupuesto de tamaño.
+//! The left rail as seen from the mouse: collapsing, dragging the divider and
+//! picking a row. Shared by the terminal list and the review, and it lived in
+//! `mod.rs`, which went over its size budget.
 
 use crossterm::event::{MouseButton, MouseEventKind};
 
@@ -106,9 +106,9 @@ pub(super) fn pasted_line(text: &str) -> String {
     line
 }
 
-/// Si una tecla pide salir de la aplicación. Ctrl+C siempre, porque en modo
-/// crudo no manda ninguna señal y sin esto no hay forma de salir del panel de
-/// review; `q` sólo cuando no estás escribiendo, que si no una q es una q.
+/// Whether a key asks to quit the app. Ctrl+C always, because in raw
+/// mode it sends no signal and without this there's no way out of the review
+/// panel; `q` only when you're not typing, since otherwise a q is a q.
 pub(super) fn quits(key: crossterm::event::KeyEvent, typing: bool) -> bool {
     use crossterm::event::{KeyCode, KeyModifiers};
 
@@ -116,27 +116,27 @@ pub(super) fn quits(key: crossterm::event::KeyEvent, typing: bool) -> bool {
     is_ctrl_c || (!typing && key.code == KeyCode::Char('q'))
 }
 
-/// La rueda, con la cuenta de lo que aún no ha llegado a una fila. Un gesto de
-/// trackpad manda decenas de eventos y a fila por evento un roce se lleva media
-/// pantalla; así hacen falta varios para mover una, y el sobrante espera al
-/// siguiente. Es la misma en los tres paneles a propósito: la rueda tiene que
-/// sentirse igual mires lo que mires.
+/// The wheel, keeping count of what hasn't yet amounted to a row. A trackpad
+/// gesture sends dozens of events and at one row per event a brush scrolls half
+/// the screen; this way it takes several to move one, and the remainder waits
+/// for the next. It's the same in all three panels on purpose: the wheel has to
+/// feel the same whatever you're looking at.
 #[derive(Default)]
 pub(super) struct Wheel {
     pending: i16,
 }
 
 impl Wheel {
-    /// Cuántas filas pide mover lo que ha llegado de la rueda: un evento
-    /// suelto o la ráfaga entera de un gesto, ya sumada.
+    /// How many rows what arrived from the wheel asks to move: a single
+    /// event or a gesture's whole burst, already summed.
     pub(super) fn add(&mut self, direction: i16) -> Option<i16> {
-        /// Eventos por fila. A uno, un gesto de trackpad se lleva media
-        /// pantalla; a cuatro se queda corto y hay que insistir. Es el número
-        /// que hay que tocar si el desplazamiento no se siente bien.
+        /// Events per row. At one, a trackpad gesture scrolls half the
+        /// screen; at four it falls short and you have to insist. This is the
+        /// number to tweak if scrolling doesn't feel right.
         const PER_ROW: i16 = 3;
 
-        // Al cambiar de sentido se empieza de cero: lo guardado de bajar
-        // restado al subir dejaría el primer roce sin efecto.
+        // Changing direction starts from zero: what was saved going down,
+        // subtracted going up, would leave the first brush with no effect.
         if self.pending.signum() != direction.signum() {
             self.pending = 0;
         }
@@ -153,13 +153,13 @@ impl Wheel {
 /// Lines of code or terminal a wheel event scrolls, as a browser does a notch.
 pub(super) const LINES_PER_EVENT: i16 = 3;
 
-/// Si un evento del ratón es de la rueda. La cuenta de cuánto mover la lleva
-/// `rail::Wheel`, que vive lo que la sesión.
+/// Whether a mouse event is from the wheel. The count of how much to move is
+/// kept by `rail::Wheel`, which lives as long as the session.
 pub(super) fn is_wheel(mouse: crossterm::event::MouseEvent) -> bool {
     matches!(mouse.kind, crossterm::event::MouseEventKind::ScrollUp | crossterm::event::MouseEventKind::ScrollDown)
 }
 
-/// El sentido de la rueda, +1 hacia abajo.
+/// The wheel's direction, +1 downwards.
 fn wheel_direction(mouse: crossterm::event::MouseEvent) -> i16 {
     match mouse.kind {
         crossterm::event::MouseEventKind::ScrollUp => -1,
@@ -167,17 +167,17 @@ fn wheel_direction(mouse: crossterm::event::MouseEvent) -> i16 {
     }
 }
 
-/// Suma los eventos de rueda que ya están esperando en la cola, para que un
-/// gesto de trackpad sea un movimiento y un repintado en vez de treinta. Los
-/// que no son de rueda se devuelven para atenderlos después: tragárselos sería
-/// perder una tecla.
+/// Sums the wheel events already waiting in the queue, so a trackpad
+/// gesture is one move and one redraw instead of thirty. Non-wheel ones
+/// are returned to be handled later: swallowing them would mean losing a
+/// key.
 pub(super) async fn drain_wheel(
     events: &mut crossterm::event::EventStream,
     first: crossterm::event::MouseEvent,
 ) -> (i16, Option<crossterm::event::Event>) {
     let mut total = wheel_direction(first);
     loop {
-        // Sin esperar: sólo lo que ya ha llegado.
+        // Without waiting: only what has already arrived.
         let Ok(Some(Ok(event))) = tokio::time::timeout(std::time::Duration::ZERO, tokio_stream::StreamExt::next(events)).await
         else {
             return (total, None);
@@ -200,20 +200,20 @@ pub(super) fn toggle_sidebar(current: u16, restored: &mut u16) -> u16 {
     *restored
 }
 
-/// Qué pide una tecla al modo tamaño, si es que le pide algo. Lo mismo en las
-/// dos pestañas: entrar y salir, y mover cada borde.
+/// What a key asks of size mode, if anything. The same in both
+/// tabs: entering and leaving, and moving each edge.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Resize {
     Toggle,
     Exit,
-    /// Columnas que crece (o mengua, en negativo) el raíl.
+    /// Columns the rail grows (or shrinks, if negative).
     Rail(i16),
-    /// Lo mismo para el informe de la review.
+    /// Same for the review report.
     Drawer(i16),
 }
 
-/// Con el modo apagado solo `s` significa algo: las flechas siguen siendo de
-/// quien mueve la selección.
+/// With the mode off only `s` means anything: the arrows still belong to
+/// whatever moves the selection.
 pub(super) fn resize_key(key: crossterm::event::KeyEvent, active: bool) -> Option<Resize> {
     use crossterm::event::{KeyCode, KeyEventKind};
     if key.kind != KeyEventKind::Press {
@@ -244,9 +244,9 @@ mod tests {
 
     #[test]
     fn a_burst_of_events_is_one_movement() {
-        // El trackpad manda una ráfaga por gesto y cada evento repintaba: se
-        // veía a tirones y bajaba de golpe. Sumada, la ráfaga es un solo
-        // movimiento y un solo repintado.
+        // The trackpad sends a burst per gesture and each event redrew: it
+        // looked jerky and jumped down at once. Summed, the burst is a single
+        // move and a single redraw.
         let mut wheel = super::Wheel::default();
 
         let rows = wheel.add(12);
@@ -256,9 +256,9 @@ mod tests {
 
     #[test]
     fn a_trackpad_gesture_does_not_run_away_with_the_list() {
-        // Un gesto de trackpad manda decenas de eventos: a una fila cada uno,
-        // un roce se lleva media pantalla. Hacen falta unos cuantos para
-        // mover una fila, y el resto se guarda para el siguiente.
+        // A trackpad gesture sends dozens of events: at one row each,
+        // a brush scrolls half the screen. It takes a few to move one
+        // row, and the rest is saved for the next.
         let mut wheel = super::Wheel::default();
 
         let moved: i16 = (0..9).filter_map(|_| wheel.add(1)).sum();
@@ -268,8 +268,8 @@ mod tests {
 
     #[test]
     fn changing_direction_does_not_carry_the_leftovers() {
-        // Lo guardado de bajar no puede restarse al empezar a subir: el
-        // primer roce hacia arriba se quedaría quieto.
+        // What was saved going down can't be subtracted when starting to go up:
+        // the first brush upwards would stay still.
         let mut wheel = super::Wheel::default();
 
         let _ = wheel.add(1);
@@ -280,10 +280,10 @@ mod tests {
 
     #[test]
     fn ctrl_c_gets_you_out_from_anywhere() {
-        // En modo crudo Ctrl+C no manda ninguna señal: llega como una tecla
-        // más. Sin atenderla, la única salida era volver a la lista y pulsar
-        // `q` — y en el panel de review, `c` a secas abre el contexto, así que
-        // intentar salir abría un cuadro de texto.
+        // In raw mode Ctrl+C sends no signal: it arrives as just another
+        // key. Without handling it, the only way out was going back to the list
+        // and pressing `q` — and in the review panel a bare `c` opens the context,
+        // so trying to quit opened a text box.
         use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
 
@@ -341,8 +341,8 @@ mod tests {
     #[test]
     fn the_arrows_only_move_edges_while_the_mode_is_on() {
         use crossterm::event::KeyCode;
-        // Apagado son de quien mueve la selección, que es lo que se espera de
-        // ellas en una lista.
+        // Off, they belong to whatever moves the selection, which is what's
+        // expected of them in a list.
         assert_eq!(resize_key(key(KeyCode::Left), false), None);
         assert_eq!(resize_key(key(KeyCode::Left), true), Some(Resize::Rail(-2)));
         assert_eq!(resize_key(key(KeyCode::Up), true), Some(Resize::Drawer(2)));

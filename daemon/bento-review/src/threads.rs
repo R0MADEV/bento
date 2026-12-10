@@ -1,16 +1,18 @@
-//! Las conversaciones de un PR: las que GitHub sabe dar por resueltas.
+//! A PR's conversations: the ones GitHub knows how to mark resolved.
 //!
-//! Resolver es cosa suya —hay una marca por hilo que ve todo el equipo—, no
-//! una nota que cada cliente se guarde por su cuenta. Y va por GraphQL, que es
-//! por donde se resuelven: la API REST de comentarios no tiene esa marca.
+//! Resolving is GitHub's business —there's one mark per thread the whole team
+//! sees—, not a note each client keeps on its own. And it goes through
+//! GraphQL, which is where they're resolved: the REST comments API doesn't
+//! have that mark.
 
 use serde_json::Value;
 
 use crate::vcs::gh_cmd;
 
-/// Los hilos de review de un PR, tal y como los da GitHub: con su id, si están
-/// resueltos y sobre qué línea. Resolver de verdad es cosa suya —hay una marca
-/// por hilo que ve todo el equipo—, no una nota local de cada cliente.
+/// A PR's review threads, as GitHub gives them: with their id, whether they're
+/// resolved and which line they're on. Really resolving is GitHub's business
+/// —there's one mark per thread the whole team sees—, not a local note of each
+/// client.
 pub fn review_threads(cwd: &str, pr: u64) -> Result<Value, String> {
     let (owner, name) = owner_and_repo(cwd)?;
     let query = "query($owner:String!,$name:String!,$pr:Int!){\
@@ -26,7 +28,7 @@ pub fn review_threads(cwd: &str, pr: u64) -> Result<Value, String> {
     serde_json::from_str(&out).map_err(|e| e.to_string())
 }
 
-/// Marca un hilo como resuelto, o lo reabre.
+/// Marks a thread as resolved, or reopens it.
 pub fn set_thread_resolved(cwd: &str, thread: &str, resolved: bool) -> Result<(), String> {
     if !is_thread_id(thread) {
         return Err(format!("id de hilo no válido: {thread}"));
@@ -42,14 +44,14 @@ pub fn set_thread_resolved(cwd: &str, thread: &str, resolved: bool) -> Result<()
         .map(|_| ())
 }
 
-/// El id de un hilo es opaco y sólo viaja de vuelta: se comprueba antes de
-/// meterlo en una consulta, como con las ramas.
+/// A thread's id is opaque and only travels back: it's checked before
+/// putting it into a query, as with branches.
 fn is_thread_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 100 && id.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
 }
 
-/// El `owner` y el `name` del repositorio, que GraphQL pide por separado —el
-/// `{owner}/{repo}` que sustituye `gh api` sólo vale en las rutas REST.
+/// The repository's `owner` and `name`, which GraphQL asks for separately —the
+/// `{owner}/{repo}` that `gh api` substitutes only works in REST routes.
 fn owner_and_repo(cwd: &str) -> Result<(String, String), String> {
     let raw = gh_cmd(cwd, &["repo", "view", "--json", "owner,name", "--jq", ".owner.login + \"/\" + .name"])?;
     raw.trim()
@@ -58,8 +60,8 @@ fn owner_and_repo(cwd: &str) -> Result<(String, String), String> {
         .ok_or_else(|| format!("no se pudo leer el repositorio: {raw}"))
 }
 
-/// El hilo al que pertenece un comentario, por el id que ya conocen los
-/// clientes: GitHub resuelve hilos, no comentarios sueltos.
+/// The thread a comment belongs to, by the id clients already
+/// know: GitHub resolves threads, not individual comments.
 pub fn thread_of(threads: &Value, comment: u64) -> Option<String> {
     for thread in threads.as_array()? {
         if !comment_ids(thread).contains(&comment) {
@@ -107,8 +109,8 @@ mod tests {
 
     #[test]
     fn a_comment_leads_to_the_thread_it_belongs_to() {
-        // GitHub resuelve hilos, no comentarios sueltos, y los clientes sólo
-        // conocen el id del comentario.
+        // GitHub resolves threads, not individual comments, and clients only
+        // know the comment's id.
         let threads = serde_json::json!([
             {"id": "PRRT_uno", "comments": {"nodes": [{"databaseId": 1}, {"databaseId": 2}]}},
             {"id": "PRRT_dos", "comments": {"nodes": [{"databaseId": 7}]}},

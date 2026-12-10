@@ -1,13 +1,13 @@
 export interface Point { x: number; y: number }
 export interface Size { width: number; height: number }
 
-// Márgenes con los que se puede asomar por cada borde. Dejar que salga un poco
-// es cómodo; dejar que se pierda del todo hace imposible recuperarlo.
+// Margins by which it may peek out past each edge. Letting it stick out a bit
+// is handy; letting it get lost entirely makes it impossible to get back.
 const EDGE = 16
 const BOTTOM_EDGE = 32
 
-/// Mantiene una ventana flotante dentro de la pantalla tras arrastrarla o tras
-/// un cambio de tamaño o de zoom.
+/// Keeps a floating window inside the screen after dragging it or after
+/// a size or zoom change.
 export function clampToViewport(position: Point, size: Size, viewport: Size): Point {
   const minX = -EDGE
   const maxX = Math.max(minX, viewport.width - size.width - EDGE)

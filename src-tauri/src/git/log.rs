@@ -1,5 +1,5 @@
-//! Los comandos del historial. La lógica vive en `bento_review::log`, que
-//! comparten el panel, el daemon y el CLI.
+//! The history commands. The logic lives in `bento_review::log`, shared
+//! by the panel, the daemon and the CLI.
 
 pub use bento_review::log::{CommitEntry, CommitFile};
 

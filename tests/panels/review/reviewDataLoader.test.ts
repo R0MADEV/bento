@@ -215,8 +215,8 @@ describe('loadDiff', () => {
 
     await buildReviewDataLoader(h.dom, h.state).loadDiff()
 
-    // Las casillas de "ya revisado" se pintan con eso: al revés salen vacías
-    // y se llenan solas un instante después.
+    // The "already reviewed" checkboxes are drawn from that: the other way round they
+    // come out empty and fill in on their own a moment later.
     expect(order).toEqual(['viewed', 'render'])
   })
 
@@ -297,7 +297,7 @@ describe('loadPrInfo', () => {
       gh_pr_view_branch: pr,
       gh_pr_list_comments: [{ id: 1, path: 'a.ts', line: 3, body: 'x', user: { login: 'u' }, html_url: '' }],
       gh_pr_conversation: [],
-      // Cómo van los checks lo cuenta `bento_review::pr`.
+      // How the checks are going is told by `bento_review::pr`.
       gh_pr_check_report: { verdicts: ['passed'], failed: 0, pending: 0, total: 1 },
     })
     const loader = buildReviewDataLoader(h.dom, h.state)

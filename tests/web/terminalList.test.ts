@@ -15,10 +15,10 @@ function load(): Client {
   return client
 }
 
-describe('la lista de terminales del móvil', () => {
-  // Qué terminales son generales lo decide el daemon (`bento_core::belongs`):
-  // la página pinta lo que le llega, sin volver a filtrar.
-  it('pide las generales y enseña todas las que le llegan', async () => {
+describe('the phone terminal list', () => {
+  // Which terminals are general is decided by the daemon (`bento_core::belongs`):
+  // the page draws what it receives, without filtering again.
+  it('requests the general ones and shows all it receives', async () => {
     const fetch = vi.fn(() => Promise.resolve({
       ok: true,
       json: () => Promise.resolve([
@@ -34,16 +34,16 @@ describe('la lista de terminales del móvil', () => {
     expect(fetch).toHaveBeenCalledWith('/api/terminals?token=t')
   })
 
-  it('sin terminales dice que no hay ninguna', async () => {
+  it('with no terminals it says there are none', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) } as Response)))
     const client = load()
     await client.load()
     expect(document.getElementById('list')?.textContent).toContain('No hay terminales abiertos')
   })
 
-  // Lo que hace cada terminal lo dice el core (`bento_core::activity`): la página
-  // solo lo pone en palabras, como el escritorio, la CLI y la app.
-  it('dice qué terminal te llama o te espera', async () => {
+  // What each terminal is doing is told by the core (`bento_core::activity`): the page
+  // only puts it into words, like the desktop, the CLI and the app.
+  it('says which terminal is calling or waiting for you', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
       ok: true,
       json: () => Promise.resolve([

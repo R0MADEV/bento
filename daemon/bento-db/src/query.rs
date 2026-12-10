@@ -1,14 +1,14 @@
-//! El SQL que el panel enseña y ejecuta: cómo se entrecomilla cada nombre en
-//! cada motor, las consultas de ejemplo y de relaciones, el camino de JOINs
-//! entre tablas y el LIMIT de seguridad. Estaba en TypeScript, con sus propias
-//! reglas de comillas: dos implementaciones del mismo escapado es justo lo que
-//! no se quiere tener.
+//! The SQL the panel shows and runs: how each name is quoted on each engine,
+//! the sample and relationship queries, the JOIN path between tables and the
+//! safety LIMIT. It used to live in TypeScript, with its own quoting rules: two
+//! implementations of the same escaping is exactly what we don't want to
+//! have.
 
 use serde::{Deserialize, Serialize};
 
 use crate::ForeignKey;
 
-/// Cuántas filas devuelve como mucho un SELECT sin cota propia.
+/// At most how many rows a SELECT without its own bound returns.
 pub const DEFAULT_ROW_LIMIT: u32 = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,9 +35,9 @@ impl Engine {
     }
 }
 
-/// Los nombres vienen del catálogo del propio motor, pero acaban concatenados
-/// en una sentencia: si alguno trae una comilla o un punto y coma, no se
-/// construye la consulta.
+/// Names come from the engine's own catalog, but they end up concatenated into
+/// a statement: if any carries a quote or a semicolon, the query is not
+/// built.
 fn check(name: &str) -> Result<(), String> {
     let is_safe = !name.is_empty()
         && name.len() <= 128
@@ -48,7 +48,7 @@ fn check(name: &str) -> Result<(), String> {
     Err(format!("nombre inválido: {name}"))
 }
 
-/// Una columna, entrecomillada como la escribe cada motor.
+/// A column, quoted the way each engine writes it.
 pub fn ident(engine: Engine, name: &str) -> Result<String, String> {
     check(name)?;
     Ok(match engine.is_pg() {
@@ -57,8 +57,8 @@ pub fn ident(engine: Engine, name: &str) -> Result<String, String> {
     })
 }
 
-/// Una tabla. Postgres entrecomilla cada parte por separado para que el punto
-/// quede fuera de las comillas (`"schema"."table"`, nunca `"schema.table"`).
+/// A table. Postgres quotes each part separately so the dot stays outside the
+/// quotes (`"schema"."table"`, never `"schema.table"`).
 pub fn table_ident(engine: Engine, name: &str) -> Result<String, String> {
     check(name)?;
     if !engine.is_pg() {
@@ -71,8 +71,8 @@ pub fn table_ident(engine: Engine, name: &str) -> Result<String, String> {
         .join("."))
 }
 
-/// La tabla tal y como la direcciona el motor: MySQL la cualifica con la base
-/// de datos, Postgres con su propio esquema si lo trae el nombre.
+/// The table as the engine addresses it: MySQL qualifies it with the database,
+/// Postgres with its own schema if the name carries one.
 pub fn qualified_table(engine: Engine, db: &str, table: &str) -> Result<String, String> {
     if engine.is_pg() {
         return table_ident(engine, table);
@@ -82,8 +82,8 @@ pub fn qualified_table(engine: Engine, db: &str, table: &str) -> Result<String, 
     Ok(format!("`{db}`.`{table}`"))
 }
 
-/// Un literal. Postgres duplica la comilla simple; MySQL escapa con barra, y la
-/// barra antes que la comilla para que la comilla siga escapada.
+/// A literal. Postgres doubles the single quote; MySQL escapes with a backslash,
+/// and the backslash before the quote so the quote stays escaped.
 pub fn quote_value(engine: Engine, value: &str) -> String {
     if engine.is_pg() {
         return format!("'{}'", value.replace('\'', "''"));
@@ -91,7 +91,7 @@ pub fn quote_value(engine: Engine, value: &str) -> String {
     format!("'{}'", value.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
-/// La consulta que rellena el editor al pulsar una tabla.
+/// The query the editor is filled with when a table is clicked.
 pub fn example_query(engine: Engine, name: &str) -> Result<String, String> {
     check(name)?;
     Ok(match engine {
@@ -101,7 +101,7 @@ pub fn example_query(engine: Engine, name: &str) -> Result<String, String> {
     })
 }
 
-/// Una tabla con todo lo que cuelga de sus claves foráneas.
+/// A table with everything hanging off its foreign keys.
 pub fn relation_query(
     engine: Engine,
     table: &str,
@@ -156,8 +156,8 @@ pub struct JoinPlan {
     pub steps: Vec<JoinStep>,
 }
 
-/// El JOIN que conecta unas tablas, con las intermedias que hagan falta.
-/// `None` cuando no hay camino entre ellas.
+/// The JOIN connecting some tables, with whatever intermediate ones it takes.
+/// `None` when there is no path between them.
 pub fn join_query(
     engine: Engine,
     tables: &[String],
@@ -186,8 +186,8 @@ pub fn join_query(
     Ok(Some(format!("{sql}\nLIMIT 100")))
 }
 
-/// Un arco del grafo de relaciones: une dos tablas por sus columnas, y se
-/// recorre en los dos sentidos.
+/// An edge of the relationship graph: joins two tables by their columns, and is
+/// walked in both directions.
 struct Edge<'a> {
     a: &'a str,
     a_col: &'a str,
@@ -207,9 +207,9 @@ impl Edge<'_> {
     }
 }
 
-/// Constructor de JOINs determinista: dadas unas tablas y las claves foráneas
-/// de la base, busca un árbol que las conecte pasando por intermedias si hace
-/// falta. Grafo puro, sin IA: siempre da el mismo resultado.
+/// Deterministic JOIN builder: given some tables and the database's foreign
+/// keys, it finds a tree connecting them, through intermediate tables if needed.
+/// Pure graph, no AI: it always gives the same result.
 pub fn join_path(tables: &[String], relations: &[ForeignKey]) -> Option<JoinPlan> {
     let mut targets: Vec<&str> = Vec::new();
     for table in tables {
@@ -248,8 +248,8 @@ pub fn join_path(tables: &[String], relations: &[ForeignKey]) -> Option<JoinPlan
     Some(JoinPlan { base, steps })
 }
 
-/// BFS desde todo lo ya conectado hasta `target`: devuelve las aristas del
-/// camino más corto, cada una con el sentido en que se recorre.
+/// BFS from everything already connected to `target`: returns the edges of the
+/// shortest path, each one with the direction it is walked in.
 fn shortest_path(
     edges: &[Edge],
     connected: &[String],
@@ -257,7 +257,7 @@ fn shortest_path(
 ) -> Option<Vec<(usize, String, String)>> {
     let mut queue: Vec<String> = connected.to_vec();
     let mut visited: Vec<String> = connected.to_vec();
-    // nodo → (nodo anterior, arista por la que se llegó)
+    // node → (previous node, edge it was reached through)
     let mut previous: Vec<(String, String, usize)> = Vec::new();
 
     let mut head = 0;
@@ -298,25 +298,25 @@ fn shortest_path(
     Some(path)
 }
 
-/// Lo que hay que ejecutar de verdad, ya adaptado al motor.
+/// What actually has to run, already adapted to the engine.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PreparedQuery {
-    /// La sentencia final, con el prefijo o las comillas que pida el motor.
+    /// The final statement, with whatever prefix or quoting the engine asks for.
     pub sql: String,
-    /// La consulta sin punto y coma final, para paginar a partir de ella.
+    /// The query without the trailing semicolon, to paginate from.
     pub base: String,
-    /// Si el LIMIT lo hemos puesto nosotros (entonces se puede ofrecer "cargar
-    /// más"); si ya lo traía, no.
+    /// Whether we added the LIMIT ourselves (then "load more" can be offered); if
+    /// it already had one, no.
     pub limited: bool,
 }
 
-/// Prepara lo que se va a ejecutar: le pone un LIMIT de seguridad si es un
-/// SELECT sin cota, y luego lo adapta al motor.
+/// Prepares what is going to run: adds a safety LIMIT if it is an unbounded
+/// SELECT, then adapts it to the engine.
 ///
-/// Sin cota, un JOIN ancho (`SELECT *` sobre muchas tablas) hace que el motor
-/// materialice un resultado enorme: revienta la RAM de la máquina y con ella el
-/// WebView. Esto es un navegador de bases de datos de desarrollo, no una
-/// herramienta de reporting.
+/// Unbounded, a wide JOIN (`SELECT *` over many tables) makes the engine
+/// materialize a huge result: it blows the machine's RAM and the WebView with
+/// it. This is a development database browser, not a reporting
+/// tool.
 pub fn prepare(engine: Engine, sql: &str, names: &[String], limit: u32) -> PreparedQuery {
     let base = sql.trim().trim_end_matches(';').trim_end().to_string();
     let lower = base.to_lowercase();
@@ -333,9 +333,9 @@ pub fn prepare(engine: Engine, sql: &str, names: &[String], limit: u32) -> Prepa
     }
 }
 
-/// Postgres respeta las mayúsculas solo si el nombre va entrecomillado; MySQL
-/// se atasca planificando JOINs anchos y con `optimizer_search_depth=1` planifica
-/// en avaricioso al instante (Postgres no sufre esto).
+/// Postgres respects uppercase only if the name is quoted; MySQL gets stuck
+/// planning wide JOINs, and with `optimizer_search_depth=1` it plans greedily
+/// right away (Postgres doesn't suffer from this).
 fn for_engine(engine: Engine, sql: &str, names: &[String]) -> String {
     match engine {
         Engine::Postgres => pg_fix_idents(sql, names),
@@ -352,8 +352,8 @@ fn starts_with_word(lower: &str, word: &str) -> bool {
     lower.starts_with(word) && !lower[word.len()..].starts_with(is_word_char)
 }
 
-/// `LIMIT` como palabra suelta y seguido de un número: `limit_reached` no
-/// cuenta, y `LIMIT` sin número tampoco.
+/// `LIMIT` as a standalone word followed by a number: `limit_reached` doesn't
+/// count, and neither does `LIMIT` without a number.
 fn has_row_limit(lower: &str) -> bool {
     for (index, _) in lower.match_indices("limit") {
         let before_is_word = lower[..index].chars().next_back().is_some_and(is_word_char);
@@ -370,12 +370,12 @@ fn has_row_limit(lower: &str) -> bool {
     false
 }
 
-/// Red de seguridad de Postgres: entrecomilla los nombres conocidos que traigan
-/// mayúsculas y vengan sin comillas (Postgres los pasaría a minúsculas y
-/// fallaría). Cubre lo que la IA se deja sin entrecomillar.
+/// Postgres safety net: quotes the known names that have uppercase and come
+/// unquoted (Postgres would lowercase them and fail). It covers what the AI
+/// leaves unquoted.
 pub fn pg_fix_idents(sql: &str, names: &[String]) -> String {
     let mut out = sql.to_string();
-    // Mal entrecomillado de una pieza: "schema.table" → "schema"."table".
+    // Quoted as one piece by mistake: "schema.table" → "schema"."table".
     for full in names {
         if !full.contains('.') {
             continue;
@@ -384,7 +384,7 @@ pub fn pg_fix_idents(sql: &str, names: &[String]) -> String {
     }
     for full in names {
         let table = full.rsplit('.').next().unwrap_or(full);
-        // Lo demás solo corre peligro por las mayúsculas.
+        // Everything else is only at risk because of uppercase.
         if !table.chars().any(char::is_uppercase) {
             continue;
         }
@@ -401,8 +401,8 @@ fn quote_parts(name: &str) -> String {
         .join(".")
 }
 
-/// Sustituye `needle` solo donde va suelto: ni pegado a una palabra, ni ya
-/// entrecomillado, ni como parte de un nombre cualificado.
+/// Replaces `needle` only where it stands alone: not stuck to a word, not
+/// already quoted, not part of a qualified name.
 fn replace_bare(haystack: &str, needle: &str, replacement: &str) -> String {
     let mut out = String::with_capacity(haystack.len());
     let mut rest = haystack;
@@ -419,7 +419,7 @@ fn replace_bare(haystack: &str, needle: &str, replacement: &str) -> String {
     out
 }
 
-/// El INSERT de una fila nueva. `None` en un valor es NULL, no la cadena
+/// The INSERT of a new row. `None` in a value is NULL, not the string
 /// "NULL".
 pub fn insert_statement(
     engine: Engine,
@@ -450,7 +450,7 @@ pub fn insert_statement(
     ))
 }
 
-/// El UPDATE que vacía una celda. `wheres` identifica la fila.
+/// The UPDATE that empties a cell. `wheres` identifies the row.
 pub fn set_null_statement(
     engine: Engine,
     db: &str,
@@ -491,7 +491,7 @@ mod tests {
         assert_eq!(ident(Engine::Mysql, "name").unwrap(), "`name`");
         assert_eq!(ident(Engine::from_kind("mariadb").unwrap(), "name").unwrap(), "`name`");
         assert_eq!(ident(Engine::Postgres, "name").unwrap(), "\"name\"");
-        // La tabla sí parte por el punto: el punto queda fuera de las comillas.
+        // The table does split on the dot: the dot stays outside the quotes.
         assert_eq!(table_ident(Engine::Postgres, "sales.orders").unwrap(), "\"sales\".\"orders\"");
         assert_eq!(qualified_table(Engine::Mysql, "app", "users").unwrap(), "`app`.`users`");
         assert_eq!(qualified_table(Engine::Postgres, "app", "sales.orders").unwrap(), "\"sales\".\"orders\"");
@@ -511,7 +511,7 @@ mod tests {
         assert_eq!(quote_value(Engine::Postgres, "O'Brien"), "'O''Brien'");
         assert_eq!(quote_value(Engine::Mysql, "O'Brien"), "'O\\'Brien'");
         assert_eq!(quote_value(Engine::Mysql, "back\\slash"), "'back\\\\slash'");
-        // La barra se escapa antes que la comilla, o la comilla dejaría de estarlo.
+        // The backslash is escaped before the quote, or the quote would no longer be.
         assert_eq!(quote_value(Engine::Mysql, "a\\'b"), "'a\\\\\\'b'");
     }
 
@@ -546,7 +546,7 @@ mod tests {
 
     #[test]
     fn tables_that_only_connect_through_a_third_one_go_through_it() {
-        // orders → users y orders → items: pedir users+items arrastra orders.
+        // orders → users and orders → items: asking for users+items pulls in orders.
         let relations = [
             fk("orders", "user_id", "users", "id"),
             fk("orders", "item_id", "items", "id"),
@@ -561,7 +561,7 @@ mod tests {
     fn tables_with_nothing_between_them_have_no_plan() {
         assert!(join_path(&["a".into(), "b".into()], &[]).is_none());
         assert!(join_path(&[], &[]).is_none());
-        // Una sola tabla no necesita ningún JOIN.
+        // A single table needs no JOIN.
         assert_eq!(join_path(&["a".into()], &[]).unwrap().steps.len(), 0);
     }
 
@@ -577,7 +577,7 @@ mod tests {
             assert_eq!(prepared.sql, already_limited);
             assert!(!prepared.limited);
         }
-        // Punto y coma final fuera, y el LIMIT después del ORDER BY.
+        // Trailing semicolon dropped, and the LIMIT after the ORDER BY.
         assert_eq!(
             prepare(Engine::Mongodb, "SELECT * FROM users;", &[], 200).sql,
             "SELECT * FROM users\nLIMIT 200"
@@ -596,7 +596,7 @@ mod tests {
             assert_eq!(prepared.sql, statement);
             assert!(!prepared.limited);
         }
-        // `limit_reached` no es un LIMIT, y `LIMIT` sin número tampoco.
+        // `limit_reached` is not a LIMIT, and neither is `LIMIT` without a number.
         assert!(prepare(Engine::Mongodb, "SELECT limit_reached FROM t", &[], 200).limited);
     }
 
@@ -622,7 +622,7 @@ mod tests {
             pg_fix_idents("SELECT * FROM public.Client", &names),
             "SELECT * FROM \"public\".\"Client\""
         );
-        // Ya entrecomillado, o desconocido: no se toca.
+        // Already quoted, or unknown: left alone.
         assert_eq!(pg_fix_idents("SELECT * FROM \"Client\"", &names), "SELECT * FROM \"Client\"");
         assert_eq!(pg_fix_idents("SELECT * FROM Unknown", &names), "SELECT * FROM Unknown");
     }
@@ -646,7 +646,7 @@ mod tests {
     #[test]
     fn a_write_without_values_or_without_a_where_is_refused() {
         assert!(insert_statement(Engine::Mysql, "app", "users", &[]).is_err());
-        // Sin WHERE, el UPDATE vaciaría la columna entera.
+        // Without a WHERE, the UPDATE would empty the whole column.
         assert!(set_null_statement(Engine::Mysql, "app", "users", "note", &[]).is_err());
     }
 }

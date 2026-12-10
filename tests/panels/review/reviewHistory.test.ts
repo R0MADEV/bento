@@ -12,24 +12,24 @@ const meta = (over: Record<string, unknown> = {}) => ({
   base: 'main', saved_at: '2026-08-27T09:05:00Z', branch: 'feat/x', about: 'feat/x', run_id: 'run-1', resumable: true, ...over,
 })
 
-describe('el historial de reviews del escritorio', () => {
-  it('lee cada review por cuándo se hizo y de qué es', () => {
+describe('the desktop review history', () => {
+  it('reads each review by when it was made and what it is about', () => {
     setup()
     expect(formatCheckpointRow(meta())).toBe('27/08 09:05 · feat/x')
   })
 
-  it('nombra la review por lo que dice el core que trata, no por su rama', () => {
+  it('names the review by what the core says it covers, not by its branch', () => {
     setup()
     // `checkpoints::about_of` decides it.
     expect(formatCheckpointRow(meta({ about: 'main' }))).toBe('27/08 09:05 · main')
   })
 
-  it('deja la fecha como está si no tiene la forma que escribe el almacén', () => {
+  it('leaves the date as is if it does not have the shape the store writes', () => {
     setup()
     expect(formatCheckpointRow(meta({ saved_at: 'hace un rato' }))).toBe('hace un rato · feat/x')
   })
 
-  it('abre la review que pulsas, no la última de la rama', () => {
+  it("opens the review you click, not the branch's latest", () => {
     setup()
     const onOpen = vi.fn()
     const list = buildReviewHistory([meta({ run_id: 'run-1' }), meta({ run_id: 'run-2' })], { onOpen, onDelete: vi.fn() })
@@ -39,17 +39,17 @@ describe('el historial de reviews del escritorio', () => {
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ run_id: 'run-2' }))
   })
 
-  it('dice cuáles se pueden seguir preguntando', () => {
+  it('says which ones can still be asked about', () => {
     setup()
     const list = buildReviewHistory([meta({ resumable: false })], { onOpen: vi.fn(), onDelete: vi.fn() })
 
-    // Listar como resumible una que no lo es es peor que decirlo.
+    // Listing as resumable one that is not is worse than saying so.
     expect(list.querySelector('.review-history-resumable')).toBeNull()
     expect(buildReviewHistory([meta()], { onOpen: vi.fn(), onDelete: vi.fn() })
       .querySelector('.review-history-resumable')).not.toBeNull()
   })
 
-  it('borra la que pulsas', () => {
+  it('deletes the one you click', () => {
     setup()
     const onDelete = vi.fn()
     const list = buildReviewHistory([meta({ run_id: 'run-1' })], { onOpen: vi.fn(), onDelete })
@@ -59,7 +59,7 @@ describe('el historial de reviews del escritorio', () => {
     expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ run_id: 'run-1' }))
   })
 
-  it('sin reviews guardadas lo dice en vez de dejar el hueco vacío', () => {
+  it('with no saved reviews it says so instead of leaving the gap empty', () => {
     setup()
     const list = buildReviewHistory([], { onOpen: vi.fn(), onDelete: vi.fn() })
 
@@ -67,13 +67,13 @@ describe('el historial de reviews del escritorio', () => {
   })
 })
 
-describe('una review de código que ya se movió', () => {
-  it('lo dice en su fila', () => {
+describe('a code review whose code has since moved', () => {
+  it('says so in its row', () => {
     setup()
     expect(formatCheckpointRow(meta({ stale: true }))).toContain('out of date')
   })
 
-  it('y no lo dice cuando sigue al día', () => {
+  it('and does not say so when it is up to date', () => {
     setup()
     expect(formatCheckpointRow(meta({ stale: false }))).not.toContain('out of date')
   })

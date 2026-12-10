@@ -1,6 +1,6 @@
-//! El estado del worktree: qué hay pendiente, el diff completo (incluidos los
-//! ficheros sin trackear) y el informe previo a reescribir el historial. Sin
-//! UI: lo usan el panel, el daemon y el CLI.
+//! The worktree's status: what's pending, the full diff (untracked files
+//! included) and the report before rewriting history. No
+//! UI: used by the panel, the daemon and the CLI.
 
 use serde::Serialize;
 
@@ -12,7 +12,7 @@ use crate::vcs::{current_branch, diff_no_index, git_cmd, is_safe_branch, resolve
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
 #[serde(rename_all = "camelCase")]
 pub struct GitStatus {
-    /// El porcelain crudo: el panel lo usa para pintar la lista de ficheros.
+    /// The raw porcelain: the panel uses it to draw the file list.
     pub raw: String,
     pub staged: u32,
     pub unstaged: u32,
@@ -20,8 +20,8 @@ pub struct GitStatus {
     pub total: u32,
 }
 
-/// El recuento lo hace `tasks::parse_status`; aquí solo se le añade el
-/// porcelain crudo.
+/// The count is done by `tasks::parse_status`; here only the raw
+/// porcelain is added.
 pub fn parse_status(raw: String) -> GitStatus {
     let counts = crate::tasks::parse_status(&raw);
     GitStatus {
@@ -37,22 +37,22 @@ pub fn status(cwd: &str) -> Result<GitStatus, String> {
     git_cmd(cwd, &["status", "--porcelain"]).map(parse_status)
 }
 
-/// Los ficheros sin trackear no salen en `git diff`, pero para revisar sí
-/// cuentan: se añaden uno a uno como diff contra /dev/null.
+/// Untracked files don't show up in `git diff`, but for reviewing they do
+/// count: they're added one by one as a diff against /dev/null.
 fn append_untracked_diffs(cwd: &str, combined: &mut String) {
     for file in untracked_files(cwd) {
         combined.push_str(&diff_no_index(cwd, &file));
     }
 }
 
-/// Todo lo que hay sin commitear, ficheros nuevos incluidos.
+/// Everything uncommitted, new files included.
 pub fn worktree_diff(cwd: &str) -> Result<String, String> {
     let mut combined = git_cmd(cwd, &["diff", "--no-ext-diff", "HEAD"])?;
     append_untracked_diffs(cwd, &mut combined);
     Ok(combined)
 }
 
-/// El diff acumulado de la rama contra `base` (rango de tres puntos).
+/// The branch's accumulated diff against `base` (three-dot range).
 pub fn branch_diff(cwd: &str, base: &str) -> Result<String, String> {
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));
@@ -60,15 +60,15 @@ pub fn branch_diff(cwd: &str, base: &str) -> Result<String, String> {
     if !is_git_repo(cwd) {
         return Err("not a git repository".into());
     }
-    // Primero la ref local; si no existe, la de origin. Se conserva el error
-    // original para no tragarse un fallo pasajero.
+    // The local ref first; if it doesn't exist, origin's. The original error
+    // is kept so a passing failure isn't swallowed.
     git_cmd(cwd, &["diff", &format!("{base}...HEAD")]).or_else(|first_error| {
         git_cmd(cwd, &["diff", &format!("origin/{base}...HEAD")]).map_err(|_| first_error)
     })
 }
 
-/// Desde `base` hasta el worktree tal cual está: commiteado, en el índice, sin
-/// stagear y sin trackear.
+/// From `base` to the worktree as it is: committed, staged, unstaged
+/// and untracked.
 pub fn review_worktree_diff(cwd: &str, base: &str) -> Result<String, String> {
     if !is_git_repo(cwd) {
         return Err("not a git repository".into());
@@ -81,11 +81,11 @@ pub fn review_worktree_diff(cwd: &str, base: &str) -> Result<String, String> {
     Ok(combined)
 }
 
-/// Los códigos de `git status --porcelain` en los que las dos partes tocaron el
-/// fichero: eso es un conflicto sin resolver.
+/// The `git status --porcelain` codes where both sides touched the
+/// file: that's an unresolved conflict.
 const CONFLICT_CODES: [&str; 7] = ["UU", "AA", "DD", "AU", "UA", "DU", "UD"];
 
-/// Los ficheros en conflicto de un porcelain ya leído.
+/// The conflicted files of an already-read porcelain.
 pub fn parse_conflicted(porcelain: &str) -> Vec<String> {
     let mut conflicted = Vec::new();
     for line in porcelain.lines() {
@@ -98,7 +98,7 @@ pub fn parse_conflicted(porcelain: &str) -> Vec<String> {
     conflicted
 }
 
-/// Los ficheros que quedaron en conflicto en el worktree.
+/// The files left in conflict in the worktree.
 pub fn conflicted_files(cwd: &str) -> Result<Vec<String>, String> {
     git_cmd(cwd, &["status", "--porcelain"]).map(|raw| parse_conflicted(&raw))
 }
@@ -119,8 +119,8 @@ pub struct RewritePreflight {
     pub hooks: Vec<String>,
 }
 
-/// Informe de solo lectura antes de reescribir el historial de una tarea, para
-/// poder avisar de cada riesgo antes de que git empiece, no después.
+/// Read-only report before rewriting a task's history, so every risk
+/// can be flagged before git starts, not after.
 pub fn rewrite_preflight(cwd: &str, base: &str) -> Result<RewritePreflight, String> {
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));

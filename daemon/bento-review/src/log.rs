@@ -1,5 +1,5 @@
-//! El historial: commits de una rama, su grafo, los ficheros que tocó cada uno
-//! y sus diffs. Sin UI: lo usan el panel, el daemon y el CLI.
+//! The history: a branch's commits, its graph, the files each one touched
+//! and their diffs. No UI: used by the panel, the daemon and the CLI.
 
 use serde::Serialize;
 
@@ -49,8 +49,8 @@ fn commit_entry(line: &str) -> Option<CommitEntry> {
     })
 }
 
-/// Los últimos commits de la rama actual. El límite se acota: la lista es para
-/// mirarla, no para volcar el repositorio entero.
+/// The current branch's latest commits. The limit is capped: the list is for
+/// looking at, not for dumping the whole repository.
 pub fn log(cwd: &str, limit: u32, no_merges: bool) -> Result<Vec<CommitEntry>, String> {
     let count = format!("-{}", limit.clamp(1, 200));
     let mut args = vec!["log", &count, LOG_FORMAT, "--date=relative"];
@@ -60,7 +60,7 @@ pub fn log(cwd: &str, limit: u32, no_merges: bool) -> Result<Vec<CommitEntry>, S
     git_cmd(cwd, &args).map(parse_commit_log)
 }
 
-/// El grafo de la rama contra su base, tal cual lo pinta git.
+/// The branch's graph against its base, exactly as git draws it.
 pub fn graph(cwd: &str, base: &str) -> Result<String, String> {
     let base_ref = safe_origin_ref(base)?;
     git_cmd(cwd, &[
@@ -69,22 +69,22 @@ pub fn graph(cwd: &str, base: &str) -> Result<String, String> {
     ])
 }
 
-/// Los commits propios de la tarea, sin merges y del más viejo al más nuevo:
-/// el mismo orden que usa `git rebase -i origin/<base>`.
+/// The task's own commits, without merges and from oldest to newest:
+/// the same order `git rebase -i origin/<base>` uses.
 pub fn rebase_log(cwd: &str, base: &str) -> Result<Vec<CommitEntry>, String> {
     let range = format!("{}..HEAD", safe_origin_ref(base)?);
     git_cmd(cwd, &["log", "--reverse", "--no-merges", LOG_FORMAT, "--date=relative", &range])
         .map(parse_commit_log)
 }
 
-/// Los merges que la rama ha traído desde su base.
+/// The merges the branch has brought in from its base.
 pub fn merge_log(cwd: &str, base: &str) -> Result<Vec<CommitEntry>, String> {
     let range = format!("{}..HEAD", safe_origin_ref(base)?);
     git_cmd(cwd, &["log", "--reverse", "--merges", LOG_FORMAT, "--date=relative", &range])
         .map(parse_commit_log)
 }
 
-/// El diff entre dos referencias cualesquiera (`origin/main` vs `origin/feat/x`).
+/// The diff between any two refs (`origin/main` vs `origin/feat/x`).
 pub fn ref_diff(cwd: &str, base: &str, target: &str) -> Result<String, String> {
     if !is_safe_branch(base) {
         return Err(format!("unsafe base: {base}"));
@@ -98,9 +98,9 @@ pub fn ref_diff(cwd: &str, base: &str, target: &str) -> Result<String, String> {
     diff_between_refs(cwd, base, target)
 }
 
-/// El SHA completo de una referencia.
+/// A ref's full SHA.
 pub fn rev_parse(cwd: &str, reference: &str) -> Result<String, String> {
-    // Una referencia que empieza por `-` es una opción de git disfrazada.
+    // A ref starting with `-` is a git option in disguise.
     if reference.starts_with('-') {
         return Err(format!("invalid git reference: {reference}"));
     }
@@ -110,7 +110,7 @@ pub fn rev_parse(cwd: &str, reference: &str) -> Result<String, String> {
     git_cmd(cwd, &["rev-parse", reference]).map(|out| out.trim().to_string())
 }
 
-/// Los ficheros que tocó un commit, con su estado (M, A, D, R…).
+/// The files a commit touched, with their status (M, A, D, R…).
 pub fn show_files(cwd: &str, hash: &str) -> Result<Vec<CommitFile>, String> {
     let raw = git_cmd(cwd, &["diff-tree", "--no-commit-id", "-r", "--name-status", hash])?;
     let mut files = Vec::new();
@@ -132,7 +132,7 @@ fn touched_file(line: &str) -> Option<CommitFile> {
     Some(CommitFile { status, paths })
 }
 
-/// El parche que introdujo un commit, opcionalmente de un solo fichero.
+/// The patch a commit introduced, optionally for a single file.
 pub fn show_commit_diff(cwd: &str, hash: &str, file: Option<&str>) -> Result<String, String> {
     let mut args = vec!["show", "--format=", "--find-renames", "--no-ext-diff", hash, "--"];
     if let Some(path) = file {
@@ -141,8 +141,8 @@ pub fn show_commit_diff(cwd: &str, hash: &str, file: Option<&str>) -> Result<Str
     git_cmd(cwd, &args)
 }
 
-/// El contenido de un fichero en un commit. Si allí no existe se prueba en su
-/// primer padre: un fichero borrado solo existe antes del commit que lo borra.
+/// A file's contents at a commit. If it doesn't exist there its first parent
+/// is tried: a deleted file only exists before the commit that deletes it.
 pub fn show_file(cwd: &str, hash: &str, file: &str) -> Result<String, String> {
     let looks_like_a_hash = hash.len() >= 7 && hash.chars().all(|c| c.is_ascii_hexdigit());
     if !looks_like_a_hash {
@@ -161,9 +161,9 @@ fn safe_origin_ref(base: &str) -> Result<String, String> {
     Ok(format!("origin/{base}"))
 }
 
-/// Resuelve una referencia a un commit, probando rama local, remota y el nombre
-/// tal cual. Si no aparece se hace un fetch y se reintenta: en un worktree
-/// recién creado la remota puede no estar todavía.
+/// Resolves a ref to a commit, trying local branch, remote and the name
+/// as-is. If it doesn't show up, a fetch is done and it's retried: in a freshly
+/// created worktree the remote may not be there yet.
 pub fn resolve_commit_reference(cwd: &str, reference: &str) -> Result<String, String> {
     if !is_safe_branch(reference) {
         return Err(format!("unsafe reference: {reference}"));
@@ -190,8 +190,8 @@ fn try_resolve(cwd: &str, reference: &str) -> Option<String> {
     None
 }
 
-/// El diff entre dos referencias, resolviéndolas antes a commits para que un
-/// `origin/x` que también existe como rama local no sea ambiguo.
+/// The diff between two refs, resolving them to commits first so an
+/// `origin/x` that also exists as a local branch isn't ambiguous.
 pub fn diff_between_refs(cwd: &str, base: &str, target: &str) -> Result<String, String> {
     let base_commit = resolve_commit_reference(cwd, base)?;
     let target_commit = resolve_commit_reference(cwd, target)?;

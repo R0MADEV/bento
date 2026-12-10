@@ -1,6 +1,6 @@
-//! Commitear: todo, solo unos ficheros o solo unos trozos (el parche que trae
-//! el panel), y meter cambios en un commit anterior con un fixup. Sin UI: lo
-//! usan el panel, el daemon y el CLI.
+//! Committing: everything, only some files or only some hunks (the patch the
+//! panel sends), and folding changes into an earlier commit with a fixup. No UI:
+//! used by the panel, the daemon and the CLI.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -8,19 +8,19 @@ use std::process::{Command, Stdio};
 use crate::backup::{backup_ref_for, create_history_backup};
 use crate::vcs::{git_bin, git_cmd, is_safe_branch, resolve_git_dir};
 
-/// El mensaje es entrada del usuario: vacío no vale (git abriría un editor que
-/// aquí no hay).
+/// The message is user input: empty won't do (git would open an editor that
+/// doesn't exist here).
 pub fn is_valid_message(message: &str) -> bool {
     !message.trim().is_empty()
 }
 
-/// Cómo acabó un fixup: el rebase se completó o se quedó parado esperando a que
-/// alguien resuelva un conflicto.
+/// How a fixup ended: the rebase completed or stopped waiting for someone
+/// to resolve a conflict.
 const COMPLETED: &str = "completed";
 const PAUSED: &str = "paused";
 
-/// Commitea. `files` limita a unas rutas; `patch` limita a unos trozos (tiene
-/// prioridad sobre `files`). `amend` con mensaje vacío conserva el original.
+/// Commits. `files` limits it to some paths; `patch` limits it to some hunks (it
+/// takes precedence over `files`). `amend` with an empty message keeps the original.
 pub fn commit(
     cwd: &str,
     message: &str,
@@ -57,12 +57,12 @@ pub fn commit(
     result
 }
 
-/// Mete los cambios del worktree en un commit que ya existe: crea un `fixup!` y
-/// lo aplasta con un rebase autosquash sobre `origin/<base>`.
+/// Folds the worktree's changes into an existing commit: creates a `fixup!` and
+/// squashes it with an autosquash rebase onto `origin/<base>`.
 ///
-/// Devuelve "completed" o "paused" (rebase parado en un conflicto). Si el
-/// rebase falla sin dejar nada recuperable se vuelve al estado previo con
-/// `--mixed`, así que los cambios siguen en el worktree.
+/// Returns "completed" or "paused" (rebase stopped at a conflict). If the
+/// rebase fails leaving nothing recoverable, it goes back to the previous state with
+/// `--mixed`, so the changes are still in the worktree.
 pub fn fixup(
     cwd: &str,
     target: &str,
@@ -109,7 +109,7 @@ pub fn fixup(
     autosquash(cwd, &base_ref)
 }
 
-/// Renombra la rama actual.
+/// Renames the current branch.
 pub fn branch_rename(cwd: &str, new_name: &str) -> Result<(), String> {
     if !is_safe_branch(new_name) {
         return Err(format!("unsafe branch name: {new_name}"));
@@ -117,8 +117,8 @@ pub fn branch_rename(cwd: &str, new_name: &str) -> Result<(), String> {
     git_cmd(cwd, &["branch", "-m", new_name]).map(|_| ())
 }
 
-/// Deja en el índice lo que va a entrar en el commit: un parche, unas rutas o
-/// todo.
+/// Stages what will go into the commit: a patch, some paths or
+/// everything.
 fn stage(cwd: &str, files: Option<&[String]>, patch: Option<&str>) -> Result<(), String> {
     if let Some(patch) = patch {
         return apply_selected_patch(cwd, patch);
@@ -126,16 +126,16 @@ fn stage(cwd: &str, files: Option<&[String]>, patch: Option<&str>) -> Result<(),
     let Some(items) = files else {
         return git_cmd(cwd, &["add", "-A"]).map(|_| ());
     };
-    // `add -N` hace que los ficheros nuevos existan para `commit --only`, que
-    // así ignora todo lo demás que hubiera ya en el índice.
+    // `add -N` makes new files exist for `commit --only`, which
+    // then ignores everything else already in the index.
     let mut args = vec!["add", "-N", "--"];
     args.extend(items.iter().map(String::as_str));
     git_cmd(cwd, &args).map(|_| ())
 }
 
-/// Deja en el índice solo los trozos del parche. Se limpia el índice antes (sin
-/// tocar el worktree) para que nada que estuviera preparado se cuele en el
-/// commit parcial.
+/// Stages only the patch's hunks. The index is cleared first (without
+/// touching the worktree) so nothing that was already staged slips into the
+/// partial commit.
 fn apply_selected_patch(cwd: &str, patch: &str) -> Result<(), String> {
     if patch.trim().is_empty() || !patch.contains("diff --git ") {
         return Err("selected patch is empty or invalid".into());
@@ -183,8 +183,8 @@ fn autosquash(cwd: &str, base_ref: &str) -> Result<String, String> {
         return Ok(PAUSED.into());
     }
     if !out.status.success() {
-        // El fixup existe pero no hay rebase que retomar: se vuelve al commit
-        // previo con --mixed, así que ningún cambio se pierde del worktree.
+        // The fixup exists but there's no rebase to resume: it goes back to the
+        // previous commit with --mixed, so no change is lost from the worktree.
         let backup_ref = backup_ref_for(cwd)?;
         let _ = git_cmd(cwd, &["reset", "--mixed", &backup_ref]);
         return Err(format!(

@@ -1,11 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 
-// Los perfiles de terminal viven en el almacén compartido con el daemon
-// (`bento_core::profiles`): el shell que eliges aquí es con el que abre el
-// móvil. Estaban solo en el navegador, así que fuera de esta app no existían.
+// Terminal profiles live in the store shared with the daemon
+// (`bento_core::profiles`): the shell you pick here is the one the phone
+// opens with. They used to be browser-only, so outside this app they didn't exist.
 //
-// En memoria mientras se usan, porque el panel los pinta y leer el almacén por
-// cada render sería una llamada por fotograma; escribir sí va al almacén.
+// Kept in memory while in use, because the panel paints them and reading the
+// store on every render would be one call per frame; writes do go to the store.
 
 export interface TerminalProfile {
   id: string
@@ -20,8 +20,8 @@ const LEGACY_KEY = 'bento.terminal.profiles'
 
 let profiles: TerminalProfile[] = []
 
-/// Trae los perfiles del almacén. Lo que hubiera en el navegador se mueve una
-/// vez y se borra de allí, para que borrar un perfil no lo resucite.
+/// Fetches the profiles from the store. Whatever was in the browser is moved
+/// once and deleted there, so deleting a profile doesn't resurrect it.
 export async function loadProfilesFromStore(): Promise<void> {
   profiles = await invoke<TerminalProfile[]>('terminal_profiles_get').catch(() => [])
   if (profiles.length) return
@@ -41,10 +41,10 @@ async function persist(): Promise<void> {
   await invoke('terminal_profiles_set', { profiles }).catch(() => {})
 }
 
-// El perfil que la paleta pidió para la próxima terminal. La orden y el panel
-// que la cumple no se conocen —`addPanel` solo lleva el tipo—, así que el
-// encargo se deja aquí y lo recoge quien nazca después. Una sola vez: si se
-// quedara puesto, la siguiente terminal abriría con un perfil que nadie pidió.
+// The profile the palette asked for the next terminal. The command and the
+// panel that fulfils it don't know each other —`addPanel` only carries the
+// type—, so the request is left here and whoever is born next picks it up.
+// Only once: if it stayed set, the next terminal would open with a profile nobody asked for.
 let requested: string | null = null
 
 export function requestProfile(id: string | null): void {
@@ -67,8 +67,8 @@ export function saveProfiles(next: TerminalProfile[]): void {
 }
 
 export function addProfile(p: Omit<TerminalProfile, 'id'>): TerminalProfile {
-  // Con la hora como id, dos perfiles creados en el mismo milisegundo salían
-  // con el mismo, y borrar uno se llevaba los dos.
+  // With the time as id, two profiles created in the same millisecond got
+  // the same one, and deleting one took both with it.
   const profile = { ...p, id: crypto.randomUUID() }
   saveProfiles([...profiles, profile])
   return profile

@@ -1,6 +1,6 @@
-// Lo que se le manda a un agente y cómo se recorta para que quepa: contexto,
-// historial, redacción de secretos y qué sesión se puede reanudar. Puro — el
-// lanzamiento vive en `adapters/agentRunner`.
+// What gets sent to an agent and how it's trimmed to fit: context,
+// history, secret redaction and which session can be resumed. Pure — the
+// launch lives in `adapters/agentRunner`.
 
 import type { AgentType } from './config'
 

@@ -35,7 +35,7 @@ export function buildPrStatusView({ pr, baseBranch, onBack, onOpen }: PrStatusVi
   checks.className = 'tasks-backup-list'
   for (const [index, check] of (pr.statusCheckRollup ?? []).entries()) {
     const state = check.conclusion ?? check.state ?? check.status ?? 'UNKNOWN'
-    // Los veredictos vienen con el PR, en el mismo orden que los checks.
+    // The verdicts come with the PR, in the same order as the checks.
     const verdict = pr.checks.verdicts[index] ?? 'passed'
     const failed = verdict === 'failed'
     const pending = verdict === 'pending'

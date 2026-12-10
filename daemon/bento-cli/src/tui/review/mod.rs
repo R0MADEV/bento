@@ -1,5 +1,5 @@
 //! Review tab: a persistent split-pane browser (sidebar: base/agent/compare
-//! controls + proyectos/ramas/PRs tabs; main: changed files with
+//! controls + projects/branches/PRs tabs; main: changed files with
 //! per-file "reviewed" tracking) mirroring the desktop app's Tech Review
 //! panel, plus full-screen drill-downs for a file's diff, a PR's
 //! diff/comments, and a running/loaded review — all via the same
@@ -37,8 +37,8 @@ async fn recv_optional<T>(rx: &mut Option<tokio::sync::mpsc::UnboundedReceiver<T
     }
 }
 
-/// Los agentes que ofrece el TUI. La lista vive en `bento_review::agents`:
-/// tenerla aquí otra vez era pedir que se separaran.
+/// The agents the TUI offers. The list lives in `bento_review::agents`:
+/// having it here again was asking for them to drift apart.
 use bento_review::agents::AGENTS;
 use crate::i18n::t;
 
@@ -63,22 +63,22 @@ pub(super) enum Focus {
 enum InputPurpose {
     Ask,
     PrComment,
-    /// Comentando una línea del diff: la del fichero nuevo a la que se ancla.
+    /// Commenting on a diff line: the new file's line it's anchored to.
     InlineComment(u64),
-    /// Comentando el fichero entero, no una línea suya.
+    /// Commenting on the whole file, not one of its lines.
     FileComment,
-    /// Contestando a un comentario ya puesto, por su id.
+    /// Replying to an already posted comment, by its id.
     CommentReply(u64),
-    /// Corrigiendo uno tuyo, por su id.
+    /// Editing one of yours, by its id.
     CommentEdit(u64),
     /// Submitting a PR review: "APPROVE" | "REQUEST_CHANGES" | "COMMENT".
     PrReview(&'static str),
     /// Editing the author context injected into the review prompt — purely
     /// local state, no request fires on Enter.
     Context,
-    /// Filtrando el raíl: la lista de ramas. Local — no se pide nada.
+    /// Filtering the rail: the branch list. Local — nothing is fetched.
     Search,
-    /// Filtrando la derecha: los ficheros y las líneas del diff.
+    /// Filtering the right side: the files and the diff lines.
     FileSearch,
 }
 
@@ -115,15 +115,15 @@ pub(super) enum Fetched {
     Failed(String),
 }
 
-/// Lo que se guardó y con qué se hizo: si cambia la seña, hay que rehacerlo.
+/// What was cached and what it was built from: if the fingerprint changes, it must be redone.
 #[derive(Default)]
 struct ParsedDiffs {
     mark: String,
     rows: std::collections::HashMap<String, Vec<format::DiffRow>>,
-    /// Cuántas filas salen en total, contadas una vez.
+    /// How many rows come out in total, counted once.
     len: Option<usize>,
-    /// Cuántas veces se ha partido un diff, para que las pruebas puedan ver si
-    /// se está reaprovechando lo guardado.
+    /// How many times a diff has been split, so tests can see whether
+    /// the cache is being reused.
     parses: usize,
 }
 
@@ -134,9 +134,9 @@ pub(super) struct ReviewState {
     /// "known projects" source `/api/projects` uses for the phone remote).
     cwd: String,
     base: String,
-    /// La rama a revisar contra `base`. Sin ella se revisa el working tree,
-    /// que es el caso habitual; con ella puedes revisar la rama de otro sin
-    /// cambiarte a ella.
+    /// The branch to review against `base`. Without it the working tree is
+    /// reviewed, which is the usual case; with it you can review someone else's
+    /// branch without switching to it.
     branch: Option<String>,
     agent: String,
     /// The extra passes desktop calls "Secundario" and "Terciario". Only used
@@ -155,31 +155,31 @@ pub(super) struct ReviewState {
     sidebar_tab: SidebarTab,
 
     files: Vec<Value>,
-    /// La fila marcada del panel, contando los ficheros y las líneas de los
-    /// diffs desplegados: se navega por una sola lista, como en el escritorio.
+    /// The panel's marked row, counting the files and the lines of the
+    /// expanded diffs: navigation is over a single list, as on the desktop.
     files_selected: usize,
-    /// Los diffs ya partidos en filas, por fichero. Partirlos es lo caro y el
-    /// dibujo los pide en cada frame, así que se guardan hasta que cambie lo
-    /// que se ve: qué está desplegado, la búsqueda o las dos columnas.
+    /// The diffs already split into rows, per file. Splitting them is the expensive
+    /// part and the drawing asks for them every frame, so they're cached until
+    /// what's visible changes: what's expanded, the search or the two columns.
     parsed: std::cell::RefCell<ParsedDiffs>,
-    /// Por dónde empieza lo que se ve, tal y como quedó en el último dibujo.
-    /// Lo apunta el dibujo —que es quien sabe cuántas filas hay y cuántas
-    /// caben— y lo lee el ratón para traducir una fila de la pantalla.
+    /// Where the visible part starts, as it was left by the last draw.
+    /// The drawing records it —it's what knows how many rows there are and how
+    /// many fit— and the mouse reads it to translate a screen row.
     files_offset: std::cell::Cell<usize>,
-    /// El diff de cada fichero abierto, por ruta. Varios a la vez, que es lo
-    /// que permite comparar dos sitios de un cambio sin ir y volver.
+    /// The diff of each open file, by path. Several at once, which is
+    /// what lets you compare two places of a change without going back and forth.
     expanded: std::collections::HashMap<String, String>,
-    /// Vista partida: el fichero viejo a la izquierda y el nuevo a la derecha,
-    /// como el botón de dos columnas del escritorio.
+    /// Split view: the old file on the left and the new one on the right,
+    /// like the desktop's two-column button.
     split: bool,
-    /// Agrupados por carpeta. Con sesenta ficheros, una lista plana de rutas
-    /// largas no dice de qué parte del proyecto es cada cambio.
+    /// Grouped by folder. With sixty files, a flat list of long paths
+    /// doesn't say which part of the project each change belongs to.
     tree: bool,
-    /// Releer la lista sola, como el ojo del escritorio: mientras trabajas en
-    /// la rama, los ficheros cambian y F5 se olvida.
+    /// Reread the list on its own, like the desktop's eye: while you work on
+    /// the branch, files change and F5 gets forgotten.
     auto_refresh: bool,
-    /// Cuándo se releyó por última vez: cada relectura es git y una lista
-    /// nueva, así que no puede ir a cada frame.
+    /// When it was last reread: each reread is git plus a new list,
+    /// so it can't happen every frame.
     last_refresh: Option<std::time::Instant>,
     file_filter: FileFilter,
     reviewed: std::collections::HashSet<String>,
@@ -239,22 +239,22 @@ pub(super) struct ReviewState {
 
     /// Last failed daemon call, shown in the sidebar header. Without it an
     /// old daemon that doesn't know a `review.*`/`projects.*` command is
-    /// indistinguishable from "este proyecto no tiene ramas".
+    /// indistinguishable from "this project has no branches".
     status: String,
-    /// La carpeta que se está mirando al elegir proyecto, y lo que hay dentro.
-    /// El escritorio abre el diálogo del sistema y el móvil su navegador; esta
-    /// enseñaba solo los proyectos con terminal abierta, que no es elegir.
+    /// The folder being looked at when picking a project, and what's inside.
+    /// The desktop opens the system dialog and the phone its browser; this one
+    /// only showed projects with an open terminal, which isn't picking.
     browse_path: std::path::PathBuf,
     browse_dirs: Vec<String>,
     projects_selected: usize,
-    /// Lo que se ha escrito con `/`. Filtra la lista de ramas y las líneas del
-    /// diff que estés mirando: en un diff de mil líneas, buscar es la
-    /// diferencia entre revisar y rendirse.
+    /// What was typed with `/`. Filters the branch list and the lines of the
+    /// diff you're looking at: in a thousand-line diff, searching is the
+    /// difference between reviewing and giving up.
     search: String,
-    /// Y el de la derecha: ficheros y líneas del diff. Son dos cosas distintas
-    /// —el escritorio tiene "Filtrar…" sobre las ramas y "Buscar archivos…"
-    /// sobre la lista—, y con uno solo, buscar una rama te vaciaba la lista de
-    /// ficheros.
+    /// And the right side's: files and diff lines. They're two different things
+    /// —the desktop has "Filtrar…" over the branches and "Buscar archivos…"
+    /// over the list—, and with just one, searching for a branch emptied the file
+    /// list.
     file_search: String,
     branches: Vec<String>,
     branches_selected: usize,
@@ -262,30 +262,30 @@ pub(super) struct ReviewState {
     prs_selected: usize,
     current_pr: Option<u64>,
     pr_detail: String,
-    /// Lo que va en la franja de debajo de los archivos: de qué PR es y cómo
-    /// va su CI. En el escritorio es la barra con el título y el `× CI`.
+    /// What goes in the band under the files: which PR it is and how its CI
+    /// is doing. On the desktop it's the bar with the title and the `× CI`.
     pr_summary: String,
-    /// Los comentarios de línea del PR abierto, como los devuelve GitHub. Se
-    /// leen bajo la línea de la que hablan, no en una lista aparte.
+    /// The open PR's line comments, as GitHub returns them. They're
+    /// read under the line they talk about, not in a separate list.
     inline_comments: Vec<Value>,
-    /// Si ya se ha abierto la pestaña alguna vez.
+    /// Whether the tab has ever been opened.
     entered: bool,
-    /// Los hilos de review tal y como los da GitHub, con su marca de resuelto.
-    /// La marca es suya y la ve todo el equipo: resolver una conversación no
-    /// es una nota que cada cliente se guarde por su cuenta.
+    /// The review threads as GitHub gives them, with their resolved mark.
+    /// The mark is GitHub's and the whole team sees it: resolving a conversation
+    /// isn't a note each client keeps on its own.
     threads: Value,
-    /// La fila donde empezó un arrastre por el diff: con ella y la marcada
-    /// sale el rango que se comenta, como al arrastrar en GitHub.
+    /// The row where a drag through the diff started: with it and the marked one
+    /// comes the range being commented, as when dragging on GitHub.
     drag_anchor: Option<usize>,
     pr_status: String,
     checkpoints: Vec<Value>,
     checkpoints_selected: usize,
-    /// Si la review en curso ya mandó su documento, para no archivarla dos
-    /// veces ni dejar de archivarla con un daemon que todavía no lo manda.
+    /// Whether the running review already sent its document, so it's neither archived
+    /// twice nor left unarchived with a daemon that doesn't send it yet.
     has_document: bool,
 
-    /// El fichero cuyo diff se está mirando: un comentario en línea va contra
-    /// él, no contra el que esté seleccionado en la lista.
+    /// The file whose diff is being looked at: an inline comment goes against
+    /// it, not against whichever is selected in the list.
     current_file: Option<String>,
 }
 
@@ -406,9 +406,9 @@ impl ReviewState {
             }
             Fetched::PrDetail { pr, checks, ci, inline, comments, raw, threads } => {
                 self.threads = threads;
-                // Lo que acaba de pasar sólo se borra al abrir otro PR:
-                // aprobar refresca al terminar, y al llegar la respuesta el
-                // error se borraba solo, así que parecía que no hacía nada.
+                // What just happened is only cleared when opening another PR:
+                // approving refreshes when done, and when the response arrived the
+                // error cleared itself, so it looked like it did nothing.
                 let same = self.current_pr == Some(pr);
                 let header = self.pr_header(pr);
                 self.pr_detail = format!("{header}{checks}{inline}\n## {}\n\n{comments}", t("Comentarios"));
@@ -428,7 +428,7 @@ impl ReviewState {
 
     /// Switches tab now and asks for its contents in the background — the tab
     /// is usable immediately, and the rows appear when the daemon answers.
-    /// Relee la carpeta que se está mirando.
+    /// Rereads the folder being looked at.
     pub(super) fn refresh_browse(&mut self) {
         self.browse_dirs = format::subdirs(&self.browse_path);
         self.projects_selected = 0;
@@ -443,7 +443,7 @@ impl ReviewState {
         }
         let cwd = self.cwd.clone();
         let body = match &tab {
-            // Se atiende arriba: la carpeta se lee del disco, no del daemon.
+            // Handled above: the folder is read from disk, not from the daemon.
             SidebarTab::Projects => return,
             SidebarTab::Branches => json!({ "id": "1", "cmd": "review.branches", "cwd": cwd }),
             SidebarTab::Prs => json!({ "id": "1", "cmd": "review.prs", "cwd": cwd }),
@@ -462,9 +462,9 @@ impl ReviewState {
 
     /// Runs one list request off the event loop and posts its result back.
     fn spawn_list_request(&mut self, body: Value, wrap: fn(Vec<Value>) -> Fetched) {
-        // Lo que se ve es siempre de la petición en curso: si esta falla, la
-        // lista anterior se quedaba en pantalla bajo el nombre del proyecto
-        // nuevo — el raíl decía "PRs (1)" de un repo y enseñaba el de otro.
+        // What's shown always belongs to the in-flight request: if it fails, the
+        // previous list stayed on screen under the new project's
+        // name — the rail said "PRs (1)" for one repo and showed another's.
         self.apply_fetched(wrap(Vec::new()));
         self.begin_request();
         let tx = self.work_tx.clone();
@@ -483,11 +483,11 @@ impl ReviewState {
     pub(super) fn request_files(&mut self) {
         self.begin_request();
         let (tx, cwd, base, branch) = (self.work_tx.clone(), self.cwd.clone(), self.base.clone(), self.branch.clone());
-        // Los diffs abiertos son de la comparación anterior: dejarlos ahí
-        // mostraría cambios de otra rama bajo los ficheros de esta.
+        // The open diffs belong to the previous comparison: leaving them there
+        // would show another branch's changes under this one's files.
         self.expanded.clear();
         let mut body = json!({ "id": "1", "cmd": "review.files", "cwd": cwd, "base": base });
-        // Con rama elegida, sus ficheros; sin ella, lo que tengas sin commitear.
+        // With a branch picked, its files; without it, whatever you have uncommitted.
         if let Some(branch) = &self.branch {
             body["branch"] = json!(branch);
         }
@@ -518,12 +518,12 @@ impl ReviewState {
 }
 
 impl ReviewState {
-    /// Si la relectura automática está encendida.
+    /// Whether automatic rereading is on.
     pub(in crate::tui) fn auto_refresh(&self) -> bool {
         self.auto_refresh
     }
 
-    /// Si toca releer. Cada cinco segundos, como el escritorio.
+    /// Whether it's time to reread. Every five seconds, like the desktop.
     pub(in crate::tui) fn due_for_refresh(&mut self) -> bool {
         const EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -538,15 +538,15 @@ impl ReviewState {
         due
     }
 
-    /// Rellena las dos mitades la primera vez que se abre la pestaña: los
-    /// ficheros y la lista del raíl. Sin esto, el raíl enseña "Ramas" activa y
-    /// vacía hasta que pulsas `b`. No espera: el panel se abre y se va
-    /// llenando según contestan.
+    /// Fills both halves the first time the tab is opened: the
+    /// files and the rail list. Without this, the rail shows "Ramas" active and
+    /// empty until you press `b`. It doesn't wait: the panel opens and fills
+    /// in as answers arrive.
     ///
-    /// Sólo la primera vez. Se entra en cada Tab, así que ir a mirar una
-    /// terminal y volver cerraba los diffs abiertos, devolvía el raíl a Ramas
-    /// y perdía por dónde ibas: había que buscar el PR otra vez. Para releer
-    /// está F5.
+    /// Only the first time. It's entered on every Tab, so going to look at a
+    /// terminal and coming back closed the open diffs, sent the rail back to Ramas
+    /// and lost your place: you had to find the PR again. To reread
+    /// there's F5.
     pub(super) fn enter(&mut self) {
         if self.entered {
             return;
@@ -582,8 +582,8 @@ mod tests {
 
     #[test]
     fn a_closed_file_is_one_row_and_an_open_one_carries_its_diff_below() {
-        // El escritorio despliega el diff bajo la fila del fichero; abrirlo no
-        // tapa la lista, que es lo que permite tener dos abiertos y comparar.
+        // The desktop expands the diff under the file's row; opening it doesn't
+        // cover the list, which is what lets you have two open and compare.
         let mut state = state_with_files(&["a.rs", "b.rs"]);
         assert_eq!(state.pane_rows().len(), 2, "cerrados, un fichero es una fila");
 
@@ -598,8 +598,8 @@ mod tests {
 
     #[test]
     fn the_cursor_over_a_diff_line_knows_its_file_and_its_line() {
-        // Comentar una línea necesita las dos cosas, y con el diff desplegado
-        // bajo su fichero la fila marcada ya no dice por sí sola de cuál es.
+        // Commenting on a line needs both things, and with the diff expanded
+        // under its file the marked row no longer says on its own which one it is.
         let mut state = state_with_files(&["a.rs"]);
         state.expanded.insert("a.rs".to_string(), "@@ -1,0 +7,1 @@\n+uno".to_string());
 
@@ -619,9 +619,9 @@ mod tests {
 
     #[tokio::test]
     async fn enter_closes_a_file_that_was_open_instead_of_reloading_it() {
-        // Un desplegable se cierra con la misma tecla que lo abre; si Enter
-        // volviera a pedir el diff, un fichero abierto no habría forma de
-        // cerrarlo.
+        // An expander closes with the same key that opens it; if Enter
+        // fetched the diff again, there'd be no way to close an open
+        // file.
         let mut state = state_with_files(&["a.rs"]);
         state.focus = Focus::Files;
         state.expanded.insert("a.rs".to_string(), "@@ -1 +1 @@\n+uno".to_string());
@@ -634,8 +634,8 @@ mod tests {
 
     #[tokio::test]
     async fn z_collapses_every_open_diff_and_puts_the_cursor_back_on_a_file() {
-        // Con varios diffs abiertos la lista de ficheros se sale de pantalla;
-        // el cursor se quedaba sobre una línea de diff que ya no existe.
+        // With several diffs open the file list goes off screen;
+        // the cursor stayed on a diff line that no longer exists.
         let mut state = state_with_files(&["a.rs", "b.rs"]);
         state.focus = Focus::Files;
         state.expanded.insert("a.rs".to_string(), "@@ -1 +1 @@\n+uno".to_string());
@@ -649,9 +649,9 @@ mod tests {
 
     #[tokio::test]
     async fn c_over_a_diff_line_comments_it_instead_of_opening_the_review_context() {
-        // `c` es el contexto de la review en todo el panel; sobre una línea
-        // del diff tiene que ser el comentario de esa línea, que es lo que
-        // hace el escritorio con su botón en la línea.
+        // `c` is the review context throughout the panel; over a diff
+        // line it has to be that line's comment, which is what the
+        // desktop does with its button on the line.
         let mut state = state_with_files(&["a.rs"]);
         state.focus = Focus::Files;
         state.current_pr = Some(7);
@@ -665,9 +665,9 @@ mod tests {
 
     #[tokio::test]
     async fn page_down_moves_the_list_you_are_looking_at_not_the_report() {
-        // La TUI captura el ratón, así que la rueda del terminal no baja
-        // nada: RePág/AvPág son la única forma de recorrer un diff largo, y
-        // movían el informe estuvieras donde estuvieras.
+        // The TUI captures the mouse, so the terminal's wheel doesn't scroll
+        // anything: PgUp/PgDn are the only way to walk a long diff, and
+        // they moved the report wherever you were.
         let mut state = state_with_files(&["a.rs"]);
         state.focus = Focus::Files;
         let diff = format!("@@ -1,0 +1,40 @@\n{}", (0..40).map(|n| format!("+{n}")).collect::<Vec<_>>().join("\n"));
@@ -681,9 +681,9 @@ mod tests {
 
     #[test]
     fn the_wheel_carries_the_marked_row_with_it() {
-        // Desplazarse mueve la línea marcada: es la que se comenta y la que
-        // dice por dónde vas, así que quedarse quieta arriba mientras el
-        // texto pasa por debajo no sirve de nada.
+        // Scrolling moves the marked line: it's the one that gets commented and the one
+        // that says where you are, so staying still at the top while the
+        // text passes underneath is useless.
         let mut state = state_with_files(&["a.rs", "b.rs", "c.rs", "d.rs"]);
 
         state.scroll_wheel(40, 20, 100, 2);
@@ -704,13 +704,13 @@ mod tests {
 
     #[test]
     fn scrolling_keeps_the_marked_row_in_the_middle() {
-        // Y la vista la sigue: lo que importa al leer un diff es lo que hay
-        // alrededor de la línea en la que estás.
+        // And the view follows it: what matters when reading a diff is what's
+        // around the line you're on.
         let names: Vec<String> = (0..60).map(|n| format!("f{n}.rs")).collect();
         let paths: Vec<&str> = names.iter().map(String::as_str).collect();
         let state = state_with_files(&paths);
 
-        // Alto veinte, marcada la treinta: arriba queda la veinte.
+        // Height twenty, thirtieth marked: row twenty is at the top.
         assert_eq!(state.scroll_offset(30, 20, 60), 20);
     }
 
@@ -728,8 +728,8 @@ mod tests {
 
     #[test]
     fn a_comment_in_two_columns_still_lands_on_the_new_line() {
-        // La izquierda es el fichero viejo; GitHub ancla los comentarios a la
-        // numeración del nuevo, que es la columna derecha.
+        // The left is the old file; GitHub anchors comments to the
+        // new one's numbering, which is the right column.
         let mut state = state_with_files(&["a.rs"]);
         state.split = true;
         state.expanded.insert("a.rs".to_string(), "@@ -1,1 +7,1 @@\n-antes\n+después".to_string());
@@ -740,8 +740,8 @@ mod tests {
 
     #[test]
     fn the_filters_say_how_many_files_are_of_each_kind() {
-        // El escritorio los tiene siempre a la vista con su recuento; aquí `f`
-        // cambiaba de filtro a ciegas, sin decir cuántos ibas a encontrar.
+        // The desktop always shows them with their count; here `f`
+        // switched filters blindly, without saying how many you'd find.
         let mut state = ReviewState::new("/repo".to_string());
         state.files = [("A", "uno.rs"), ("A", "dos.rs"), ("M", "tres.rs"), ("R", "cuatro.rs")]
             .iter()
@@ -771,8 +771,8 @@ mod tests {
 
     #[test]
     fn the_filter_in_use_is_the_one_highlighted_in_the_bar() {
-        // Los cuatro se ven a la vez, así que el texto no dice cuál actúa:
-        // sin el resaltado no hay forma de saberlo.
+        // All four are visible at once, so the text doesn't say which is acting:
+        // without the highlight there's no way to know.
         let mut state = ReviewState::new("/repo".to_string());
         state.file_filter = FileFilter::Modified;
 
@@ -790,12 +790,12 @@ mod tests {
 
     #[test]
     fn clicking_a_chip_puts_that_filter_and_clicking_a_row_picks_it() {
-        // El escritorio se maneja a ratón: aquí sólo respondían el raíl y el
-        // cajón, y los archivos y sus filtros no hacían nada.
+        // The desktop is mouse-driven: here only the rail and the
+        // drawer responded, and the files and their filters did nothing.
         use super::mouse::{file_click, FileClick};
         let state = ReviewState::new("/repo".to_string());
         let area = ratatui::layout::Rect::new(20, 0, 60, 20);
-        // "Buscar (F3): todos  ·  " ocupa 23 columnas antes del primer chip.
+        // "Buscar (F3): todos  ·  " takes 23 columns before the first chip.
         let first_chip = area.x + 1 + 23;
 
         assert_eq!(file_click(&state, first_chip, 1, area), Some(FileClick::Chip(0)));
@@ -807,8 +807,8 @@ mod tests {
 
     #[tokio::test]
     async fn clicking_far_down_a_long_list_picks_the_row_you_see_not_the_one_underneath() {
-        // Con la lista desplazada, la fila de arriba no es la primera del
-        // listado: el clic tiene que contar desde la que se ve.
+        // With the list scrolled, the top row isn't the first in the
+        // listing: the click has to count from the visible one.
         let names: Vec<String> = (0..40).map(|n| format!("f{n}.rs")).collect();
         let paths: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut state = state_with_files(&paths);
@@ -832,7 +832,7 @@ mod tests {
         }
     }
 
-    /// Lo que hay escrito en una fila de la pantalla tras pintar el panel.
+    /// What's written on a screen row after drawing the panel.
     fn painted(state: &ReviewState, width: u16, height: u16, row: u16) -> String {
         let backend = ratatui::backend::TestBackend::new(width, height);
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
@@ -877,8 +877,8 @@ mod tests {
 
     #[tokio::test]
     async fn clicking_a_file_row_picks_the_file_that_is_painted_there() {
-        // Una geometría que señale a otra fila es peor que no poder pulsar:
-        // se marca un fichero distinto del que estás señalando.
+        // A geometry pointing at another row is worse than not being able to click:
+        // a different file gets marked than the one you're pointing at.
         let mut state = state_with_files(&["uno.rs", "dos.rs", "tres.rs", "cuatro.rs"]);
         let area = state.files_area(100, 20, 24);
         let row = 4;
@@ -892,7 +892,7 @@ mod tests {
 
     #[tokio::test]
     async fn clicking_a_file_opens_its_diff_and_clicking_again_closes_it() {
-        // Como el desplegable del escritorio: se pulsa el fichero y se abre.
+        // Like the desktop's expander: you click the file and it opens.
         let mut state = state_with_files(&["uno.rs"]);
         let area = state.files_area(100, 20, 24);
 
@@ -916,8 +916,8 @@ mod tests {
 
     #[test]
     fn clicking_an_option_in_the_rail_runs_its_key() {
-        // La cabecera anuncia la tecla de cada opción; el clic manda esa misma
-        // tecla, así que las dos vías no pueden divergir.
+        // The header announces each option's key; the click sends that same
+        // key, so the two paths can't diverge.
         let state = ReviewState::new("/repo".to_string());
         let header = super::rail_header::header(&state, 22);
         let agent_line = header.iter().position(|l| l.to_string().starts_with("Agente:")).unwrap();
@@ -934,9 +934,9 @@ mod tests {
 
     #[tokio::test]
     async fn asking_for_another_project_empties_the_list_before_it_answers() {
-        // Si la petición falla, la lista se quedaba con la del proyecto
-        // anterior: el raíl decía "PRs (1)" de un repositorio y enseñaba el
-        // PR de otro.
+        // If the request fails, the list kept the previous project's:
+        // the rail said "PRs (1)" for one repository and showed another's
+        // PR.
         let mut state = ReviewState::new("/repo".to_string());
         state.prs = vec![serde_json::json!({"number": 10, "title": "de otro proyecto"})];
 
@@ -952,9 +952,9 @@ mod tests {
 
     #[test]
     fn a_pr_is_read_in_the_file_list_not_in_a_screen_of_its_own() {
-        // El escritorio no abre otra pantalla: pone la review en la rama del
-        // PR y lo lees en la misma lista de archivos, con su diff desplegable
-        // y sus dos columnas. Un volcado del diff en crudo no es eso.
+        // The desktop doesn't open another screen: it sets the review on the PR's
+        // branch and you read it in the same file list, with its expandable diff
+        // and its two columns. A raw diff dump isn't that.
         let mut state = ReviewState::new("/repo".to_string());
         state.pr_detail = "# #291 rebranding\n\n## Checks\n- ✗ jenkins (ERROR)".into();
         state.current_pr = Some(291);
@@ -965,8 +965,8 @@ mod tests {
 
     #[test]
     fn running_a_review_takes_the_drawer_back() {
-        // El cajón es uno: mientras corre una review enseña la review, que es
-        // lo que estás esperando ver.
+        // There's one drawer: while a review runs it shows the review, which is
+        // what you're waiting to see.
         let mut state = ReviewState::new("/repo".to_string());
         state.pr_detail = "lo del PR".into();
         state.output = "lo de la review".into();
@@ -977,8 +977,8 @@ mod tests {
 
     #[test]
     fn the_open_pr_is_a_strip_under_the_files_not_a_panel_of_its_own() {
-        // En el escritorio el PR va debajo de la lista —título, estado de CI y
-        // los botones—, no en una columna aparte que tape los archivos.
+        // On the desktop the PR goes under the list —title, CI status and
+        // the buttons—, not in a separate column covering the files.
         let mut state = state_with_files(&["a.rs"]);
         state.current_pr = Some(291);
         state.pr_summary = "PR #291: rebranding deitu · ✗ CI (2 fallan)".into();
@@ -989,8 +989,8 @@ mod tests {
         assert!(text.contains("✗ CI"), "y cómo va la CI: {text}");
         assert!(!state.drawer_open, "elegir un PR no abre el cajón encima de nada");
 
-        // Y al comentar sigue viéndose: el cuadro se pintaba encima y tapaba
-        // justo la franja del PR sobre el que estabas escribiendo.
+        // And while commenting it stays visible: the box was drawn on top and covered
+        // exactly the band of the PR you were writing about.
         state.input_purpose = Some(InputPurpose::PrComment);
         let text = super::draw::tests::screen(&state, 100, 20);
 
@@ -1000,8 +1000,8 @@ mod tests {
 
     #[test]
     fn a_pr_whose_branch_you_do_not_have_says_to_fetch() {
-        // Un PR abierto después de tu último fetch no tiene rama que comparar:
-        // la lista sale vacía y parece que el PR no cambia nada.
+        // A PR opened after your last fetch has no branch to compare:
+        // the list comes out empty and it looks like the PR changes nothing.
         let mut state = ReviewState::new("/repo".to_string());
         state.branches = vec!["main".into(), "origin/main".into()];
         state.prs = vec![serde_json::json!({"number": 9, "title": "recién abierto"})];
@@ -1015,9 +1015,9 @@ mod tests {
 
     #[test]
     fn the_comment_box_of_an_open_pr_is_there_before_you_press_anything() {
-        // En el escritorio la caja y sus botones están puestos desde que
-        // abres el PR. Aquí sólo aparecían al pulsar `a`, así que no había
-        // forma de saber que se podía comentar.
+        // On the desktop the box and its buttons are there from the moment
+        // you open the PR. Here they only appeared on pressing `a`, so there was
+        // no way to know you could comment.
         let mut state = state_with_files(&["a.rs"]);
         state.current_pr = Some(291);
         state.pr_summary = "PR #291: rebranding · ✗ CI (2 fallan)".into();
@@ -1030,8 +1030,8 @@ mod tests {
 
     #[test]
     fn the_pr_has_the_same_three_buttons_as_the_desktop() {
-        // Enviar comentario, Aprobar y Pedir cambios: en el escritorio son
-        // botones bajo la caja, no una lista de teclas en un título.
+        // Send comment, Approve and Request changes: on the desktop they're
+        // buttons under the box, not a list of keys in a title.
         let state = ReviewState::new("/repo".to_string());
 
         let labels: Vec<String> = super::rows::pr_buttons()
@@ -1046,8 +1046,8 @@ mod tests {
 
     #[test]
     fn clicking_a_button_does_what_its_key_does() {
-        // Los botones se miden como se pintan, igual que los chips: si no, un
-        // clic manda la acción del de al lado, y una es aprobar un PR.
+        // Buttons are measured as drawn, same as the chips: otherwise a
+        // click sends the neighbour's action, and one of them is approving a PR.
         let mut state = state_with_files(&["a.rs"]);
         state.current_pr = Some(291);
         let ranges = super::rows::button_ranges();
@@ -1061,9 +1061,9 @@ mod tests {
 
     #[test]
     fn the_line_comment_box_opens_under_its_line() {
-        // En el escritorio la caja sale bajo la línea que estás comentando.
-        // Abajo del todo no se ve sobre cuál escribes, que es justo lo que
-        // hay que tener delante al escribirlo.
+        // On the desktop the box appears under the line you're commenting on.
+        // At the very bottom you can't see which one you're writing about, which is
+        // exactly what you need in front of you while writing.
         let mut state = state_with_files(&["a.rs"]);
         state.current_pr = Some(291);
         state.expanded.insert("a.rs".into(), "@@ -1,0 +43,1 @@\n+  const x = 1;".into());
@@ -1082,8 +1082,8 @@ mod tests {
 
     #[test]
     fn a_commentable_line_says_so_while_you_are_on_it() {
-        // El escritorio saca un `+` al pasar por encima. Sin nada, no hay
-        // forma de saber que esa línea admite comentario.
+        // The desktop shows a `+` on hover. With nothing, there's no
+        // way to know that line accepts a comment.
         let mut state = state_with_files(&["a.rs"]);
         state.current_pr = Some(291);
         state.expanded.insert("a.rs".into(), "@@ -1,0 +43,1 @@\n+  const x = 1;".into());
@@ -1116,20 +1116,20 @@ mod tests {
 
     #[tokio::test]
     async fn dragging_over_the_diff_selects_a_range_of_lines() {
-        // Como en GitHub: arrastras por las líneas que quieres y comentas
-        // sobre todas. Una sola línea no siempre es lo que hay que señalar.
+        // Like on GitHub: you drag over the lines you want and comment
+        // on all of them. A single line isn't always what needs pointing out.
         let mut state = state_with_diff();
         let area = state.files_area(100, 20, 24);
 
-        state.handle_files_mouse(click(40, 4), area).await; // la línea 43
-        state.handle_files_mouse(drag(40, 6), area).await; // hasta la 45
+        state.handle_files_mouse(click(40, 4), area).await; // line 43
+        state.handle_files_mouse(drag(40, 6), area).await; // through 45
 
         assert_eq!(state.comment_range(), Some((43, 45)));
     }
 
     #[tokio::test]
     async fn dragging_upwards_still_gives_the_range_in_order() {
-        // GitHub quiere start_line < line: al revés lo rechaza.
+        // GitHub wants start_line < line: reversed, it rejects it.
         let mut state = state_with_diff();
         let area = state.files_area(100, 20, 24);
 
@@ -1152,7 +1152,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_selected_block_is_marked_down_the_margin() {
-        // Sin verlo, no se sabe hasta dónde llega lo que vas a comentar.
+        // Without seeing it, you can't tell how far what you're commenting on reaches.
         let mut state = state_with_diff();
         let area = state.files_area(100, 20, 24);
         state.handle_files_mouse(click(40, 4), area).await;
@@ -1175,8 +1175,8 @@ mod tests {
 
     #[tokio::test]
     async fn letting_go_of_a_selection_opens_the_comment() {
-        // En GitHub sueltas y la caja se abre: seleccionar y luego buscar qué
-        // tecla la abre no es seleccionar para comentar.
+        // On GitHub you release and the box opens: selecting and then hunting for
+        // the key that opens it isn't selecting to comment.
         let mut state = state_with_diff();
         let area = state.files_area(100, 20, 24);
         state.handle_files_mouse(click(40, 4), area).await;
@@ -1189,8 +1189,8 @@ mod tests {
 
     #[tokio::test]
     async fn clicking_the_plus_comments_that_single_line() {
-        // El `+` del margen es el botón de GitHub: pulsarlo abre la caja de
-        // esa línea sin tener que arrastrar nada.
+        // The margin `+` is GitHub's button: clicking it opens the box for
+        // that line without dragging anything.
         let mut state = state_with_diff();
         let area = state.files_area(100, 20, 24);
 
@@ -1201,7 +1201,7 @@ mod tests {
 
     #[tokio::test]
     async fn letting_go_without_having_selected_anything_opens_nothing() {
-        // Un clic suelto en el diff es moverse, no comentar.
+        // A lone click in the diff is moving, not commenting.
         let mut state = state_with_diff();
         let area = state.files_area(100, 20, 24);
         state.handle_files_mouse(click(40, 4), area).await;
@@ -1213,9 +1213,9 @@ mod tests {
 
     #[tokio::test]
     async fn selecting_with_the_mouse_works_through_the_real_event_path() {
-        // Los tests llamaban al panel a mano; la aplicación entra por
-        // ReviewMouse, que antes mira la rueda, el cajón y el raíl. Si alguno
-        // se come el evento, arrastrar no selecciona nada.
+        // The tests called the panel by hand; the app goes in through
+        // ReviewMouse, which first checks the wheel, the drawer and the rail. If any of them
+        // eats the event, dragging selects nothing.
         let mut state = state_with_diff();
         let mut width = 24u16;
         let mut restored = 24u16;
@@ -1281,8 +1281,8 @@ mod tests {
 
     #[test]
     fn a_closed_drawer_does_not_take_the_wheel_that_belongs_to_the_files() {
-        // El cajón cerrado no está en pantalla: la rueda sobre la derecha del
-        // panel es de la lista de archivos.
+        // The closed drawer isn't on screen: the wheel over the right of the
+        // panel belongs to the file list.
         let mut state = state_with_files(&["a.rs", "b.rs", "c.rs", "d.rs"]);
         state.drawer_width = 30;
         state.drawer_open = false;
@@ -1295,8 +1295,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_plus_and_the_buttons_also_work_through_the_real_event_path() {
-        // Lo mismo que la selección: probados a mano funcionaban, y por la
-        // ruta de la aplicación se los comía el cajón cerrado.
+        // Same as the selection: tested by hand they worked, and through the
+        // app's path the closed drawer ate them.
         let mut state = state_with_diff();
         let mut width = 24u16;
         let mut restored = 24u16;
@@ -1317,28 +1317,28 @@ mod tests {
             };
         }
 
-        send!(click(25, 4)); // el `+` de la línea 43
+        send!(click(25, 4)); // the `+` on line 43
         assert!(matches!(state.input_purpose, Some(InputPurpose::InlineComment(43))), "el +");
 
         state.input_purpose = None;
         let approve = super::rows::button_ranges()[1].0;
-        send!(click(approve, 19)); // el botón Aprobar, en la última fila
+        send!(click(approve, 19)); // the Approve button, on the last row
 
         assert!(matches!(state.input_purpose, Some(InputPurpose::PrReview("APPROVE"))), "el botón");
     }
 
     #[test]
     fn painting_a_frame_does_not_reparse_the_diffs_once_per_line() {
-        // Cada fila preguntaba por el rango seleccionado, y cada pregunta
-        // reconstruía todas las filas: con cinco diffs abiertos, un frame
-        // tardaba seiscientos milisegundos y arrastrar era imposible.
+        // Each row asked for the selected range, and each question
+        // rebuilt every row: with five diffs open, a frame
+        // took six hundred milliseconds and dragging was impossible.
         let mut state = ReviewState::new("/repo".to_string());
         state.files = (0..66)
             .map(|n| serde_json::json!({"status": "M", "path": format!("src/file{n}.tsx"), "added": 3, "deleted": 1}))
             .collect();
         state.current_pr = Some(291);
-        // Líneas como las de un diff de verdad, no `const x = 1;`: el coste de
-        // resaltar depende de lo que haya en la línea.
+        // Lines like those of a real diff, not `const x = 1;`: the cost of
+        // highlighting depends on what's in the line.
         let sample = [
             "+pub async fn git_current_branch(path: String) -> Result<String, String> {",
             "+    tauri::async_runtime::spawn_blocking(move || current_branch(&path))",
@@ -1362,8 +1362,8 @@ mod tests {
             let _ = super::draw::tests::screen(&state, 120, 40);
         }
 
-        // Holgado a propósito: lo que se vigila es el orden de magnitud, no
-        // los milisegundos de una máquina concreta.
+        // Loose on purpose: what's watched is the order of magnitude, not
+        // one particular machine's milliseconds.
         let spent = start.elapsed();
         println!("diez frames: {spent:?}");
         assert!(spent.as_millis() < 1000, "diez frames tardaron {spent:?}");
@@ -1371,9 +1371,9 @@ mod tests {
 
     #[tokio::test]
     async fn choosing_a_branch_asks_for_its_files_without_blocking_the_panel() {
-        // Se pedían la lista y las marcas una detrás de otra y esperando en el
-        // bucle de eventos: hasta que contestaba el daemon, el panel no
-        // repintaba ni respondía a una tecla.
+        // The list and the marks were fetched one after the other, awaited in the
+        // event loop: until the daemon answered, the panel neither
+        // redrew nor responded to a key.
         let mut state = ReviewState::new("/repo".to_string());
         state.branch = Some("origin/una-rama".into());
         state.expanded.insert("a.rs".into(), "@@ -1 +1 @@\n+uno".into());
@@ -1393,8 +1393,8 @@ mod tests {
 
     #[test]
     fn a_comment_is_read_under_the_line_it_is_about() {
-        // Se listaban como texto suelto en el cajón, sin ver a qué línea van:
-        // revisar un PR ajeno es leer lo que ya han dicho sobre cada sitio.
+        // They were listed as loose text in the drawer, without seeing which line they belong to:
+        // reviewing someone else's PR is reading what's already been said about each spot.
         let mut state = state_with_diff();
         state.inline_comments = vec![comment(1, "a.rs", 44, "R0MANDEV", "esto sobra")];
 
@@ -1418,13 +1418,13 @@ mod tests {
 
     #[test]
     fn the_marked_comment_is_the_one_that_gets_answered() {
-        // Con varios en la misma línea, hay que saber a cuál contestas.
+        // With several on the same line, you need to know which one you're replying to.
         let mut state = state_with_diff();
         state.inline_comments = vec![
             comment(7, "a.rs", 43, "uno", "primero"),
             comment(9, "a.rs", 43, "dos", "segundo"),
         ];
-        // Fila 2 la línea 43, y sus comentarios debajo en orden.
+        // Row 2 is line 43, and its comments below in order.
         state.files_selected = 3;
         assert_eq!(state.selected_comment(), Some(7));
 
@@ -1434,8 +1434,8 @@ mod tests {
 
     #[tokio::test]
     async fn enter_on_a_comment_answers_it_instead_of_folding_the_file() {
-        // Enter despliega ficheros; sobre un comentario tiene que contestarlo,
-        // que es lo que se hace con un comentario ajeno.
+        // Enter expands files; over a comment it has to reply to it,
+        // which is what you do with someone else's comment.
         let mut state = state_with_diff();
         state.focus = Focus::Files;
         state.inline_comments = vec![comment(7, "a.rs", 43, "R0MANDEV", "esto sobra")];
@@ -1450,9 +1450,9 @@ mod tests {
 
     #[tokio::test]
     async fn opening_a_pr_does_not_wait_for_github_before_painting() {
-        // Lo del PR son tres llamadas a la red; en serie y esperadas en el
-        // bucle eran seis segundos sin repintar ni responder, y sin ver los
-        // ficheros que ya habían llegado.
+        // The PR stuff is three network calls; in series and awaited in the
+        // loop it was six seconds without redrawing or responding, and without seeing
+        // the files that had already arrived.
         let mut state = ReviewState::new("/repo".to_string());
         state.prs = vec![serde_json::json!({"number": 291, "title": "rebranding"})];
 
@@ -1464,8 +1464,8 @@ mod tests {
 
     #[test]
     fn a_comment_says_when_it_was_written() {
-        // Un comentario de hace un mes no pesa lo mismo que el de esta
-        // mañana, y en el escritorio la fecha va junto al nombre.
+        // A comment from a month ago doesn't weigh the same as this
+        // morning's, and on the desktop the date goes next to the name.
         let mut state = state_with_diff();
         let mut c = comment(7, "a.rs", 43, "R0MADEV", "jelllo");
         c["created_at"] = serde_json::json!("2026-08-02T10:15:00Z");
@@ -1478,8 +1478,8 @@ mod tests {
 
     #[test]
     fn over_a_comment_the_footer_offers_its_actions() {
-        // En el escritorio son botones al lado del comentario; aquí, las
-        // teclas que valen sobre él.
+        // On the desktop they're buttons next to the comment; here, the
+        // keys that work over it.
         let mut state = state_with_diff();
         state.inline_comments = vec![comment(7, "a.rs", 43, "R0MADEV", "jelllo")];
         state.files_selected = 3;
@@ -1493,9 +1493,9 @@ mod tests {
 
     #[test]
     fn what_happened_to_a_comment_is_said_where_the_pr_is() {
-        // El resultado de responder, editar o borrar se guardaba y no se
-        // pintaba en ninguna parte: enviar y no ver nada es no saber si ha
-        // salido, y así un 404 pasó semanas sin que nadie lo notara.
+        // The result of replying, editing or deleting was stored and not
+        // drawn anywhere: sending and seeing nothing means not knowing whether it
+        // went out, and that's how a 404 went weeks without anyone noticing.
         let mut state = state_with_files(&["a.rs"]);
         state.current_pr = Some(291);
         state.pr_summary = "PR #291: rebranding · ✗ CI".into();
@@ -1508,8 +1508,8 @@ mod tests {
 
     #[test]
     fn the_code_in_a_diff_is_coloured_by_what_it_says() {
-        // El verde y el rojo dicen qué pasó con la línea; el resaltado, qué
-        // dice. En el escritorio se lee así y aquí era todo del mismo color.
+        // Green and red say what happened to the line; the highlighting, what it
+        // says. That's how it reads on the desktop and here it was all one color.
         let mut state = state_with_files(&["src/git.rs"]);
         state.expanded.insert(
             "src/git.rs".into(),
@@ -1530,19 +1530,19 @@ mod tests {
 
     #[test]
     fn the_marked_row_rides_in_the_middle_of_the_list() {
-        // Leyendo un diff, lo que importa es lo que hay alrededor de la línea
-        // marcada: pegada al borde de abajo sólo se ve lo de antes.
+        // Reading a diff, what matters is what's around the marked
+        // line: stuck to the bottom edge you only see what came before.
         let state = state_with_files(&["a.rs"]);
 
-        // Alto diez: la marcada se queda a media altura.
+        // Height ten: the marked one stays at mid-height.
         assert_eq!(state.scroll_offset(20, 10, 40), 15);
         assert_eq!(state.scroll_offset(25, 10, 40), 20);
     }
 
     #[test]
     fn at_the_ends_it_goes_as_far_as_there_is_something_to_read() {
-        // Al principio y al final no hay con qué centrarla, y dejar media
-        // pantalla en blanco para centrarla sería peor.
+        // At the start and end there's nothing to centre it with, and leaving half
+        // the screen blank to centre it would be worse.
         let state = state_with_files(&["a.rs"]);
 
         assert_eq!(state.scroll_offset(2, 10, 40), 0, "arriba del todo");
@@ -1558,9 +1558,9 @@ mod tests {
 
     #[test]
     fn the_diff_of_a_file_is_parsed_once_and_reused() {
-        // Armar las filas parte todos los diffs abiertos, y el dibujo las pide
-        // en cada frame: eran las mismas líneas repartidas sesenta veces por
-        // segundo para no cambiar nada.
+        // Building the rows splits every open diff, and the drawing asks for them
+        // every frame: the same lines were split sixty times per
+        // second to change nothing.
         let mut state = state_with_files(&["a.rs"]);
         state.expanded.insert("a.rs".into(), "@@ -1,0 +1,2 @@\n+uno\n+dos".into());
 
@@ -1574,8 +1574,8 @@ mod tests {
 
     #[test]
     fn changing_what_is_shown_parses_again() {
-        // Lo guardado caduca con lo que lo hizo: al buscar en el diff y al
-        // desplegar otro fichero.
+        // The cache expires with what built it: when searching in the diff and when
+        // expanding another file.
         let mut state = state_with_files(&["a.rs", "b.rs"]);
         state.expanded.insert("a.rs".into(), "@@ -1,0 +1,2 @@\n+uno\n+dos".into());
         let _ = state.pane_rows();
@@ -1594,9 +1594,9 @@ mod tests {
 
     #[tokio::test]
     async fn opening_them_all_stops_at_a_sensible_number() {
-        // Cada fichero es una petición al daemon: con mil seiscientos, `z` se
-        // quedaba veinte segundos pidiendo diffs que no caben en la pantalla
-        // ni se van a leer de una sentada.
+        // Each file is a request to the daemon: with sixteen hundred, `z`
+        // sat for twenty seconds requesting diffs that don't fit on screen
+        // and won't be read in one sitting.
         let names: Vec<String> = (0..300).map(|n| format!("f{n}.rs")).collect();
         let paths: Vec<&str> = names.iter().map(String::as_str).collect();
         let mut state = state_with_files(&paths);
@@ -1610,10 +1610,10 @@ mod tests {
 
     #[tokio::test]
     async fn scrolling_after_a_click_does_not_start_selecting_lines() {
-        // El ancla del arrastre se quedaba puesta desde el clic anterior, así
-        // que al desplazarse se iba marcando todo lo que quedaba en medio como
-        // si estuvieras eligiendo líneas para comentarlas. Revisar código no
-        // es ir seleccionando.
+        // The drag anchor stayed set from the previous click, so
+        // scrolling kept marking everything in between as
+        // if you were picking lines to comment on. Reviewing code isn't
+        // selecting as you go.
         let mut state = state_with_diff();
         let area = state.files_area(100, 20, 24);
         state.handle_files_mouse(click(40, 4), area).await;
@@ -1648,9 +1648,9 @@ mod tests {
 
     #[test]
     fn counting_the_rows_does_not_build_them() {
-        // Mover el cursor sólo necesita saber cuántas filas hay, y armarlas
-        // copia cada línea de cada diff abierto: con un gesto de trackpad son
-        // treinta copias de todo para bajar quince filas.
+        // Moving the cursor only needs to know how many rows there are, and building them
+        // copies every line of every open diff: with a trackpad gesture that's
+        // thirty copies of everything to go down fifteen rows.
         let mut state = state_with_files(&["a.rs", "b.rs"]);
         state.expanded.insert("a.rs".into(), "@@ -1,0 +1,3 @@\n+uno\n+dos\n+tres".into());
         state.inline_comments = vec![comment(7, "a.rs", 2, "R0MADEV", "algo")];
@@ -1669,8 +1669,8 @@ mod tests {
 
     #[test]
     fn a_window_of_rows_is_the_same_as_cutting_the_whole_list() {
-        // El dibujo arma sólo lo que cabe en pantalla: si la ventana no
-        // coincide con la lista entera, se pinta una fila y se marca otra.
+        // The drawing builds only what fits on screen: if the window doesn't
+        // match the whole list, one row is drawn and another is marked.
         let state = state_with_two_open();
         let all = state.pane_rows();
 
@@ -1684,7 +1684,7 @@ mod tests {
         }
     }
 
-    /// Cómo se ve una fila, para comparar dos listas sin exigirles ser iguales.
+    /// What a row looks like, to compare two lists without requiring them to be equal.
     fn row_label(row: &super::visible::PaneRow<'_>) -> String {
         use super::visible::PaneRow;
         match row {
@@ -1712,9 +1712,9 @@ mod tests {
 
     #[test]
     fn the_row_count_follows_the_filter_and_the_comments() {
-        // El total se guarda para no recorrer las líneas en cada frame, así
-        // que tiene que caducar con todo lo que lo cambia: el filtro de
-        // estado, las dos columnas y los comentarios que llegan.
+        // The total is cached to avoid walking the lines every frame, so
+        // it has to expire with everything that changes it: the status
+        // filter, the two columns and incoming comments.
         let mut state = state_with_files(&["a.rs"]);
         state.files = vec![
             serde_json::json!({"status": "A", "path": "nuevo.rs"}),
@@ -1735,10 +1735,10 @@ mod tests {
 
     #[test]
     fn counting_comments_does_not_walk_every_line_for_each_one() {
-        // Se preguntaba por cada línea si tenía comentarios: con veintiocho
-        // mil líneas y siete comentarios eran doscientas mil comparaciones
-        // para contar unas filas, y un gesto de trackpad tardaba un cuarto de
-        // segundo.
+        // Each line was asked whether it had comments: with twenty-eight
+        // thousand lines and seven comments that was two hundred thousand comparisons
+        // to count a few rows, and a trackpad gesture took a quarter of a
+        // second.
         let mut state = state_with_files(&["a.rs", "b.rs"]);
         let mut long_lines = vec!["@@ -1,4000 +1,4000 @@".to_string()];
         for n in 0..4000 {
@@ -1760,9 +1760,9 @@ mod tests {
 
     #[test]
     fn an_added_line_is_tinted_not_painted_over() {
-        // El escritorio pone ese verde al ocho por ciento y encima se lee el
-        // código con sus colores; en sólido se come el resaltado y la línea
-        // entera queda verde.
+        // The desktop puts that green at eight percent and the code reads on
+        // top with its colors; solid, it swallows the highlighting and the whole
+        // line turns green.
         let mut state = state_with_files(&["src/panel.ts"]);
         state.expanded.insert(
             "src/panel.ts".into(),
@@ -1788,9 +1788,9 @@ mod tests {
             (20..92).map(|c| format!("{:?}", buf[(c, row)].fg)).collect();
         assert!(letters.len() >= 3, "y el código encima con sus colores: {letters:?}");
 
-        // El verde de añadido, sólo en el signo: con la letra verde también,
-        // un fichero nuevo —donde todo son líneas añadidas— se lee de un solo
-        // color de arriba abajo.
+        // The added green, only on the sign: with green text too,
+        // a new file —where every line is added— reads in a single
+        // color top to bottom.
         let green = ratatui::style::Color::Rgb(158, 206, 106);
         let mut painted: Vec<u16> = Vec::new();
         let mut signs: Vec<u16> = Vec::new();
@@ -1808,11 +1808,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_long_drag_selects_every_line_it_crosses() {
-        // Entre un evento y el siguiente la aplicación repinta, y el repintado
-        // centraba la fila marcada: la lista se movía bajo el ratón mientras
-        // arrastrabas, así que el bloque salía cortado o no salía.
+        // Between one event and the next the app redraws, and the redraw
+        // centred the marked row: the list moved under the mouse while
+        // you dragged, so the block came out cut or not at all.
         let mut state = state_with_files(&["a.rs"]);
-        // Bastantes más de las que caben: es cuando la vista se mueve.
+        // Quite a few more than fit: that's when the view moves.
         let lines: Vec<String> = (0..200).map(|n| format!("+  linea {n}")).collect();
         state.expanded.insert("a.rs".into(), format!("@@ -1,0 +1,200 @@\n{}", lines.join("\n")));
         state.current_pr = Some(1);
@@ -1820,8 +1820,8 @@ mod tests {
         let area = state.files_area(100, 30, 24);
         let _ = super::draw::tests::screen(&state, 100, 30);
 
-        // Pulsar en una línea y arrastrar diez filas hacia abajo, repintando
-        // en medio como hace la aplicación.
+        // Press on a line and drag ten rows down, redrawing
+        // in between as the app does.
         state.handle_files_mouse(click(40, 4), area).await;
         let from = state.selected_diff_line().expect("la línea de partida");
         for row in 5..=14 {
@@ -1831,8 +1831,8 @@ mod tests {
 
         assert_eq!(state.comment_range(), Some((from, from + 10)), "las once líneas del gesto");
 
-        // Y se ven marcadas: el estado decía "comentando las líneas X-Y" y en
-        // pantalla no había nada señalado.
+        // And they show as marked: the status said "comentando las líneas X-Y" and
+        // nothing was highlighted on screen.
         let text = super::draw::tests::screen(&state, 100, 30);
         let marked = text.lines().filter(|l| l.contains('┃')).count();
         assert_eq!(marked, 11, "las mismas once, marcadas:\n{text}");
@@ -1840,9 +1840,9 @@ mod tests {
 
     #[tokio::test]
     async fn opening_another_file_drops_a_selection_from_the_one_before() {
-        // Desplegar mueve todas las filas de sitio, así que el bloque
-        // señalado deja de ser el que era: quedaba una selección de otro
-        // fichero, con sus números de línea, sobre el que acabas de abrir.
+        // Expanding moves every row, so the marked block is no
+        // longer the one it was: a selection from another file was
+        // left, with its line numbers, over the one you just opened.
         let mut state = state_with_diff();
         state.focus = Focus::Files;
         let area = state.files_area(100, 20, 24);
@@ -1857,8 +1857,8 @@ mod tests {
 
     #[test]
     fn only_a_failure_is_painted_as_a_failure() {
-        // "comentando las líneas 12-20" salía en rojo, como si algo hubiera
-        // ido mal: el rojo es para lo que falla.
+        // "comentando las líneas 12-20" came out red, as if something had
+        // gone wrong: red is for what fails.
         use super::draw::status_is_failure;
 
         assert!(status_is_failure("no se pudo comentar: gh: Not Found"));
@@ -1869,9 +1869,9 @@ mod tests {
 
     #[tokio::test]
     async fn coming_back_from_the_terminals_finds_the_panel_as_you_left_it() {
-        // Entrar rellenaba el panel, y se entraba en cada Tab: ir a mirar una
-        // terminal y volver cerraba los diffs abiertos, devolvía el raíl a
-        // Ramas y perdía por dónde ibas. Había que buscar el PR otra vez.
+        // Entering refilled the panel, and it was entered on every Tab: going to look at a
+        // terminal and coming back closed the open diffs, sent the rail back to
+        // Ramas and lost your place. You had to find the PR again.
         let mut state = state_with_files(&["a.rs"]);
         state.enter();
         state.sidebar_tab = SidebarTab::Prs;
@@ -1889,9 +1889,9 @@ mod tests {
 
     #[test]
     fn what_went_wrong_survives_the_refresh_that_comes_after() {
-        // Aprobar o pedir cambios refresca el PR al terminar, y al llegar la
-        // respuesta se limpiaba el estado: el error aparecía y se borraba solo
-        // un segundo después, así que parecía que la tecla no hacía nada.
+        // Approving or requesting changes refreshes the PR when done, and when the
+        // response arrived the status was cleared: the error appeared and vanished
+        // a second later, so it looked like the key did nothing.
         let mut state = ReviewState::new("/repo".to_string());
         state.current_pr = Some(10);
         state.pr_status = "error: no se pudo aprobar".into();
@@ -1930,8 +1930,8 @@ mod tests {
 
     #[test]
     fn a_thread_that_github_has_resolved_shows_as_resolved() {
-        // La marca es de GitHub y la ve todo el equipo, no una nota que cada
-        // cliente se guarda por su cuenta.
+        // The mark is GitHub's and the whole team sees it, not a note each
+        // client keeps on its own.
         let mut state = state_with_diff();
         state.inline_comments = vec![comment(7, "a.rs", 43, "R0MADEV", "esto sobra")];
         state.threads = serde_json::json!([
@@ -1949,7 +1949,7 @@ mod tests {
 
     #[tokio::test]
     async fn space_over_a_comment_resolves_its_thread_in_github() {
-        // Antes se apuntaba en el almacén de Bento; ahora va a GitHub.
+        // It used to be recorded in Bento's store; now it goes to GitHub.
         let mut state = state_with_diff();
         state.focus = Focus::Files;
         state.inline_comments = vec![comment(7, "a.rs", 43, "R0MADEV", "esto sobra")];
@@ -1969,8 +1969,8 @@ mod tests {
 
     #[tokio::test]
     async fn dot_jumps_to_the_next_comment_and_comma_to_the_previous() {
-        // En un PR de sesenta ficheros, encontrar los comentarios bajando
-        // línea a línea no es encontrarlos. El escritorio tiene sus flechas.
+        // In a sixty-file PR, finding comments by going down
+        // line by line isn't finding them. The desktop has its arrows.
         let mut state = state_with_files(&["a.rs"]);
         state.focus = Focus::Files;
         state.current_pr = Some(1);
@@ -1996,8 +1996,8 @@ mod tests {
 
     #[tokio::test]
     async fn jumping_to_a_comment_opens_the_file_it_is_in() {
-        // Si su fichero está plegado, el comentario no es una fila a la que
-        // saltar: hay que abrirlo primero.
+        // If its file is collapsed, the comment isn't a row to jump
+        // to: it has to be opened first.
         let mut state = state_with_files(&["a.rs"]);
         state.focus = Focus::Files;
         state.current_pr = Some(1);
@@ -2010,8 +2010,8 @@ mod tests {
 
     #[tokio::test]
     async fn l_groups_the_files_by_folder() {
-        // Con sesenta ficheros, una lista plana de rutas largas no dice de qué
-        // parte del proyecto es cada cambio. El escritorio los agrupa.
+        // With sixty files, a flat list of long paths doesn't say which
+        // part of the project each change belongs to. The desktop groups them.
         let mut state = state_with_files(&[
             "src/panels/a.ts", "src/panels/b.ts", "src/core/c.ts", "README.md",
         ]);
@@ -2030,7 +2030,7 @@ mod tests {
         }
 
         assert!(dirs.iter().any(|l| l.contains("src/core/") && !l.contains(".ts")), "la carpeta como cabecera: {text}");
-        // Y el fichero, sin repetir la carpeta que ya está arriba.
+        // And the file, without repeating the folder that's already above.
         assert!(lines.iter().any(|l| l.contains("  c.ts") && !l.contains("src/core/c.ts")), "{text}");
     }
 
@@ -2056,8 +2056,8 @@ mod tests {
 
     #[tokio::test]
     async fn u_turns_the_auto_refresh_on_and_off() {
-        // El ojo del escritorio: releer la lista sola mientras trabajas en la
-        // rama, sin ir pulsando F5.
+        // The desktop's eye: reread the list on its own while you work on the
+        // branch, without pressing F5 all the time.
         let mut state = state_with_files(&["a.rs"]);
         state.focus = Focus::Files;
 
@@ -2070,8 +2070,8 @@ mod tests {
 
     #[test]
     fn the_auto_refresh_waits_its_turn_between_readings() {
-        // Cada relectura es git y una lista nueva: a cada frame sería releer
-        // sesenta veces por segundo.
+        // Each reread is git plus a new list: every frame would mean rereading
+        // sixty times per second.
         let mut state = state_with_files(&["a.rs"]);
         assert!(!state.due_for_refresh(), "apagado no relee nunca");
 
@@ -2082,8 +2082,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_comments_the_whole_file_when_no_line_fits_the_remark() {
-        // Hay cosas que no son de una línea —"este fichero sobra"—; el
-        // escritorio tiene su botón en la cabecera del fichero.
+        // Some things don't belong to a line —"this file shouldn't be here"—; the
+        // desktop has its button in the file header.
         let mut state = state_with_files(&["src/panel.ts"]);
         state.focus = Focus::Files;
         state.current_pr = Some(7);
@@ -2121,8 +2121,8 @@ mod tests {
 
     #[tokio::test]
     async fn copying_a_file_with_no_diff_open_says_so() {
-        // Sin desplegar no hay diff que copiar, y quedarse callado parece que
-        // la tecla no hace nada.
+        // Without expanding there's no diff to copy, and staying silent looks like
+        // the key does nothing.
         let mut state = state_with_files(&["a.rs"]);
         state.focus = Focus::Files;
 
@@ -2748,8 +2748,8 @@ mod tests {
 
     #[test]
     fn the_diff_keeps_only_the_matching_lines() {
-        // El diff va con la búsqueda de la derecha, la de ficheros: filtrar
-        // ramas en el raíl no debe tocar lo que estás leyendo.
+        // The diff goes with the right side's search, the file one: filtering
+        // branches in the rail mustn't touch what you're reading.
         let mut state = state_with(&[], "");
         state.file_search = "todo".into();
         let diff = "+ hecho\n+ TODO: esto no\n- otra cosa\n";
@@ -2765,8 +2765,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_letter_typed_into_a_box_is_a_letter_and_not_a_shortcut() {
-        // El modo tamaño mira las teclas antes que el panel; escribiendo, no
-        // debe mirarlas, o "s" nunca se podría teclear.
+        // Size mode looks at keys before the panel; while typing, it
+        // mustn't, or "s" could never be typed.
         let mut state = ReviewState::new("/repo".into());
         state.handle_event(press(KeyCode::Char('c'))).await;
         assert!(state.is_typing(), "la 'c' abre el cuadro de contexto");
@@ -2792,8 +2792,8 @@ mod tests {
 
     #[test]
     fn the_marked_branch_is_the_one_you_see_not_the_one_underneath() {
-        // Con filtro, la fila 0 de lo que ves es otra rama de la lista entera:
-        // pulsabas Enter sobre una y se revisaba otra.
+        // With a filter, row 0 of what you see is another branch in the whole list:
+        // you pressed Enter on one and another got reviewed.
         let mut state = state_with(&["main", "feat/uno", "feat/dos"], "dos");
         state.branches_selected = 0;
 

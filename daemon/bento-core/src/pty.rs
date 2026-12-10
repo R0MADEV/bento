@@ -103,10 +103,10 @@ pub struct PtyManager {
 // subscriber loses the oldest output (RecvError::Lagged) rather than blocking.
 const OUTPUT_BUFFER: usize = 2048;
 
-/// Cómo se llama una terminal recién abierta. Quien la abre puede decirlo —el
-/// escritorio manda el nombre del panel o del agente—, y si no, vale más el
-/// directorio en el que está que su identificador: `bento` dice dónde estás,
-/// `pty-19` y `pty-mobile-233d02e8` no dicen nada.
+/// What a freshly opened terminal is called. Whoever opens it can say —the
+/// desktop sends the panel's or the agent's name—, and otherwise the
+/// directory it's in beats its identifier: `bento` tells you where you are,
+/// `pty-19` and `pty-mobile-233d02e8` say nothing.
 /// Variables that mark a process as living inside someone else's session: a
 /// herdr pane, or a shell that Claude Code is running. A Bento terminal is
 /// neither, so they must not leak in when Bento itself was started from one —
@@ -747,14 +747,14 @@ mod title_tests {
 
     #[test]
     fn a_terminal_is_named_after_the_folder_it_opens_in() {
-        // `pty-19` y `pty-mobile-233d02e8` no dicen nada; el directorio sí.
+        // `pty-19` and `pty-mobile-233d02e8` say nothing; the directory does.
         assert_eq!(default_title(None, "/Users/quien/Desktop/roma/bento", "pty-19"), "bento");
     }
 
     #[test]
     fn what_the_client_asked_for_wins() {
         assert_eq!(default_title(Some("Claude".into()), "/repo", "pty-19"), "Claude");
-        // Un nombre en blanco es no haber pedido nada.
+        // A blank name means nothing was asked for.
         assert_eq!(default_title(Some("  ".into()), "/repo", "pty-19"), "repo");
     }
 

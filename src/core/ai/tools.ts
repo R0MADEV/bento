@@ -1,9 +1,9 @@
-// Una herramienta que el modelo puede invocar (function calling): el panel de
-// BD ofrece get_columns para que pregunte las columnas de verdad en vez de
-// inventárselas. Vive en core porque la define el dominio, no la interfaz.
+// A tool the model can call (function calling): the DB panel
+// offers get_columns so it asks for the real columns instead of
+// making them up. It lives in core because the domain defines it, not the UI.
 export interface AiTool {
   name: string
-  // Spec de OpenAI: { type: 'function', function: { name, description, parameters } }
+  // OpenAI spec: { type: 'function', function: { name, description, parameters } }
   schema: Record<string, unknown>
   run: (args: Record<string, unknown>) => Promise<string>
 }

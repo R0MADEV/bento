@@ -1,30 +1,32 @@
-//! Con qué cuenta de GitHub hablar en cada proyecto.
+//! Which GitHub account to talk to in each project.
 //!
-//! `gh` tiene una cuenta activa y es global: no cambia con la carpeta, aunque
-//! git sí lo haga. En un repositorio de otra organización eso responde "no
-//! existe" —GitHub no distingue entre lo que no hay y lo que no ves—, y no hay
-//! PRs que revisar hasta que cambias de cuenta a mano.
+//! `gh` has one active account and it's global: it doesn't change with the
+//! folder, even though git does. In a repository from another organisation
+//! that answers "doesn't exist" —GitHub doesn't tell apart what isn't there
+//! from what you can't see—, and there are no PRs to review until you switch
+//! accounts by hand.
 //!
-//! Aquí se prueban las cuentas que `gh` ya tiene guardadas y se recuerda la que
-//! sirve para ese repositorio. El token nunca se guarda: se le pide a `gh` en
-//! el momento y viaja sólo en el entorno del proceso hijo.
+//! Here the accounts `gh` already has stored are tried and the one that works
+//! for that repository is remembered. The token is never stored: it's
+//! requested from `gh` on the spot and travels only in the child process's
+//! environment.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-/// Lo que dice GitHub cuando el repositorio no existe o no lo ve la cuenta con
-/// la que se ha preguntado. Es lo mismo a propósito: enseñar cuáles hay
-/// privados sería filtrarlos.
+/// What GitHub says when the repository doesn't exist or the account that
+/// asked can't see it. It's the same on purpose: showing which private
+/// ones exist would leak them.
 pub(crate) fn is_not_visible(error: &str) -> bool {
-    // Dos formas de decir lo mismo según por dónde se pregunte: GraphQL —lo
-    // que usa `gh pr list`— lo cuenta con palabras, y la API REST responde un
-    // 404 seco. Mirar sólo la primera dejaba fuera los comentarios, los
-    // checks y todo lo que se escribe.
+    // Two ways of saying the same thing depending on where you ask: GraphQL
+    // —what `gh pr list` uses— says it in words, and the REST API answers a
+    // bare 404. Looking only at the first left out the comments, the
+    // checks and everything that writes.
     error.contains("Could not resolve to a Repository") || error.contains("HTTP 404")
 }
 
-/// Las cuentas que `gh auth status` enumera, la activa primero: si la activa
-/// funciona no hay nada que probar.
+/// The accounts `gh auth status` lists, the active one first: if the active
+/// one works there's nothing to try.
 pub(crate) fn accounts_in(status: &str) -> Vec<String> {
     let mut accounts = Vec::new();
     let mut active = None;
@@ -33,7 +35,7 @@ pub(crate) fn accounts_in(status: &str) -> Vec<String> {
             accounts.push(name);
             continue;
         }
-        // "Active account: true" viene justo debajo de la suya.
+        // "Active account: true" comes right below its own.
         if line.contains("Active account: true") {
             active = accounts.last().cloned();
         }
@@ -49,8 +51,8 @@ fn account_name(rest: &str) -> Option<String> {
     rest.split("account ").nth(1)?.split_whitespace().next().map(str::to_string)
 }
 
-/// Las que quedan por probar: todas menos la que acaba de fallar. Con una
-/// sola cuenta —lo normal— eso es ninguna, y no se hace ni una llamada más.
+/// The ones left to try: all but the one that just failed. With a
+/// single account —the normal case— that's none, and not one more call is made.
 pub(crate) fn others(accounts: &[String], failed: &str) -> Vec<String> {
     let mut left = Vec::new();
     for account in accounts {
@@ -62,13 +64,13 @@ pub(crate) fn others(accounts: &[String], failed: &str) -> Vec<String> {
     left
 }
 
-/// La cuenta que ya se sabe que funciona en este proyecto.
+/// The account already known to work in this project.
 pub(crate) fn remembered(cwd: &str) -> Option<String> {
     known().lock().ok()?.get(cwd).cloned()
 }
 
-/// La recuerda, para que las demás llamadas de ese proyecto —el diff del PR,
-/// los comentarios, la review— vayan con la misma sin volver a buscarla.
+/// Remembers it, so the other calls for that project —the PR's diff,
+/// the comments, the review— use the same one without looking it up again.
 pub(crate) fn remember(cwd: &str, account: &str) {
     if let Ok(mut map) = known().lock() {
         map.insert(cwd.to_string(), account.to_string());
@@ -84,7 +86,7 @@ fn known() -> &'static Mutex<HashMap<String, String>> {
 mod tests {
     #[test]
     fn the_active_account_is_tried_first() {
-        // Probar por orden de listado empezaría por la que ya ha fallado.
+        // Trying in listing order would start with the one that already failed.
         let status = "github.com\n  ✓ Logged in to github.com account R0MADEV (keyring)\n  - Active account: false\n  ✓ Logged in to github.com account R0MANDEV (keyring)\n  - Active account: true\n";
 
         assert_eq!(super::accounts_in(status), vec!["R0MANDEV", "R0MADEV"]);
@@ -104,8 +106,8 @@ mod tests {
 
     #[test]
     fn only_the_not_visible_error_is_worth_retrying_with_another_account() {
-        // Reintentar con otra cuenta un error que no es de acceso sólo suma
-        // llamadas y confunde el mensaje final.
+        // Retrying with another account an error that isn't about access only adds
+        // calls and muddles the final message.
         assert!(super::is_not_visible("GraphQL: Could not resolve to a Repository with the name 'x/y'."));
         assert!(super::is_not_visible("gh: Not Found (HTTP 404)"), "la API REST lo dice así");
         assert!(!super::is_not_visible("gh: command not found"));
@@ -114,8 +116,9 @@ mod tests {
 
     #[test]
     fn the_account_that_already_failed_is_not_tried_again() {
-        // Con una sola cuenta —lo normal— no hay nada que probar: repetirla
-        // es una llamada de más en cada pulsación, y el resultado ya se sabe.
+        // With a single account —the normal case— there's nothing to try:
+        // repeating it is one extra call on every keypress, and the result is
+        // already known.
         let one = vec!["R0MADEV".to_string()];
         assert!(super::others(&one, "R0MADEV").is_empty());
 

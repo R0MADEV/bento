@@ -1,5 +1,5 @@
-//! El bucle que lee la salida de un agente: eventos al frontend, límites de
-//! tamaño, timeout y matar el grupo de procesos al cancelar.
+//! The loop that reads an agent's output: events to the frontend, size
+//! limits, timeout and killing the process group on cancel.
 
 use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
 use std::time::Duration;

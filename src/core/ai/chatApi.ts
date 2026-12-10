@@ -2,12 +2,12 @@ import { buildChatBody, type ChatMessage } from './config'
 import { splitLines, deltaFromLine, isDoneLine } from './sseStream'
 import type { AiTool } from './tools'
 
-// Las dos formas de hablar con una API compatible con OpenAI: streaming para
-// una respuesta normal, y un bucle sin streaming cuando el modelo puede pedir
-// herramientas. Vivían dentro del closure de `createAiChat`, donde no había
-// forma de probarlas.
+// The two ways of talking to an OpenAI-compatible API: streaming for a
+// normal answer, and a non-streaming loop when the model may call
+// tools. They lived inside the `createAiChat` closure, where there was no
+// way to test them.
 
-// Mensajes tal y como los espera la API (con tool_calls y respuestas de tool).
+// Messages as the API expects them (with tool_calls and tool responses).
 interface ApiToolCall { id: string; function: { name: string; arguments: string } }
 interface ApiMessage { role: string; content?: string | null; tool_calls?: ApiToolCall[]; tool_call_id?: string }
 
@@ -25,15 +25,15 @@ export function chatEndpoint(baseUrl: string, model: string, apiKey: string): Ch
   }
 }
 
-// Cuántas veces seguidas puede el modelo pedir herramientas antes de que demos
-// el turno por perdido.
+// How many times in a row the model may call tools before we give the
+// turn up as lost.
 const MAX_TOOL_ROUNDS = 6
 
 async function failure(res: Response): Promise<Error> {
   return new Error(`Error ${res.status}: ${(await res.text()).slice(0, 300)}`)
 }
 
-/// Llama al modelo y va entregando el texto según llega.
+/// Calls the model and hands over the text as it arrives.
 export async function streamChat(endpoint: ChatEndpoint, messages: ChatMessage[], onDelta: (delta: string) => void): Promise<void> {
   const res = await fetch(endpoint.url, {
     method: 'POST',
@@ -60,10 +60,10 @@ export async function streamChat(endpoint: ChatEndpoint, messages: ChatMessage[]
   }
 }
 
-/// Con herramientas: bucle sin streaming. El modelo pide datos (get_columns…),
-/// los ejecutamos y se los devolvemos hasta que produce la respuesta final.
-/// Una herramienta que falla devuelve su error al modelo, que sabe seguir; lo
-/// que no puede es tragarse el fallo en silencio.
+/// With tools: non-streaming loop. The model asks for data (get_columns…),
+/// we run it and hand it back until it produces the final answer.
+/// A failing tool returns its error to the model, which knows how to carry on;
+/// what it can't do is swallow the failure silently.
 export async function runWithTools(
   endpoint: ChatEndpoint,
   messages: ChatMessage[],

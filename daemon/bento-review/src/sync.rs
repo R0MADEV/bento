@@ -1,5 +1,5 @@
-//! Sincronizar con origin: traer, mezclar o rebasear, y saber cuánto te has
-//! alejado. Sin UI: lo usan el panel, el daemon y el CLI.
+//! Syncing with origin: fetching, merging or rebasing, and knowing how far you've
+//! drifted. No UI: used by the panel, the daemon and the CLI.
 
 use std::fs;
 use std::path::Path;
@@ -10,9 +10,9 @@ use crate::backup::create_history_backup;
 use crate::tasks::upstream_of;
 use crate::vcs::{current_branch, git_cmd, is_safe_branch};
 
-/// Sincroniza un worktree contra `origin/<base>`: primero fetch, y luego merge
-/// o rebase si toca. `mode` es "fetch", "merge" o "rebase"; `autostash` guarda
-/// lo que haya sin commitear antes y lo devuelve después (se pregunta antes).
+/// Syncs a worktree against `origin/<base>`: fetch first, then merge
+/// or rebase if needed. `mode` is "fetch", "merge" or "rebase"; `autostash` saves
+/// anything uncommitted beforehand and restores it afterwards (asked first).
 pub fn sync(cwd: &str, base: &str, mode: &str, autostash: bool) -> Result<String, String> {
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));
@@ -83,7 +83,7 @@ pub struct FetchInfo {
     pub fetched_at: u64,
 }
 
-/// Cuándo fue el último fetch, mirando la fecha de FETCH_HEAD.
+/// When the last fetch was, by looking at FETCH_HEAD's date.
 pub fn fetch_info(cwd: &str) -> Result<FetchInfo, String> {
     let raw_path = git_cmd(cwd, &["rev-parse", "--git-path", "FETCH_HEAD"])?;
     let fetch_path = Path::new(raw_path.trim());
@@ -101,7 +101,7 @@ pub fn fetch_info(cwd: &str) -> Result<FetchInfo, String> {
     Ok(FetchInfo { fetched_at })
 }
 
-/// Devuelve "<behind>\t<ahead>", el formato que espera `parse_ahead_behind`.
+/// Returns "<behind>\t<ahead>", the format `parse_ahead_behind` expects.
 pub fn ahead_behind(cwd: &str, base: &str) -> Result<String, String> {
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));

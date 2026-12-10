@@ -8,14 +8,14 @@ use super::ReviewState;
 use crate::i18n::{t, tf};
 
 impl ReviewState {
-    /// Deja abierto un PR: la lista de archivos ya está en su rama, así que
-    /// aquí sólo se trae lo que el diff no cuenta —checks, comentarios— y va
-    /// al cajón, que es donde se lee texto largo. El diff no se duplica: se
-    /// lee en la lista, con sus desplegables y sus dos columnas, como en el
-    /// escritorio.
-    /// Pide lo que un PR trae además del diff. Las tres llamadas van juntas y
-    /// fuera del bucle: son a la red, y en serie eran seis segundos con el
-    /// panel sin repintar ni responder a una tecla.
+    /// Opens a PR: the file list is already on its branch, so here
+    /// we only fetch what the diff doesn't tell —checks, comments— and it goes
+    /// to the drawer, which is where long text is read. The diff isn't duplicated:
+    /// it's read in the list, with its expanders and its two columns, as on the
+    /// desktop.
+    /// Fetches what a PR brings besides the diff. The three calls go together and
+    /// outside the loop: they hit the network, and in series they took six seconds
+    /// with the panel neither redrawing nor responding to a key.
     pub(super) fn request_pr_detail(&mut self, pr: u64) {
         self.shows_review = false;
         self.begin_request();
@@ -42,9 +42,9 @@ impl ReviewState {
         });
     }
 
-    /// La franja de debajo de los archivos: de qué PR es y cómo va su CI. Lo
-    /// largo —los checks uno a uno, los comentarios— sigue en el cajón, para
-    /// quien lo abra.
+    /// The band under the files: which PR it is and how its CI is doing. The
+    /// long stuff —checks one by one, comments— stays in the drawer, for
+    /// whoever opens it.
     #[cfg(test)]
     pub(super) fn pr_strip_for_test(&self, pr: u64, ci: &str) -> String {
         self.pr_strip(pr, ci)
@@ -64,8 +64,8 @@ impl ReviewState {
         }
     }
 
-    /// Contesta al comentario marcado. El hilo se seguía en GitHub porque
-    /// aquí sólo se podían poner y leer.
+    /// Replies to the marked comment. The thread used to be followed on GitHub
+    /// because here comments could only be posted and read.
     pub(super) async fn submit_comment_reply(&mut self, id: u64) {
         let body = std::mem::take(&mut self.input);
         let Some(pr) = self.current_pr else { return };
@@ -80,8 +80,8 @@ impl ReviewState {
         self.reload_inline_comments().await;
     }
 
-    /// Abre la corrección del comentario marcado, con lo que decía dentro:
-    /// empezar de cero para arreglar una palabra no es editar.
+    /// Opens the edit of the marked comment, with what it said inside:
+    /// starting from scratch to fix a word isn't editing.
     pub(super) fn start_comment_edit(&mut self) {
         let Some(id) = self.selected_comment() else { return };
         let body = self
@@ -94,7 +94,7 @@ impl ReviewState {
         self.input_purpose = Some(super::InputPurpose::CommentEdit(id));
     }
 
-    /// Guarda la corrección.
+    /// Saves the edit.
     pub(super) async fn submit_comment_edit(&mut self, id: u64) {
         let body = std::mem::take(&mut self.input);
         let Some(pr) = self.current_pr else { return };
@@ -109,7 +109,7 @@ impl ReviewState {
         self.reload_inline_comments().await;
     }
 
-    /// Retira el comentario marcado.
+    /// Withdraws the marked comment.
     pub(super) async fn delete_selected_comment(&mut self) {
         let (Some(pr), Some(id)) = (self.current_pr, self.selected_comment()) else { return };
         let req = json!({
@@ -123,8 +123,8 @@ impl ReviewState {
         self.reload_inline_comments().await;
     }
 
-    /// Los vuelve a pedir: lo que se acaba de escribir o retirar tiene que
-    /// verse en el diff sin volver a abrir el PR.
+    /// Fetches them again: what was just written or withdrawn has to show
+    /// in the diff without reopening the PR.
     async fn reload_inline_comments(&mut self) {
         let Some(pr) = self.current_pr else { return };
         let req = json!({ "id": "1", "cmd": "review.pr_review_comments", "cwd": self.cwd, "pr": pr });
@@ -135,9 +135,9 @@ impl ReviewState {
             .unwrap_or_default();
     }
 
-    /// Resuelve en GitHub el hilo del comentario marcado, o lo reabre. Es la
-    /// conversación entera la que se resuelve, no el comentario suelto, y la
-    /// marca la ve todo el equipo.
+    /// Resolves the marked comment's thread on GitHub, or reopens it. It's the
+    /// whole conversation that gets resolved, not the single comment, and the
+    /// whole team sees the mark.
     pub(super) async fn toggle_resolved(&mut self, id: u64) {
         let Some(pr) = self.current_pr else { return };
         let resolved = !self.is_resolved(id);
@@ -159,8 +159,8 @@ impl ReviewState {
         self.reload_threads().await;
     }
 
-    /// Relee los hilos: lo que se acaba de resolver tiene que verse sin volver
-    /// a abrir el PR.
+    /// Rereads the threads: what was just resolved has to show without
+    /// reopening the PR.
     async fn reload_threads(&mut self) {
         let Some(pr) = self.current_pr else { return };
         let req = json!({ "id": "1", "cmd": "review.pr_threads", "cwd": self.cwd, "pr": pr });
@@ -169,11 +169,11 @@ impl ReviewState {
         }
     }
 
-    /// Salta al comentario siguiente, o al anterior. Da la vuelta al llegar
-    /// al final, que es lo que se espera de "el siguiente".
+    /// Jumps to the next comment, or the previous one. Wraps around at
+    /// the end, which is what's expected of "the next one".
     ///
-    /// Los ficheros que llevan comentarios se despliegan antes: plegados, sus
-    /// comentarios no son filas a las que saltar.
+    /// Files with comments are expanded first: collapsed, their
+    /// comments aren't rows to jump to.
     pub(super) async fn jump_to_comment(&mut self, forward: bool) {
         let with_comments = super::format::paths(&self.inline_comments);
         for path in with_comments {
@@ -197,8 +197,8 @@ impl ReviewState {
         }
     }
 
-    /// Deja en el portapapeles el diff del fichero marcado, o su ruta. Son
-    /// los dos botones que el escritorio tiene en la fila del fichero.
+    /// Puts the marked file's diff, or its path, on the clipboard. These are
+    /// the two buttons the desktop has on the file row.
     pub(super) fn copy_from_file(&mut self, what: super::Copy) {
         let Some(path) = self.selected_path() else { return };
         let text = match what {
@@ -218,7 +218,7 @@ impl ReviewState {
         };
     }
 
-    /// Abre el fichero marcado en el editor, el mismo que abre el escritorio.
+    /// Opens the marked file in the editor, the same one the desktop opens.
     pub(super) fn open_in_editor(&mut self) {
         let Some(path) = self.selected_path() else { return };
         let full = format!("{}/{path}", self.cwd);
@@ -228,22 +228,22 @@ impl ReviewState {
         };
     }
 
-    /// La rama de git con la que comparar un PR.
+    /// The git branch to compare a PR against.
     pub(super) fn pr_branch(&self, head_ref: &str) -> String {
         bento_review::branches::branch_for(&self.branches, head_ref)
     }
 
-    /// Lo que falta por traerse, si es que falta. Un PR abierto después de tu
-    /// último fetch no tiene rama que comparar: la lista sale vacía y parece
-    /// que el PR no cambia nada. El aviso va en la franja del PR y no en el
-    /// raíl, porque el refresco de la lista limpia el del raíl.
+    /// What's still to be fetched, if anything. A PR opened after your
+    /// last fetch has no branch to compare: the list comes out empty and it looks
+    /// like the PR changes nothing. The warning goes in the PR band and not the
+    /// rail, because refreshing the list clears the rail's.
     fn missing_branch(&self) -> Option<&str> {
         let branch = self.branch.as_deref()?;
         let listed = self.branches.iter().any(|b| b == branch);
         (!listed).then_some(branch)
     }
 
-    /// De qué PR es lo que estás leyendo, con lo que ya trae la lista.
+    /// Which PR you're reading, using what the list already brings.
     pub(super) fn pr_header(&self, pr: u64) -> String {
         let Some(entry) = self.prs.iter().find(|p| p.get("number").and_then(Value::as_u64) == Some(pr)) else {
             return format!("# PR #{pr}\n");
@@ -256,9 +256,9 @@ impl ReviewState {
         )
     }
 
-    /// Abre el cuadro para comentar la línea marcada. Con el filtro puesto no
-    /// se puede: las filas de la vista ya no son las del diff, y el comentario
-    /// acabaría en otra línea.
+    /// Opens the box to comment on the marked line. With the filter on it
+    /// can't: the view's rows are no longer the diff's, and the comment
+    /// would end up on another line.
     pub(super) fn start_inline_comment(&mut self) {
         if !self.file_search.is_empty() {
             self.pr_status = t("quita la búsqueda (F3) para comentar una línea").into();
@@ -269,8 +269,8 @@ impl ReviewState {
             return;
         }
         let Some(path) = self.selected_path() else { return };
-        // La fila marcada puede ser la del fichero, y entonces no hay línea a
-        // la que anclar el comentario.
+        // The marked row may be the file's, and then there's no line to
+        // anchor the comment to.
         match self.selected_diff_line() {
             Some(line) => {
                 self.current_file = Some(path);
@@ -285,8 +285,8 @@ impl ReviewState {
         }
     }
 
-    /// Abre el comentario al fichero entero: lo que no es de ninguna línea en
-    /// concreto.
+    /// Opens the comment on the whole file: what doesn't belong to any
+    /// particular line.
     pub(super) fn start_file_comment(&mut self) {
         if self.current_pr.is_none() {
             self.pr_status = t("abre antes el PR (p) para comentar en él").into();
@@ -299,8 +299,8 @@ impl ReviewState {
         self.input.clear();
     }
 
-    /// Lo manda a la conversación del PR encabezado por la ruta, que es donde
-    /// lo pone el escritorio: GitHub no tiene comentarios de fichero.
+    /// Sends it to the PR conversation headed by the path, which is where
+    /// the desktop puts it: GitHub has no file comments.
     pub(super) async fn submit_file_comment(&mut self) {
         let body = std::mem::take(&mut self.input);
         let (Some(pr), Some(path)) = (self.current_pr, self.current_file.clone()) else { return };
@@ -317,8 +317,8 @@ impl ReviewState {
         };
     }
 
-    /// Manda el comentario a la línea marcada, anclado al último commit del PR
-    /// como en todos los clientes (`bento_review::pr_comment`).
+    /// Sends the comment to the marked line, anchored to the PR's last commit
+    /// as in every client (`bento_review::pr_comment`).
     pub(super) async fn submit_inline_comment(&mut self, line: u64) {
         let body = std::mem::take(&mut self.input);
         let (Some(pr), Some(path)) = (self.current_pr, self.current_file.clone()) else {
@@ -329,8 +329,8 @@ impl ReviewState {
             "id": "1", "cmd": "review.pr_inline_comment", "cwd": self.cwd,
             "pr": pr, "path": path, "line": line, "data": body,
         });
-        // Con varias líneas seleccionadas, el comentario abarca el bloque
-        // entero, como el que se deja arrastrando en GitHub.
+        // With several lines selected, the comment spans the whole
+        // block, like the one left by dragging on GitHub.
         let range = self.comment_range();
         if let Some((first, _)) = range {
             req["start_line"] = json!(first);

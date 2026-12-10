@@ -1,6 +1,6 @@
-//! El armazón de la aplicación: menú, ajustes, ventana, métricas del sistema y
-//! el panel web incrustado. Nada de esto es un dominio del producto; es lo que
-//! hace que la app sea una app.
+//! The application's shell: menu, settings, window, system metrics and the
+//! embedded web panel. None of this is a product domain; it is what makes the
+//! app an app.
 
 #[cfg(target_os = "macos")]
 pub mod global_hotkey;

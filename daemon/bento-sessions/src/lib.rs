@@ -1,6 +1,6 @@
-//! Las sesiones de los agentes: dónde las guarda cada uno, cuáles se pueden
-//! reanudar y con qué orden, más el scrollback que Bento conserva aparte. Sin
-//! UI y sin tauri: lo usan el panel de agentes, el daemon y el CLI.
+//! Agent sessions: where each agent keeps them, which can be resumed and with
+//! what command, plus the scrollback Bento keeps on its own. No UI and no
+//! tauri: used by the agents panel, the daemon and the CLI.
 
 use std::path::{Path, PathBuf};
 
@@ -13,17 +13,17 @@ pub use registry::{load_records, needs_session_lookup, registry_path, resumable_
 pub use running::{running_agent, RunningAgent};
 pub use scrollback::{chat_load, chat_save, history_clear, history_load, history_save};
 
-/// Margen para el desfase entre el reloj de quien lanza el agente y las marcas
-/// de tiempo del disco.
+/// Slack for the drift between the clock of whoever launches the agent and the
+/// disk timestamps.
 const SINCE_SKEW_MS: u64 = 3_000;
 
-/// Una sesión que se puede reanudar.
+/// A session that can be resumed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     pub agent: String,
     pub id: String,
-    /// Última modificación en milisegundos desde epoch; 0 si no se pudo leer.
+    /// Last modification in milliseconds since epoch; 0 if it couldn't be read.
     pub updated_at: u64,
 }
 
@@ -34,9 +34,9 @@ fn home() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Cómo llama Claude Code a la carpeta del proyecto dentro de
-/// ~/.claude/projects: cada `/` y cada `.` pasan a ser `-`, la barra inicial
-/// incluida (`/Users/x` → `-Users-x`). La barra inicial NO se quita.
+/// What Claude Code names the project folder inside
+/// ~/.claude/projects: every `/` and every `.` become `-`, the leading slash
+/// included (`/Users/x` → `-Users-x`). The leading slash is NOT dropped.
 fn claude_project_dir(root: &Path, cwd: &str) -> PathBuf {
     root.join("projects").join(cwd.replace(['/', '.'], "-"))
 }
@@ -55,8 +55,8 @@ fn modified_ms(path: &Path) -> u64 {
         .unwrap_or(0)
 }
 
-/// Si el fichero de la sesión de Claude sigue en disco. Se comprueba antes de
-/// `--resume` para no chocar con un "No conversation found".
+/// Whether the Claude session file is still on disk. Checked before
+/// `--resume` so as not to hit a "No conversation found".
 pub fn claude_session_exists(cwd: &str, session_id: &str, config_dir: Option<&str>) -> bool {
     let Some(home) = home() else { return false };
     claude_project_dir(&claude_root(&home, config_dir), cwd)
@@ -111,7 +111,7 @@ fn line_cwd(line: &str) -> Option<String> {
     Some(entry.get("cwd")?.as_str()?.to_string())
 }
 
-/// Las sesiones de Claude de un directorio, de la más reciente a la más vieja.
+/// The Claude sessions of a directory, newest to oldest.
 pub fn claude_sessions(cwd: &str, config_dir: Option<&str>) -> Vec<Session> {
     let Some(home) = home() else { return Vec::new() };
     let Ok(entries) = std::fs::read_dir(claude_project_dir(&claude_root(&home, config_dir), cwd)) else {
@@ -136,11 +136,11 @@ fn claude_session(path: &Path) -> Option<Session> {
     Some(Session { agent: "claude".into(), id, updated_at: modified_ms(path) })
 }
 
-/// Quita el lock del escritor de hilos de Codex para que `codex resume` pueda
-/// seguir. Codex escribe ~/.codex/thread-writer-locks/<id>.lock cuando la
-/// sesión está viva y no lo borra si lo matan desde fuera (por ejemplo, Bento
-/// cerrando el PTY). Sin esto, el siguiente `codex resume` falla con "thread
-/// already has an active writer".
+/// Removes the Codex thread-writer lock so `codex resume` can carry on.
+/// Codex writes ~/.codex/thread-writer-locks/<id>.lock while the
+/// session is alive and doesn't delete it if it's killed from outside (for
+/// example, Bento closing the PTY). Without this, the next `codex resume` fails
+/// with "thread already has an active writer".
 pub fn codex_clear_lock(session_id: &str) {
     let Some(home) = home() else { return };
     let lock = home
@@ -149,10 +149,10 @@ pub fn codex_clear_lock(session_id: &str) {
     let _ = std::fs::remove_file(lock);
 }
 
-/// Si existe en disco el rollout de esa sesión de Codex. Codex solo lo escribe
-/// con el primer mensaje, así que una sesión recién lanzada (o vacía) puede no
-/// estar todavía: comprobarlo evita que `codex resume <id>` falle con "No saved
-/// session found with ID". Los rollouts van en
+/// Whether the rollout of that Codex session exists on disk. Codex only writes it
+/// with the first message, so a freshly launched (or empty) session may not be
+/// there yet: checking avoids `codex resume <id>` failing with "No saved
+/// session found with ID". Rollouts live in
 /// ~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl (uuid = id).
 pub fn codex_session_exists(session_id: &str) -> bool {
     let Some(home) = home() else { return false };
@@ -160,8 +160,8 @@ pub fn codex_session_exists(session_id: &str) -> bool {
 }
 
 fn dir_has_session(dir: &Path, session_id: &str, depth: usize) -> bool {
-    // sessions/YYYY/MM/DD/rollout-*.jsonl → con 4 niveles basta; se acota el
-    // recorrido para no barrer medio disco si la estructura cambia.
+    // sessions/YYYY/MM/DD/rollout-*.jsonl → 4 levels are enough; the walk is
+    // bounded so it doesn't sweep half the disk if the layout changes.
     if depth > 4 {
         return false;
     }
@@ -207,11 +207,11 @@ fn opencode_query(sql: &str, params: &[&dyn rusqlite::ToSql]) -> Option<Vec<(Str
     Some(rows)
 }
 
-/// La sesión de OpenCode más reciente creada en o después de `since_ms` para un
-/// directorio. Claude y Codex dicen su id por el socket de Bento (sus hooks de
-/// herdr); OpenCode no tiene hook, así que la suya se localiza por fecha de
-/// creación: una sesión nueva se *crea* justo después de lanzarla, mientras que
-/// otro agente ya en marcha en el mismo directorio solo se *modifica*.
+/// The most recent OpenCode session created at or after `since_ms` for a
+/// directory. Claude and Codex report their id over Bento's socket (their herdr
+/// hooks); OpenCode has no hook, so its session is found by creation date: a
+/// new session is *created* right after launching it, whereas another agent
+/// already running in the same directory is only *modified*.
 pub fn find_opencode_session(cwd: &str, since_ms: u64, exclude: &[String]) -> Option<String> {
     let floor = since_ms.saturating_sub(SINCE_SKEW_MS);
     let rows = opencode_query(
@@ -229,7 +229,7 @@ pub fn find_opencode_session(cwd: &str, since_ms: u64, exclude: &[String]) -> Op
     None
 }
 
-/// Las sesiones de OpenCode de un directorio, de la más reciente a la más vieja.
+/// The OpenCode sessions of a directory, newest to oldest.
 pub fn opencode_sessions(cwd: &str) -> Vec<Session> {
     opencode_query(
         "SELECT id, time_updated FROM session \
@@ -243,9 +243,9 @@ pub fn opencode_sessions(cwd: &str) -> Vec<Session> {
     .collect()
 }
 
-/// Todo lo que se puede reanudar en un directorio, lo más reciente primero.
-/// Codex no queda fuera por capricho: sus rollouts no guardan el directorio, así
-/// que no hay forma de saber cuáles son de aquí.
+/// Everything that can be resumed in a directory, most recent first.
+/// Codex isn't left out on a whim: its rollouts don't store the directory, so
+/// there's no way to know which ones belong here.
 pub fn list(cwd: &str, claude_config_dir: Option<&str>) -> Vec<Session> {
     let mut sessions = claude_sessions(cwd, claude_config_dir);
     sessions.extend(opencode_sessions(cwd));
@@ -259,22 +259,22 @@ mod tests {
 
     #[test]
     fn the_claude_project_dir_is_encoded_the_way_claude_names_it() {
-        // El fallo que rompió el resume durante horas: la barra inicial
-        // sobrevive como guion. Quitarla apuntaba a una carpeta inexistente →
-        // "session not found" → sesión nueva al reanudar.
+        // The bug that broke resume for hours: the leading slash
+        // survives as a dash. Dropping it pointed to a nonexistent folder →
+        // "session not found" → new session on resume.
         assert_eq!(
             claude_project_dir(Path::new("/home/x/.claude"), "/Users/romangomez"),
             PathBuf::from("/home/x/.claude/projects/-Users-romangomez"),
         );
-        // Temporales de macOS: /var/folders/wq/b7t.ffxd/T
+        // macOS temp dirs: /var/folders/wq/b7t.ffxd/T
         assert_eq!(
             claude_project_dir(Path::new("/h/.claude"), "/var/folders/wq/b7t.ffxd/T"),
             PathBuf::from("/h/.claude/projects/-var-folders-wq-b7t-ffxd-T"),
         );
     }
 
-    // Un alias como `CLAUDE_CONFIG_DIR=~/.claude-pro claude` guarda las
-    // sesiones en esa carpeta, no en ~/.claude.
+    // An alias like `CLAUDE_CONFIG_DIR=~/.claude-pro claude` stores the
+    // sessions in that folder, not in ~/.claude.
     #[test]
     fn the_claude_root_follows_its_config_dir() {
         let home = Path::new("/home/x");

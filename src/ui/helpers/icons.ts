@@ -1,4 +1,4 @@
-// Iconos SVG (estilo Lucide, stroke). Uso: el.innerHTML = icon('star')
+// SVG icons (Lucide style, stroke). Usage: el.innerHTML = icon('star')
 const ICONS: Record<string, string> = {
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   star: '<path d="M11.5 2.3a.5.5 0 0 1 .9 0l2.4 4.8 5.3.8a.5.5 0 0 1 .3.8l-3.8 3.7.9 5.3a.5.5 0 0 1-.7.5L12 16.6l-4.7 2.5a.5.5 0 0 1-.7-.5l.9-5.3L3.6 9.6a.5.5 0 0 1 .3-.8l5.3-.8z"/>',

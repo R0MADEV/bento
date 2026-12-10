@@ -10,19 +10,19 @@ use super::review::syntax::tokens;
 
 const DIM: Style = Style::new().fg(Color::Indexed(8));
 
-/// El color de una línea según lo que le pasó. Fondo además de letra: es lo
-/// que deja ver de un vistazo dónde empieza y acaba un bloque sin leer el
-/// primer carácter de cada línea.
+/// A line's color according to what happened to it. Background as well as text:
+/// that is what lets you see at a glance where a hunk starts and ends without
+/// reading the first character of each line.
 fn kind_style(kind: DiffKind) -> Style {
-    // Un tinte, no un bloque de color: el escritorio pone ese verde y ese rojo
-    // al ocho por ciento y encima se lee el código con sus colores. En sólido
-    // se comen el resaltado y la línea entera queda verde.
+    // A tint, not a block of color: the desktop puts that green and that red
+    // at eight percent and the code reads on top with its own colors. Solid,
+    // they swallow the highlighting and the whole line turns green.
     const ADDED: Color = Color::Rgb(21, 32, 21);
     const REMOVED: Color = Color::Rgb(37, 21, 22);
 
-    // Y sin color de letra: lo pone el resaltado, como en el escritorio, donde
-    // el verde de una línea añadida sólo se ve en el fondo y en el signo. Con
-    // la letra verde también, el fichero entero se lee de un color.
+    // And no text color: the highlighting sets it, as on the desktop, where
+    // the green of an added line only shows in the background and the sign. With
+    // green text too, the whole file reads in one color.
     match kind {
         DiffKind::Added => Style::new().bg(ADDED),
         DiffKind::Removed => Style::new().bg(REMOVED),
@@ -31,8 +31,8 @@ fn kind_style(kind: DiffKind) -> Style {
     }
 }
 
-/// El color del `+` o del `-` que abre la línea: eso sí dice de un vistazo qué
-/// pasó con ella, y es lo único que hace falta pintar.
+/// The color of the `+` or `-` that opens the line: that does say at a glance
+/// what happened to it, and it's the only thing that needs painting.
 fn sign_style(kind: DiffKind, base: Style) -> Style {
     match kind {
         DiffKind::Added => base.fg(Color::Rgb(158, 206, 106)),
@@ -41,8 +41,8 @@ fn sign_style(kind: DiffKind, base: Style) -> Style {
     }
 }
 
-/// El diff a lo ancho, sangrado bajo su fichero y con el número de la línea
-/// nueva. `left` is how many characters of code are panned out of sight; the
+/// The diff full width, indented under its file and with the new line's
+/// number. `left` is how many characters of code are panned out of sight; the
 /// number and the sign stay put.
 pub(in crate::tui) fn unified_line(row: &DiffRow, path: &str, left: usize) -> Line<'static> {
     let gutter = match row.new_no {
@@ -66,9 +66,9 @@ fn marked(row: &DiffRow) -> String {
     format!("{marker}{}", row.text)
 }
 
-/// El código con sus colores encima del fondo de la línea: el verde y el rojo
-/// dicen qué pasó con la línea, y el resaltado, qué dice. Un fichero se lee
-/// igual que en el escritorio, que usa estas mismas palabras.
+/// The code with its colors over the line's background: the green and red
+/// say what happened to the line, and the highlighting, what it says. A file
+/// reads the same as on the desktop, which uses these same words.
 /// Highlighted whole and only then panned by `left`, so a token cut at the
 /// edge keeps its colour.
 fn code_spans(text: &str, path: &str, base: Style, kind: DiffKind, left: usize) -> Vec<Span<'static>> {
@@ -77,8 +77,8 @@ fn code_spans(text: &str, path: &str, base: Style, kind: DiffKind, left: usize) 
     };
     let mut code_spans = Vec::new();
     for (colour, piece) in tokens(code, path) {
-        // El fondo lo pone la línea —verde lo añadido, rojo lo quitado—; el
-        // resaltado sólo cambia la letra. Sin color reconocido, la de la línea.
+        // The line sets the background —green for added, red for removed—; the
+        // highlighting only changes the text. With no recognized color, the line's.
         let style = match colour {
             Some(colour) => base.fg(colour),
             None => base,
@@ -122,8 +122,8 @@ fn fit_spans(spans: Vec<Span<'static>>, width: usize, fill: Style) -> Vec<Span<'
     fitted
 }
 
-/// El `+`, el `-` o el espacio con el que empieza toda línea de un diff. La
-/// cabecera de un bloque (`@@`) no lleva ninguno y se deja como está.
+/// The `+`, `-` or space every diff line starts with. A hunk header
+/// (`@@`) carries none and is left as is.
 fn split_sign(text: &str) -> Option<(&str, &str)> {
     let first = text.chars().next()?;
     match first {
@@ -133,15 +133,15 @@ fn split_sign(text: &str) -> Option<(&str, &str)> {
 }
 
 
-/// El diff en dos columnas. La cabecera de un bloque no pertenece a ninguna de
-/// las dos, así que va a lo ancho.
+/// The diff in two columns. A hunk header belongs to neither of them,
+/// so it goes full width.
 pub(in crate::tui) fn split_line(row: &SplitRow, width: u16, path: &str, left: usize) -> Line<'static> {
     let is_hunk = matches!(row.left.as_ref().map(|r| r.kind), Some(DiffKind::Hunk));
     if is_hunk {
         let header = row.left.as_ref().expect("la cabecera está en los dos lados");
         return unified_line(header, path, 0);
     }
-    // Menos el separador, y menos el sangrado que alinea con el unificado.
+    // Minus the separator, and minus the indent that aligns with the unified view.
     let half = usize::from(width.saturating_sub(5)) / 2;
     let mut spans = vec![Span::raw("    ")];
     spans.extend(half_spans(row.left.as_ref(), half, true, (path, left)));
@@ -150,8 +150,8 @@ pub(in crate::tui) fn split_line(row: &SplitRow, width: u16, path: &str, left: u
     Line::from(spans)
 }
 
-/// Una mitad: su número de línea y su texto, recortados al ancho de la columna
-/// para que un lado largo no empuje al otro fuera de la pantalla.
+/// One half: its line number and its text, clipped to the column width
+/// so a long side doesn't push the other off screen.
 fn half_spans(row: Option<&DiffRow>, width: usize, old_side: bool, (path, left): (&str, usize)) -> Vec<Span<'static>> {
     let Some(row) = row else {
         return vec![Span::raw(" ".repeat(width))];
@@ -168,8 +168,8 @@ fn half_spans(row: Option<&DiffRow>, width: usize, old_side: bool, (path, left):
     spans
 }
 
-/// El texto en exactamente `width` columnas: cortado si sobra, rellenado si
-/// falta — el relleno es lo que pinta el fondo de la línea hasta el borde.
+/// The text in exactly `width` columns: cut if too long, padded if
+/// short — the padding is what paints the line's background to the edge.
 pub(in crate::tui) fn fit(text: &str, width: usize) -> String {
     let mut out: String = text.chars().take(width).collect();
     let painted = out.chars().count();

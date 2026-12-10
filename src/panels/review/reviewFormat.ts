@@ -93,11 +93,11 @@ export function filterReviewPrs(prs: readonly GhPr[], query: string): GhPr[] {
 }
 
 // ── Syntax highlighting ───────────────────────────────────────────────────────
-// Con highlight.js: reconoce el lenguaje de verdad en vez de buscar palabras
-// en una lista, así que distingue un tipo de una función y cubre los cuarenta
-// lenguajes que trae `common` —JSON, CSS, SQL, YAML, Markdown…—, no los cuatro
-// que había escritos a mano. La CLI hace lo mismo con syntect y la paleta es
-// la de Bento en los dos.
+// With highlight.js: it actually recognises the language instead of looking up
+// words in a list, so it tells a type from a function and covers the forty
+// languages `common` ships —JSON, CSS, SQL, YAML, Markdown…—, not the four
+// that were written by hand. The CLI does the same with syntect and the palette
+// is Bento's in both.
 const EXT_LANG: Record<string, string> = {
   ts: 'typescript', tsx: 'typescript', js: 'javascript', jsx: 'javascript',
   mjs: 'javascript', cjs: 'javascript',
@@ -112,9 +112,9 @@ export const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g,
 
 export function highlightCode(code: string, ext: string): string {
   const lang = EXT_LANG[ext.toLowerCase()]
-  // Sin lenguaje reconocido se deja en plano: pintarlo con las reglas de otro
-  // es peor que no pintarlo. `ignoreIllegals` porque una línea suelta de un
-  // diff casi nunca es un fichero válido.
+  // Without a recognised language it's left plain: painting it with another
+  // language's rules is worse than not painting it. `ignoreIllegals` because a
+  // single diff line is almost never a valid file.
   if (!lang || !hljs.getLanguage(lang)) return esc(code)
   try { return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value }
   catch { return esc(code) }

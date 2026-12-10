@@ -1,5 +1,5 @@
-//! Comandos del scrollback de los agentes. La lógica vive en
-//! `bento_sessions`, compartida con el daemon y el CLI.
+//! Agent scrollback commands. The logic lives in
+//! `bento_sessions`, shared with the daemon and the CLI.
 
 #[tauri::command]
 pub fn agent_history_load(scope: String) -> Result<String, String> {

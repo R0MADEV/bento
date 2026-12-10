@@ -27,10 +27,10 @@ pub(super) struct TerminalInfo {
     attention: Option<String>,
 }
 
-/// Con qué perfil abrir la siguiente, dando la vuelta a la lista: primero
-/// ninguno (el shell del daemon), luego cada perfil guardado. Es el mismo gesto
-/// que elegir agente en la pestaña de review, y evita un modal para elegir
-/// entre tres cosas.
+/// Which profile to open the next one with, cycling through the list: first
+/// none (the daemon's shell), then each saved profile. It's the same gesture
+/// as picking an agent in the review tab, and avoids a modal to choose
+/// between three things.
 pub(super) fn next_profile(profiles: usize, current: Option<usize>) -> Option<usize> {
     match current {
         None if profiles > 0 => Some(0),
@@ -40,9 +40,9 @@ pub(super) fn next_profile(profiles: usize, current: Option<usize>) -> Option<us
     }
 }
 
-/// Dónde abrir la nueva: donde esté la que tienes seleccionada, y si no hay
-/// ninguna, donde se lanzó la CLI. El móvil pregunta el proyecto; aquí la lista
-/// ya lo está enseñando, así que preguntarlo otra vez sobraría.
+/// Where to open the new one: where the selected one is, and if there is
+/// none, where the CLI was launched. The phone asks for the project; here the list
+/// is already showing it, so asking again would be redundant.
 pub(super) fn cwd_for_new(items: &[TerminalInfo], selected: usize, fallback: &str) -> String {
     items
         .get(selected)
@@ -58,19 +58,19 @@ pub(super) fn draw_list(frame: &mut ratatui::Frame, area: Rect, items: &[Termina
 /// Everything around the right column's contents: the rail, the status line
 /// and the empty framed box. Shared so the layout cannot drift between the
 /// list and the attached view — the rail must not shift when connecting.
-/// Lo que la lista necesita saber del panel: con qué perfil abriría la
-/// siguiente y si las flechas están moviendo bordes en vez de la selección.
+/// What the list needs to know from the panel: which profile it would open the
+/// next one with and whether the arrows are moving edges instead of the selection.
 pub(super) struct ListState<'a> {
     pub(super) profile: Option<&'a str>,
     pub(super) resizing: bool,
-    /// El nombre que se está escribiendo, mientras se renombra una.
+    /// The name being typed, while one is being renamed.
     pub(super) renaming: Option<&'a str>,
     /// The selected terminal, live, to show instead of the "Enter to connect" card.
     pub(super) preview: Option<&'a super::screen::Screen>,
 }
 
-/// Lo que la cabecera necesita saber del terminal conectado. Fuera de él nada
-/// de esto significa nada, de ahí que vayan juntos y en un `Option`.
+/// What the header needs to know about the attached terminal. Outside it none
+/// of this means anything, hence they go together and in an `Option`.
 struct Attachment<'a> {
     looking_back: bool,
     searching: Option<&'a str>,
@@ -87,8 +87,8 @@ fn draw_chrome(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], s
         frame.render_widget(Paragraph::new(line), body[1]);
     }
     let cols = Layout::horizontal([Constraint::Length(sidebar_width), Constraint::Min(1)]).split(body[0]);
-    // Cada fila lleva su número: `1`…`9` salta directo, que es más rápido que
-    // bajar con las flechas cuando tienes ocho terminales abiertas.
+    // Each row carries its number: `1`…`9` jumps straight there, which is faster than
+    // going down with the arrows when you have eight terminals open.
     let mut rows: Vec<SidebarItem> = Vec::new();
     for (index, t) in items.iter().enumerate() {
         let label = match index < 9 {
@@ -115,8 +115,8 @@ fn draw_chrome(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], s
     if let Some(attached) = attached {
         Pane {
             title: items.get(selected).map(|t| t.title.as_str()).unwrap_or(""),
-            // Mirando atrás lo que va llegando no se ve, y sin decirlo eso
-            // parece un terminal colgado.
+            // While looking back what's arriving isn't visible, and without saying so that
+            // looks like a hung terminal.
             hint: &match (attached.searching, attached.looking_back) {
                 (Some(term), _) => tf("buscar: {term}▏ (Enter siguiente · Esc salir)", &[("term", &term)]),
                 (None, true) => t("mirando atrás · ⇧AvPág para volver al final").to_string(),
@@ -184,8 +184,8 @@ fn draw_detail(frame: &mut ratatui::Frame, current: Option<&TerminalInfo>, area:
             (Some(_), Some(terminal)) => terminal.title.as_str(),
             _ => "",
         },
-        // En modo tamaño lo dice, porque las flechas dejan de mover la
-        // selección: pulsar `s` y no ver nada es no haber pulsado nada.
+        // In size mode it says so, because the arrows stop moving the
+        // selection: pressing `s` and seeing nothing is as good as not pressing.
         hint: &match (list.renaming, list.resizing) {
             (Some(name), _) => tf("nombre: {name}▏ (Enter guardar · Esc cancelar)", &[("name", &name)]),
             (None, true) => t("MODO TAMAÑO · ←/→ ancho del raíl · s o Esc salir").to_string(),
@@ -253,11 +253,11 @@ fn short_cwd(cwd: &str, sidebar_width: u16) -> String {
     format!("…{tail}")
 }
 
-/// Un clic en el raíl, se esté conectado o no: elegir una fila abre esa
-/// terminal y el botón abre una nueva y entra en ella. Estaba escrito dos
-/// veces, una por modo, y las dos hacían lo mismo.
+/// A click on the rail, attached or not: picking a row opens that
+/// terminal and the button opens a new one and enters it. It was written twice,
+/// once per mode, and both did the same.
 ///
-/// Devuelve el modo al que ir, o el aviso de por qué no se pudo.
+/// Returns the mode to go to, or the notice of why it couldn't.
 pub(super) async fn rail_click(
     rail: super::rail::RailMouse<'_>,
     mouse: crossterm::event::MouseEvent,
@@ -286,8 +286,8 @@ pub(super) async fn rail_click(
     Some(attach_to(&item.pty_id, area).await)
 }
 
-/// Lo que una tecla le hace al nombre que se está escribiendo: seguir
-/// escribiéndolo, guardarlo o dejarlo.
+/// What a key does to the name being typed: keep
+/// typing it, save it or drop it.
 pub(super) enum Rename {
     Typing(String),
     Save(String),
@@ -305,8 +305,8 @@ pub(super) fn rename_key(name: String, code: KeyCode) -> Rename {
     }
 }
 
-/// Le pone nombre a una terminal. El daemon ya sabía hacerlo —el escritorio lo
-/// usa— y por aquí no había forma de pedirlo.
+/// Names a terminal. The daemon already knew how —the desktop
+/// uses it— and from here there was no way to ask for it.
 pub(super) async fn rename_terminal(pty_id: &str, title: &str) -> std::io::Result<()> {
     crate::request_data(json!({
         "id": "1", "cmd": "terminal.set_title", "pty_id": pty_id, "title": title,
@@ -314,17 +314,17 @@ pub(super) async fn rename_terminal(pty_id: &str, title: &str) -> std::io::Resul
     Ok(())
 }
 
-/// Cierra un terminal. Lo mismo que hacen el escritorio y el móvil: los tres
-/// hablan con el mismo daemon, y esta era la única de las tres que solo sabía
-/// abrirlos.
+/// Closes a terminal. The same the desktop and the phone do: all three
+/// talk to the same daemon, and this was the only one of the three that could
+/// only open them.
 pub(super) async fn close_terminal(pty_id: &str) -> std::io::Result<()> {
     crate::request_data(json!({ "id": "1", "cmd": "terminal.close", "pty_id": pty_id })).await?;
     Ok(())
 }
 
-/// Dónde queda el cursor tras cerrar el de la fila `selected`, contando los
-/// terminales que había antes. Cerrar el último dejaba el cursor apuntando a
-/// una fila que ya no existe.
+/// Where the cursor ends up after closing the one in row `selected`, counting the
+/// terminals there were before. Closing the last one left the cursor pointing at
+/// a row that no longer exists.
 pub(super) fn selection_after_close(before: usize, selected: usize) -> usize {
     let left = before.saturating_sub(1);
     selected.min(left.saturating_sub(1))
@@ -382,7 +382,7 @@ pub(super) async fn new_agent(
     }
 }
 
-/// La fila marcada tras mover la rueda, sin salirse de la lista.
+/// The marked row after moving the wheel, without leaving the list.
 pub(crate) fn scrolled(selected: usize, rows: usize, step: i16) -> usize {
     let last = rows.saturating_sub(1);
     selected.saturating_add_signed(step as isize).min(last)
@@ -669,8 +669,8 @@ mod tests {
 
     #[test]
     fn closing_the_last_terminal_leaves_the_selection_inside_the_list() {
-        // Matar el último dejaba el cursor apuntando a una fila que ya no
-        // está, y la siguiente tecla leía fuera de la lista.
+        // Killing the last one left the cursor pointing at a row that's no
+        // longer there, and the next key read outside the list.
         assert_eq!(selection_after_close(3, 2), 1);
         assert_eq!(selection_after_close(3, 0), 0);
         assert_eq!(selection_after_close(1, 0), 0, "sin terminales, la primera fila");
@@ -680,7 +680,7 @@ mod tests {
     fn shift_pageup_looks_back_and_plain_pageup_belongs_to_the_program() {
         assert_eq!(scrollback_keys(press(KeyCode::PageUp, KeyModifiers::SHIFT)), Some(10));
         assert_eq!(scrollback_keys(press(KeyCode::PageDown, KeyModifiers::SHIFT)), Some(-10));
-        // Sin Shift son del programa de dentro: `less` y `htop` las quieren.
+        // Without Shift they belong to the program inside: `less` and `htop` want them.
         assert_eq!(scrollback_keys(press(KeyCode::PageUp, KeyModifiers::NONE)), None);
         assert_eq!(scrollback_keys(press(KeyCode::Char('a'), KeyModifiers::SHIFT)), None);
     }
@@ -733,7 +733,7 @@ mod tests {
 
     #[test]
     fn backspace_erases_instead_of_cancelling() {
-        // Borrarse una letra no puede tirar el nombre entero.
+        // Deleting one letter can't drop the whole name.
         assert!(matches!(rename_key("ab".into(), KeyCode::Backspace), Rename::Typing(name) if name == "a"));
     }
 }

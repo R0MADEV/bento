@@ -88,8 +88,8 @@ pub fn list_checkpoint_metas(cwd: &str) -> Vec<CheckpointMeta> {
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return Vec::new();
     };
-    // Un `rev-parse` por rama, no por review: un proyecto con veinte reviews
-    // de la misma rama las resuelve todas con una llamada.
+    // One `rev-parse` per branch, not per review: a project with twenty reviews
+    // of the same branch resolves them all with one call.
     let mut heads: std::collections::HashMap<String, Option<String>> = std::collections::HashMap::new();
     let mut metas: Vec<CheckpointMeta> = Vec::new();
     for cp in checkpoints_in(entries) {
@@ -134,7 +134,7 @@ pub fn about_of(cp: &Checkpoint) -> String {
     branch.unwrap_or(&cp.base).to_string()
 }
 
-/// Dónde está ahora una rama, o `None` si no se puede saber.
+/// Where a branch is now, or `None` if it can't be known.
 fn head_of(cwd: &str, reference: &str) -> Option<String> {
     crate::vcs::git_cmd(cwd, &["rev-parse", reference])
         .ok()
@@ -142,8 +142,8 @@ fn head_of(cwd: &str, reference: &str) -> Option<String> {
         .filter(|sha| !sha.is_empty())
 }
 
-/// Si el código se movió desde que se hizo la review. Sin los dos shas no se
-/// afirma nada: no haber podido leer uno no es prueba de que algo cambiara.
+/// Whether the code moved since the review was made. Without both shas nothing
+/// is claimed: failing to read one is no proof that something changed.
 fn is_stale(saved: Option<&str>, head: Option<&str>) -> bool {
     matches!((saved, head), (Some(saved), Some(head)) if saved != head)
 }

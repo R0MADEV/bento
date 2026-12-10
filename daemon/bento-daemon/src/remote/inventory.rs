@@ -1,5 +1,5 @@
-//! Lo que el móvil puede *mirar* de la máquina: proyectos abiertos, tareas y
-//! contenedores. Todo de solo lectura — lo que actúa vive en el socket local.
+//! What the phone can *look at* on the machine: open projects, tasks and
+//! containers. All read-only — whatever acts lives on the local socket.
 
 use std::sync::Arc;
 
@@ -37,8 +37,8 @@ pub(crate) fn list_projects(manager: &PtyManager) -> Vec<serde_json::Value> {
     projects
 }
 
-/// Los contenedores, corriendo o no. Solo lectura: arrancar y parar se queda
-/// en el socket local, donde no hace falta un token para tener permiso.
+/// The containers, running or not. Read-only: starting and stopping stay
+/// on the local socket, where no token is needed to have permission.
 pub(super) async fn docker_handler(
     State(state): State<Arc<RemoteState>>,
     Query(auth): Query<Auth>,

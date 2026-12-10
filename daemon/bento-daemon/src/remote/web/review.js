@@ -1,5 +1,5 @@
-// Estado de la review, checkpoints, helpers de formato y la barra de
-// proyecto/rama, más el explorador de carpetas.
+// Review state, checkpoints, formatting helpers and the
+// project/branch bar, plus the folder browser.
 // ── Review state ───────────────────────────────────────────────────────────────
 
 let reviewSse=null;
@@ -46,8 +46,8 @@ async function renderReviewHistory(dir){
     chip.style.cursor='pointer';
     const info=document.createElement('div');
     info.className='rv-hist-chip-info';
-    // "desfasada" = la rama se movió desde que se hizo; el informe habla de
-    // otro código. Lo decide el daemon, igual para los tres clientes.
+    // "desfasada" (stale) = the branch moved since it was made; the report talks about
+    // other code. The daemon decides it, the same for all three clients.
     info.innerHTML='<span class="rv-hist-chip-branch">'+esc(item.branch||item.base)+'</span>'
       +(item.saved_at?'<span class="rv-hist-chip-date">'+esc(fmtRelDate(item.saved_at))+'</span>':'')
       +(item.stale?'<span class="rv-hist-chip-stale" title="La rama se movió desde esta review">desfasada</span>':'');
@@ -96,8 +96,8 @@ async function restoreReviewCheckpoint(dir,base,runId,stale){
     reviewRunId=cp.run_id||null;
     reviewSessionId=cp.session_id||null;
     out.className='rv-md';
-    // Lo mismo que dice el chip en el historial, repetido aquí: es al leer el
-    // informe cuando importa que hable de otro código.
+    // The same thing the chip in the history says, repeated here: it's when reading
+    // the report that it matters that it talks about other code.
     const warning=stale?'<div class="rv-stale">Esta review es de un commit que la rama ya dejó atrás.</div>':'';
     out.innerHTML=warning+mdToHtml(cp.content||'');
     showChat();
@@ -119,7 +119,7 @@ function toggleOutputExpand(){
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
-// Margen en px dentro del cual se considera que el usuario sigue "pegado" al fondo.
+// Margin in px within which the user is considered still "stuck" to the bottom.
 
 const SCROLL_PIN_SLACK=40;
 
@@ -127,9 +127,9 @@ function isPinnedToBottom(el){
   return el.scrollHeight-el.scrollTop-el.clientHeight<=SCROLL_PIN_SLACK;
 }
 
-// Escribe contenido nuevo y solo baja al fondo si el usuario ya estaba abajo.
+// Writes new content and only scrolls to the bottom if the user was already there.
 
-// Hay que medir ANTES de mutar: al crecer scrollHeight nadie sigue "pegado".
+// Measure BEFORE mutating: once scrollHeight grows nobody is "stuck" anymore.
 
 function appendPinned(el,render){
   const wasPinned=isPinnedToBottom(el);
@@ -142,9 +142,9 @@ function fmtDate(iso){
   return d.toLocaleDateString()+' '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
 }
 
-// ── Resaltado ────────────────────────────────────────────────────────────────
-// El código de cada línea viene en tokens del daemon (`bento_syntax`), las
-// mismas palabras con las que colorean el cli y la app: aquí solo se pintan.
+// ── Highlighting ────────────────────────────────────────────────────────────
+// Each line's code comes as tokens from the daemon (`bento_syntax`), the
+// same words the cli and the app colour with: here they are only painted.
 function codeHtml(line){
   if(!line.tokens||!line.tokens.length)return esc(line.text);
   let html='';
@@ -155,9 +155,9 @@ function codeHtml(line){
   return html;
 }
 
-// El diff en una columna, con las líneas que numera el daemon
-// (`bento_review::diff_lines`), igual que para el escritorio y el cli: el
-// número es aquello a lo que se ancla un comentario y no se cuenta aquí.
+// The diff in one column, with the lines the daemon numbers
+// (`bento_review::diff_lines`), same as for the desktop and the cli: the
+// number is what a comment is anchored to and it isn't counted here.
 async function fetchDiffLines(text){
   const res=await fetch('/api/review/diff/lines'+q,{method:'POST',body:text});
   if(!res.ok)throw new Error('lines '+res.status);
@@ -167,8 +167,8 @@ async function fetchDiffLines(text){
 const LINE_CLASS={added:'dl-add',removed:'dl-del',context:'dl-ctx'};
 const LINE_SIGN={added:'+',removed:'-',context:' '};
 
-// Lleva fichero y línea donde GitHub ancla un comentario: lo añadido y el
-// contexto, que están en la versión nueva. Lo borrado y las cabeceras no.
+// Carries file and line where GitHub anchors a comment: added lines and
+// context, which are in the new version. Deleted lines and headers don't.
 function renderLines(lines, path){
   let html='';
   for(const line of lines){
@@ -183,13 +183,13 @@ function renderLines(lines, path){
   return html;
 }
 
-// El mismo diff en dos columnas: lo viejo a la izquierda y lo nuevo a la
-// derecha, con los borrados y los añadidos emparejados en la misma fila. Es lo
-// que hacen el escritorio y el cli; en el móvil la tabla se desplaza a lo
-// ancho, que es lo único que cambia cuando la pantalla no da.
-// Las filas las cuenta el daemon (`bento_review::diff_lines`), igual que para
-// el escritorio y el cli: el número de línea es aquello a lo que se ancla un
-// comentario, y tiene que ser el mismo en los tres.
+// The same diff in two columns: old on the left and new on the
+// right, with deletions and additions paired on the same row. It's what
+// the desktop and the cli do; on the phone the table scrolls
+// sideways, which is the only thing that changes when the screen is too narrow.
+// The rows are counted by the daemon (`bento_review::diff_lines`), same as for
+// the desktop and the cli: the line number is what a comment is anchored
+// to, and it has to be the same in all three.
 async function fetchSplitRows(text){
   const res=await fetch('/api/review/diff/split'+q,{method:'POST',body:text});
   if(!res.ok)throw new Error('split '+res.status);
@@ -197,8 +197,8 @@ async function fetchSplitRows(text){
 }
 
 function renderSplitRows(rows, path){
-  // El lado nuevo lleva a qué fichero y a qué línea corresponde: es lo que
-  // necesita quien comente sin tener que contar filas desde arriba.
+  // The new side carries which file and which line it maps to: it's what
+  // whoever comments needs without counting rows from the top.
   const cell=(side,extra,line,anchor)=>{
     const file=line.file||path||'';
     const no=side==='left'?line.oldNo:line.newNo;
@@ -220,9 +220,9 @@ function renderSplitRows(rows, path){
   return html;
 }
 
-// El diff en la vista que esté puesta, con las líneas del daemon. Si no
-// contesta se enseña el diff tal cual: sin anclas, que es mejor que comentar
-// en una línea mal contada.
+// The diff in whichever view is set, with the daemon's lines. If it doesn't
+// answer, the diff is shown as-is: without anchors, which beats commenting
+// on a miscounted line.
 async function diffHtml(text,path){
   try{
     if(splitView)return {html:renderSplitRows(await fetchSplitRows(text),path)};
@@ -316,11 +316,11 @@ async function loadProjects(){
   }catch(_){sel.innerHTML='<option value="">Error al cargar</option>'}
 }
 
-// ── IA Review ──────────────────────────────────────────────────────────────────
+// ── AI Review ──────────────────────────────────────────────────────────────────
 
 // ── Agent selector ─────────────────────────────────────────────────────────────
 
-// ── Archivos ───────────────────────────────────────────────────────────────────
+// ── Files ──────────────────────────────────────────────────────────────────────
 
 // ── PRs ────────────────────────────────────────────────────────────────────────
 

@@ -1,5 +1,5 @@
-//! Arrancar el daemon y registrarlo como servicio de sesión, que es lo único
-//! que cambia de verdad entre macOS, Linux y Windows.
+//! Starting the daemon and registering it as a session service, which is the
+//! only thing that really differs between macOS, Linux and Windows.
 
 use crate::addr;
 use crate::i18n::{t, tf};
@@ -19,8 +19,8 @@ pub(crate) async fn daemon_start() -> std::io::Result<()> {
     Ok(())
 }
 
-/// Para el daemon y lo vuelve a arrancar, que es lo que hace falta cada vez que
-/// se recompila y se quiere el nuevo aunque el viejo aún sirva.
+/// Stops the daemon and starts it again, which is what you need every time you
+/// rebuild and want the new one even though the old one still works.
 pub(crate) async fn daemon_restart() -> std::io::Result<()> {
     bento_core::daemon_process::stop(&addr(), None).await;
     daemon_start().await

@@ -1,6 +1,6 @@
-//! Las notas: ficheros `.md` sueltos en `~/.config/bento/notes/`. Portables
-//! (se abren con cualquier editor), versionables con git e importables desde
-//! Notion u Obsidian. Sin UI: las usan el desktop, el daemon y el CLI.
+//! Notes: loose `.md` files in `~/.config/bento/notes/`. Portable
+//! (they open in any editor), versionable with git and importable from
+//! Notion or Obsidian. No UI: used by the desktop, the daemon and the CLI.
 
 pub mod note;
 
@@ -13,7 +13,7 @@ pub struct NoteFile {
     pub content: String,
 }
 
-/// El directorio de notas, creándolo si hace falta.
+/// The notes directory, creating it if needed.
 pub fn notes_dir() -> Result<PathBuf, String> {
     let home = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -23,8 +23,8 @@ pub fn notes_dir() -> Result<PathBuf, String> {
     Ok(directory)
 }
 
-/// Solo se admite un nombre de fichero `.md` pelado: nada de recorrer rutas.
-/// Es la frontera de confianza — el nombre llega del panel, del socket o del CLI.
+/// Only a bare `.md` file name is accepted: no path traversal.
+/// This is the trust boundary — the name comes from the panel, the socket or the CLI.
 pub fn safe_path(directory: &Path, name: &str) -> Result<PathBuf, String> {
     let invalid = name.is_empty()
         || name.contains('/')
@@ -41,8 +41,8 @@ pub fn safe_path(directory: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Todas las notas del directorio, con su contenido. Lo que no sea `.md` se
-/// ignora: el directorio es del usuario y puede tener cualquier cosa.
+/// All the notes in the directory, with their content. Anything that isn't `.md` is
+/// ignored: the directory is the user's and may hold anything.
 pub fn list_in(directory: &Path) -> Result<Vec<NoteFile>, String> {
     let mut notes = Vec::new();
     for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {

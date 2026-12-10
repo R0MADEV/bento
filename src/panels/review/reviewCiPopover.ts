@@ -20,8 +20,8 @@ function checkLook(conclusion: string): { cls: string; icon: string } {
   return { cls: 'ci-pending', icon: '⟳' }
 }
 
-// El desplegable con el estado de los checks de CI, anclado al badge que lo
-// abre. Vive fuera del panel porque solo necesita el rollup y un ancla.
+// The dropdown with the CI checks status, anchored to the badge that
+// opens it. It lives outside the panel because it only needs the rollup and an anchor.
 export function showReviewCiPopover(root: HTMLElement, checks: StatusCheck[], anchor: HTMLElement): void {
     root.querySelectorAll('.review-ci-popover').forEach(el => el.remove())
     if (!checks.length) return

@@ -14,9 +14,9 @@ const uiHelperArguments = new Map([
   ['setSourceActivity', [0]],
   ['showCommitStatus', [0]],
 ])
-// Los accesores tipados por panel (`reviewT`, `diffT`…) también traducen: su
-// argumento es una clave del catálogo, no texto suelto. Sin esto la auditoría
-// contaba como "sin traducir" precisamente lo que sí lo estaba.
+// The typed per-panel accessors (`reviewT`, `diffT`…) also translate: their
+// argument is a catalog key, not loose text. Without this the audit counted
+// as "untranslated" precisely what was translated.
 const translationCalls = new Set(['appT', 'taskT', 'reviewT', 'diffT', 'i18nT', 't', 'catalogT'])
 const naturalLanguage = /[A-Za-zÁÉÍÓÚÑáéíóúñ]{2}/u
 const roots = ['src/app', 'src/ui', 'src/panels']
@@ -94,13 +94,13 @@ for (const file of files) {
   visit(sourceFile)
 }
 
-// La deuda que ya existe está anotada en i18n-baseline.json: no bloquea, pero
-// no puede crecer. Al traducir un fichero, baja su número (o bórralo).
+// Existing debt is recorded in i18n-baseline.json: it does not block, but it
+// cannot grow. When you translate a file, lower its number (or delete it).
 //
-// Lo que queda anotado no es prosa y no se traduce: el nombre del producto, el
-// literal SQL `NULL`, los valores de un filtro (`all`, `commented`), una rama
-// por defecto (`origin/main`) y un árbol de ficheros en ASCII. Si algo de eso
-// se "traduce", se rompe.
+// What is recorded here is not prose and is not translated: the product name,
+// the SQL literal `NULL`, filter values (`all`, `commented`), a default
+// branch (`origin/main`) and an ASCII file tree. If any of that gets
+// "translated", it breaks.
 const baselineFile = 'scripts/i18n-baseline.json'
 const byFile = missing.reduce((counts, entry) => {
   const file = entry.split(':')[0]

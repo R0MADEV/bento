@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn saving_an_empty_list_forgets_the_ref() {
-        // Desmarcar el último archivo no debe dejar un fichero huérfano.
+        // Unmarking the last file must not leave an orphan file behind.
         let dir = temp_dir("olvido");
         set_in(&dir, "/repo", "main", &["a".to_string()]).unwrap();
         set_in(&dir, "/repo", "main", &[]).unwrap();
@@ -115,7 +115,7 @@ mod tests {
 
     #[test]
     fn a_corrupt_file_reads_as_nothing_reviewed() {
-        // Un fichero roto no puede tumbar el panel: peor caso, se re-revisa.
+        // A broken file can't bring down the panel: worst case, it gets re-reviewed.
         let dir = temp_dir("corrupto");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(viewed_path(&dir, "/repo", "main"), "{ esto no es json").unwrap();

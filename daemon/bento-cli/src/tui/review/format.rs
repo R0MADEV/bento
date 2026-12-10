@@ -41,11 +41,11 @@ pub(super) fn next_optional_agent(current: Option<&str>) -> Option<String> {
     }
 }
 
-/// El estado de los checks de CI, en una línea por check. Sin esto había que
-/// salir a GitHub para saber si el PR pasaba.
-/// Cómo va la CI en una palabra (`review.pr_checks`), por el informe del core
-/// (`bento_review::pr::checks_report`), el que usa el escritorio: el
-/// escritorio pone un `× CI` al lado del título y el detalle a un clic.
+/// The status of the CI checks, one line per check. Without this you had to
+/// go out to GitHub to know whether the PR was passing.
+/// How CI is doing in one word (`review.pr_checks`), from the core's report
+/// (`bento_review::pr::checks_report`), the one the desktop uses: the
+/// desktop puts a `× CI` next to the title and the detail one click away.
 pub(super) fn checks_badge(data: &Value) -> String {
     let checks: Vec<bento_review::pr::PrCheck> = serde_json::from_value(data.clone()).unwrap_or_default();
     let report = bento_review::pr::checks_report(&checks);
@@ -65,8 +65,8 @@ pub(super) fn format_checks(data: &Value) -> String {
     for check in checks {
         let name = first_text(check, &["name", "workflowName", "context"]).unwrap_or("check");
         let state = first_text(check, &["conclusion", "state", "status"]).unwrap_or("").to_uppercase();
-        // Qué cuenta como fallo o como pendiente lo decide `bento_review::pr`,
-        // el mismo criterio que usa el panel: aquí había un tercero distinto.
+        // What counts as a failure or as pending is decided by `bento_review::pr`,
+        // the same criterion the panel uses: there used to be a third, different one here.
         let verdict = bento_review::pr::check_verdict(&bento_review::pr::PrCheck {
             name: None,
             context: None,
@@ -84,8 +84,8 @@ pub(super) fn format_checks(data: &Value) -> String {
     out
 }
 
-/// Los comentarios anclados a una línea concreta del diff, que son los que de
-/// verdad se responden en una review.
+/// The comments anchored to a specific diff line, which are the ones that
+/// actually get answered in a review.
 pub(super) fn format_review_comments(data: &Value) -> String {
     let comments = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if comments.is_empty() {
@@ -144,14 +144,14 @@ pub(super) fn short_path(path: &str, max: usize) -> String {
     }
 }
 
-// Las filas del diff se cuentan en `bento_review::diff_lines`, que es lo que
-// usan también el escritorio y el web: un número de línea es aquello a lo que
-// se ancla un comentario, y tiene que ser el mismo se mire desde donde se mire.
+// Diff rows are counted in `bento_review::diff_lines`, which is also what
+// the desktop and the web use: a line number is what a comment is anchored
+// to, and it has to be the same wherever you look from.
 pub(super) use bento_review::diff_lines::{split_rows, DiffLine as DiffRow, DiffLineKind as DiffKind, SplitRow};
 
-/// El diff en filas pintables. La cabecera de git (`diff --git`, `index`, los
-/// `---`/`+++`) se queda fuera: no es código, y el título ya dice qué fichero
-/// es — el panel del escritorio tampoco la enseña.
+/// The diff as drawable rows. The git header (`diff --git`, `index`, the
+/// `---`/`+++`) is left out: it isn't code, and the title already says which
+/// file it is — the desktop panel doesn't show it either.
 pub(super) fn diff_rows(diff: &str) -> Vec<DiffRow> {
     let mut rows = Vec::new();
     for row in bento_review::diff_lines::diff_lines(diff) {
@@ -163,9 +163,9 @@ pub(super) fn diff_rows(diff: &str) -> Vec<DiffRow> {
     rows
 }
 
-/// Las carpetas que hay dentro de `path`, con ".." delante cuando hay dónde
-/// subir. Las ocultas fuera: elegir `.git` como proyecto no es lo que nadie
-/// quiere, y ensucian la lista.
+/// The folders inside `path`, with ".." in front when there's somewhere to
+/// go up. Hidden ones left out: picking `.git` as a project is what nobody
+/// wants, and they clutter the list.
 pub(super) fn subdirs(path: &std::path::Path) -> Vec<String> {
     // Which folders and in what order is the core's (`bento_core::folders`).
     let mut rows = bento_core::folders::subfolders(path, false);
@@ -212,7 +212,7 @@ pub(super) fn checkpoint_row(cp: &Value) -> String {
     let when = cp.get("saved_at").and_then(Value::as_str).unwrap_or("");
     let resumable = cp.get("resumable").and_then(Value::as_bool).unwrap_or(false);
     let mark = if resumable { t(" · se puede seguir") } else { "" };
-    // La rama se movió desde que se hizo: el informe habla de otro código.
+    // The branch moved since it was made: the report talks about other code.
     let stale = match cp.get("stale").and_then(Value::as_bool).unwrap_or(false) {
         true => t(" · desfasada"),
         false => "",
@@ -237,8 +237,8 @@ mod tests {
 
     #[test]
     fn the_ci_badge_counts_what_failed() {
-        // El detalle no cabe en una franja de una línea; lo que hay que ver de
-        // un vistazo es si se puede aprobar o no.
+        // The detail doesn't fit in a one-line band; what you need to see at
+        // a glance is whether it can be approved or not.
         let checks = serde_json::json!([
             { "name": "jenkins", "state": "ERROR" },
             { "name": "cypress", "conclusion": "FAILURE" },
@@ -252,8 +252,8 @@ mod tests {
 
     #[test]
     fn a_row_carries_the_line_it_had_before_and_the_one_it_has_now() {
-        // La vista partida pone el fichero viejo a la izquierda con su propia
-        // numeración: contar sólo la nueva deja esa columna sin números.
+        // The split view puts the old file on the left with its own
+        // numbering: counting only the new one leaves that column without numbers.
         let rows = super::diff_rows("@@ -10,3 +20,3 @@\n contexto\n-vieja\n+nueva");
 
         assert_eq!((rows[1].old_no, rows[1].new_no), (Some(10), Some(20)), "el contexto está en las dos");
@@ -263,8 +263,8 @@ mod tests {
 
     #[test]
     fn a_replaced_line_shows_the_old_beside_the_new() {
-        // Un bloque de borradas seguido de añadidas es una sustitución: en dos
-        // columnas van emparejadas, no una debajo de otra.
+        // A block of deletions followed by additions is a replacement: in two
+        // columns they go paired, not one under the other.
         let rows = super::split_rows(super::diff_rows("@@ -1,2 +1,2 @@\n-antes\n+después"));
 
         let pair = &rows[1];
@@ -283,8 +283,8 @@ mod tests {
 
     #[test]
     fn more_removed_than_added_still_pairs_row_by_row() {
-        // Tres fuera y una dentro: las dos sobrantes se quedan solas a la
-        // izquierda, sin desplazar lo que venga después.
+        // Three out and one in: the two leftovers stay alone on the
+        // left, without shifting what comes after.
         let rows = super::split_rows(super::diff_rows("@@ -1,3 +1,1 @@\n-a\n-b\n-c\n+d\n fin"));
 
         assert_eq!(rows.len(), 5, "cabecera, tres pares y el contexto");
@@ -353,8 +353,8 @@ mod tests {
 
     #[test]
     fn short_path_keeps_the_tail_of_a_long_path() {
-        // Lo que identifica el proyecto está al final: cortar por la izquierda
-        // deja "…/roma/bento/daemon" en vez de "/Users/romangomez/Desktop/roma".
+        // What identifies the project is at the end: cutting from the left
+        // leaves "…/roma/bento/daemon" instead of "/Users/romangomez/Desktop/roma".
         assert_eq!(short_path("/Users/ana/Desktop/roma/bento/daemon", 20), "…/roma/bento/daemon");
     }
 
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn an_inline_comment_on_deleted_code_falls_back_to_the_file() {
-        // GitHub deja `line` a null cuando la línea comentada ya no existe.
+        // GitHub leaves `line` null when the commented line no longer exists.
         let data = json!([{ "user": { "login": "ada" }, "path": "src/a.rs", "line": null, "body": "x" }]);
         assert!(format_review_comments(&data).contains("`src/a.rs`"));
     }
@@ -445,8 +445,8 @@ diff --git a/a.rs b/a.rs
 
     #[test]
     fn a_comment_lands_on_the_line_of_the_new_file() {
-        // GitHub ancla los comentarios a la versión nueva. La cabecera de git
-        // no sale, así que la primera fila ya es el `@@`.
+        // GitHub anchors comments to the new version. The git header
+        // doesn't show, so the first row is already the `@@`.
         let rows = diff_rows(DIFF);
 
         assert!(matches!(rows[0].kind, DiffKind::Hunk));
@@ -460,10 +460,10 @@ diff --git a/a.rs b/a.rs
     fn there_is_nothing_to_comment_on_a_removed_line_or_a_header() {
         let rows = diff_rows(DIFF);
 
-        // Una línea borrada ya no está en el fichero nuevo.
+        // A deleted line is no longer in the new file.
         assert!(matches!(rows[2].kind, DiffKind::Removed));
         assert_eq!(rows[2].new_no, None);
-        // Y la cabecera de git ni aparece: `diff --git`, `index`, `---`, `+++`.
+        // And the git header doesn't even appear: `diff --git`, `index`, `---`, `+++`.
         assert!(!rows.iter().any(|r| r.text.starts_with("diff --git")));
         assert!(!rows.iter().any(|r| r.text.starts_with("+++")));
     }

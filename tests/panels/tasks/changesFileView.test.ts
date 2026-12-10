@@ -20,8 +20,8 @@ describe('changes file view', () => {
     vi.stubGlobal('localStorage', makeLocalStorage())
     localStorage.setItem('bento.tasks.locale', 'en')
     const chunk = 'diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-old\n+new\n'
-    // Partir el fichero en trozos es de `bento_review::diff`: quien pinta y
-    // quien arma el parche tienen que contarlos igual.
+    // Splitting the file into hunks belongs to `bento_review::diff`: whoever draws
+    // and whoever builds the patch must count them the same way.
     mocks.invoke.mockResolvedValue({
       file: 'file.txt',
       header: 'diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n',

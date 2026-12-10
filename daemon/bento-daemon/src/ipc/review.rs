@@ -116,8 +116,8 @@ pub(crate) fn dispatch(
             _ => send(fail(&req.id, "cwd, pr and comment_id required".into())),
         },
 
-        // Los comentarios de línea se podían poner y leer, pero no contestar
-        // ni retirar: el hilo se seguía en GitHub.
+        // Line comments could be posted and read, but not replied to
+        // or withdrawn: the thread was followed on GitHub.
         "review.pr_review_comment_reply" => match (&req.cwd, req.pr, req.comment_id, &req.data) {
             (Some(cwd), Some(pr), Some(id), Some(body)) => {
                 match crate::remote::review::reply_review_comment(cwd, pr, id, body) {
@@ -222,8 +222,8 @@ pub(crate) fn dispatch(
             _ => send(fail(&req.id, "cwd and paths required".into())),
         },
 
-        // Las conversaciones de un PR con su marca de resuelto, la de GitHub:
-        // la ve todo el equipo, a diferencia de una nota local de cada cliente.
+        // A PR's conversations with their resolved mark, GitHub's:
+        // the whole team sees it, unlike a local note per client.
         "review.pr_threads" => match (&req.cwd, req.pr) {
             (Some(cwd), Some(pr)) => match crate::remote::review::review_threads(cwd, pr) {
                 Ok(threads) => send(ok(&req.id, threads)),
@@ -234,8 +234,8 @@ pub(crate) fn dispatch(
 
         "review.pr_thread_resolve" => match (&req.cwd, req.pr, req.comment_id, req.resolved) {
             (Some(cwd), Some(pr), Some(comment), Some(resolved)) => {
-                // Por el comentario, que es lo que conocen los clientes:
-                // GitHub resuelve hilos, no comentarios sueltos.
+                // By the comment, which is what clients know:
+                // GitHub resolves threads, not individual comments.
                 match crate::remote::review::review_threads(cwd, pr) {
                     Ok(threads) => match crate::remote::review::thread_of(&threads, comment) {
                         Some(thread) => {
@@ -288,8 +288,8 @@ pub(crate) fn dispatch(
             _ => send(fail(&req.id, "cwd and base required".into())),
         },
 
-        // Comentar una línea concreta del diff, anclada al último commit del
-        // PR como en todos los clientes.
+        // Comment on a specific line of the diff, anchored to the PR's last
+        // commit as in every client.
         "review.pr_inline_comment" => match (&req.cwd, req.pr, &req.path, req.line, &req.data) {
             (Some(cwd), Some(pr), Some(path), Some(line), Some(body)) => {
                 // Anchored to the PR's own last commit (`bento_review::pr_comment`).

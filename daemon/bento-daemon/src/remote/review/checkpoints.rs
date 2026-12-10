@@ -70,9 +70,9 @@ pub async fn put_checkpoint_handler(
 // Kept by the branch reviewed (none: the checked-out one); `base` is what
 // this page keyed them by before, read until the branch has its own.
 //
-// Los ficheros ya revisados. El almacén (`bento_review::viewed`) lo comparten
-// el escritorio y la CLI desde siempre; por HTTP no había forma de llegar a él,
-// así que desde el teléfono no se podía marcar nada.
+// The already-reviewed files. The store (`bento_review::viewed`) has always been
+// shared by the desktop and the CLI; over HTTP there was no way to reach it,
+// so nothing could be marked from the phone.
 pub async fn get_viewed_handler(
     State(state): State<Arc<RemoteState>>,
     Query(auth): Query<Auth>,
@@ -225,8 +225,8 @@ mod tests {
 
     #[tokio::test]
     async fn asking_what_is_read_without_a_branch_asks_about_the_checked_out_one() {
-        // Las marcas son por proyecto y rama revisada: sin nombrarla, la que
-        // hay sacada; fuera de un repo no hay ninguna, y nada está leído.
+        // Marks are per project and reviewed branch: without naming it, the one
+        // checked out; outside a repo there are none, and nothing is read.
         let params = std::collections::HashMap::from([("cwd".to_string(), "/no/es/un/repo".to_string())]);
         let answer = get_viewed_handler(State(state("s3cr3t")), Query(auth(Some("s3cr3t"))), Query(params)).await;
 

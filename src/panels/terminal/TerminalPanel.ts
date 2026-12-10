@@ -172,9 +172,9 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   const searchBar = createSearchBar(searchAddon)
   root.appendChild(searchBar.element)
 
-  // Los perfiles, donde se pueden usar: guardar cómo está esta terminal y
-  // abrir otra igual. Estaban escritos y sin montar en ningún sitio, así que
-  // no había dónde crear uno.
+  // Profiles, where they can be used: save how this terminal looks and
+  // open another one like it. They were written but mounted nowhere, so
+  // there was nowhere to create one.
   const profileControls = createTerminalProfileControls({
     getSettings: () => ({
       shell: currentShell,
@@ -182,8 +182,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
       fontSize: term.options.fontSize ?? BASE_FONT_SIZE,
       fontFamily: term.options.fontFamily,
     }),
-    // El shell solo puede cambiar al abrir, así que aplicar un perfil aquí
-    // cambia lo que se ve y deja el shell para la siguiente.
+    // The shell can only change on open, so applying a profile here
+    // changes what is shown and leaves the shell for the next one.
     onSelect: chosen => {
       applyLocalTheme(chosen.theme)
       setFontSize(chosen.fontSize)
@@ -216,8 +216,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   // Saved cwd (restored terminal) wins; else the session's project folder.
   let lastCwd = (panelId && localStorage.getItem(CWD_KEY(panelId))) || projectPath || ''
 
-  // El perfil que pidió la paleta, si pidió alguno: su shell manda al abrir y
-  // su aspecto se aplica en cuanto hay terminal.
+  // The profile the palette asked for, if any: its shell rules on open and
+  // its look is applied as soon as there's a terminal.
   const profile = takeRequestedProfile()
 
   const spawnShell = (shellPath: string): Promise<boolean> => {
@@ -291,10 +291,10 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
 
   // The shell exited on its own (the user typed `exit`): close the panel. Skip
   // if we're already disposing (closing the panel kills the PTY, firing this too).
-  // Renombrada desde la CLI o el móvil: el daemon avisa y la pestaña se entera.
-  // Va por el tracker y no directo al título, porque el tracker lo repinta en
-  // cuanto llega salida (para el punto de "hay algo nuevo") y volvería a poner
-  // el nombre viejo. Y al almacén, para que sobreviva a reabrir la app.
+  // Renamed from the CLI or the phone: the daemon notifies and the tab picks it up.
+  // It goes through the tracker and not straight to the title, because the tracker
+  // repaints it as soon as output arrives (for the "something new" dot) and would
+  // put the old name back. And to the store, so it survives reopening the app.
   listenTo<string>(`pty-title-${id}`, event => {
     if (disposed || !event.payload) return
     tracker.setBase(event.payload)

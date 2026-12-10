@@ -86,16 +86,16 @@ pub(crate) struct Request {
     pub(crate) recipes_dir: Option<String>,
     #[serde(default)]
     pub(crate) limit: Option<u32>,
-    /// La línea del fichero nuevo sobre la que se comenta, para
+    /// The line of the new file being commented on, for
     /// `review.pr_inline_comment`.
     #[serde(default)]
     pub(crate) line: Option<u64>,
-    /// La primera de un comentario a varias líneas, como el que se deja
-    /// arrastrando en GitHub. `bento_review` ya sabía anclarlo; el socket no
-    /// lo dejaba pasar, así que sólo se podía comentar una línea suelta.
+    /// The first line of a multi-line comment, like the one left by
+    /// dragging on GitHub. `bento_review` already knew how to anchor it; the socket
+    /// didn't let it through, so only a single line could be commented on.
     #[serde(default)]
     pub(crate) start_line: Option<u64>,
-    /// Si un hilo queda resuelto o se reabre, para `review.pr_thread_resolve`.
+    /// Whether a thread gets resolved or reopened, for `review.pr_thread_resolve`.
     #[serde(default)]
     pub(crate) resolved: Option<bool>,
 }
@@ -224,8 +224,8 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             send(ok(&req.id, json!(list)));
         }
 
-        // Las notas son ficheros del usuario: se leen y escriben por este
-        // socket, que es local. Por HTTP no van — ver docs/remote-exposure.md.
+        // Notes are the user's files: they're read and written over this
+        // socket, which is local. Not over HTTP — see docs/remote-exposure.md.
         "notes.list" => match bento_notes::list() {
             Ok(notes) => send(ok(&req.id, json!(notes))),
             Err(e) => send(fail(&req.id, e)),
@@ -386,9 +386,9 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
                                     let line = json!({ "event": "terminal.output", "pty_id": pty_id, "data": text }).to_string();
                                     if out.send(line).is_err() { break }
                                 }
-                                // Renombrar desde un cliente tiene que verse en
-                                // los otros: el HTTP ya lo mandaba y por aquí se
-                                // tiraba, así que el escritorio no se enteraba.
+                                // Renaming from one client has to show up in
+                                // the others: HTTP already sent it and here it was
+                                // dropped, so the desktop never found out.
                                 Ok(PtyEvent::TitleChanged(title)) => {
                                     let _ = out.send(
                                         json!({ "event": "terminal.title", "pty_id": pty_id, "title": title }).to_string(),

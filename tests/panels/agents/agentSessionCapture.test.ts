@@ -46,8 +46,8 @@ describe('agent session capture', () => {
   })
 
   it('ignores a session another agent in the panel already claimed', async () => {
-    // Sin esto, dos agentes abiertos a la vez se quedarían con el mismo id y
-    // reanudar uno reanudaría la conversación del otro.
+    // Without this, two agents open at once would end up with the same id and
+    // resuming one would resume the other's conversation.
     mocks.invoke.mockImplementation(async () => 'sess-1')
     const slot = makeSlot()
     const { onCaptured } = await runCapture(slot, 'opencode', new Set(['sess-1']))

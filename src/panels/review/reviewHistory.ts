@@ -32,8 +32,8 @@ function shortTimestamp(savedAt: string): string {
 // core's call, `checkpoints::about_of`).
 export function formatCheckpointRow(meta: CheckpointMeta): string {
   const about = meta.about
-  // Lo de "desfasada" lo decide el daemon comparando el commit guardado con
-  // el de la rama, para que los tres clientes lo digan igual.
+  // Whether it's "stale" is decided by the daemon comparing the saved commit with
+  // the branch's, so all three clients say it the same way.
   const stale = meta.stale ? ` · ${reviewT('staleShort')}` : ''
   return `${shortTimestamp(meta.saved_at)} · ${about}${stale}`
 }

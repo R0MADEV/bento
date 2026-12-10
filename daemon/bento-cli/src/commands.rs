@@ -1,5 +1,5 @@
-//! El dispatch de subcomandos: qué hace `bento <algo>`. Cada rama traduce
-//! argumentos a una petición al daemon; el transporte está en `main`.
+//! Subcommand dispatch: what `bento <something>` does. Each branch translates
+//! arguments into a request to the daemon; the transport lives in `main`.
 
 use serde_json::{json, Value};
 
@@ -26,7 +26,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
         Some("lang") => set_language(args.get(1)),
 
         Some("tasks") => match args.get(1).map(String::as_str) {
-            // `bento tasks --cwd X` es listar con opciones, no un subcomando.
+            // `bento tasks --cwd X` is listing with options, not a subcommand.
             None | Some("list") | Some("--cwd") => {
                 let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
                 let data = request_data(json!({ "id": "1", "cmd": "tasks.overview", "cwd": cwd })).await?;
@@ -280,8 +280,8 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
 
 
 
-/// Una tarea por línea: rama, qué lleva sin commitear y cómo va respecto a su
-/// upstream. Lo que quieres ver de un vistazo antes de entrar en ninguna.
+/// One task per line: branch, what it has uncommitted and how it stands against its
+/// upstream. What you want to see at a glance before entering any of them.
 /// `bento lang es|en`: the language every client speaks from now on, the
 /// desktop as well (`bento_core::locale`).
 fn set_language(code: Option<&String>) -> std::io::Result<()> {
@@ -319,8 +319,8 @@ fn print_tasks(data: &Value, repo: &str) {
     }
 }
 
-/// Lo que hay sin commitear, con el porcelain debajo: el recuento dice cuánto
-/// falta y las líneas dicen exactamente qué.
+/// What's uncommitted, with the porcelain underneath: the count says how much
+/// is left and the lines say exactly what.
 fn print_status(data: &Value) {
     let count = |key: &str| data.get(key).and_then(Value::as_u64).unwrap_or(0);
     if count("total") == 0 {
@@ -332,7 +332,7 @@ fn print_status(data: &Value) {
     print_text(data.get("raw").and_then(Value::as_str).unwrap_or_default());
 }
 
-/// Un commit por línea: el corto, el asunto y quién lo hizo.
+/// One commit per line: the short hash, the subject and who made it.
 fn print_log(data: &Value) {
     let commits = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if commits.is_empty() {
@@ -345,9 +345,9 @@ fn print_log(data: &Value) {
     }
 }
 
-/// Los commits a los que pega el cambio que tienes sin commitear, el más
-/// probable primero, y por qué: qué ficheros comparten, a quién apunta el blame
-/// y cuánto sale cada uno en el historial de esos ficheros.
+/// The commits the change you have uncommitted fits onto, the most
+/// likely first, and why: which files they share, who the blame points to
+/// and how often each shows up in those files' history.
 fn print_fixup_targets(data: &Value) {
     let targets = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if targets.is_empty() {
@@ -377,8 +377,8 @@ fn print_fixup_targets(data: &Value) {
     }
 }
 
-/// Dónde se ha quedado un rebase: el commit, cuántos van y qué está en
-/// conflicto. Es lo primero que quieres saber cuando git para.
+/// Where a rebase has stopped: the commit, how many are done and what's in
+/// conflict. It's the first thing you want to know when git stops.
 fn print_rebase_status(data: &Value) {
     if data.get("active").and_then(Value::as_bool) != Some(true) {
         println!("{}", t("(sin rebase en curso)"));
@@ -402,7 +402,7 @@ fn print_rebase_status(data: &Value) {
     }
 }
 
-/// Los respaldos automáticos de la rama, del más reciente al más viejo.
+/// The branch's automatic backups, from newest to oldest.
 fn print_backups(data: &Value) {
     let entries = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if entries.is_empty() {

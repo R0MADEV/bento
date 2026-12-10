@@ -81,7 +81,7 @@ pub fn split_diff_into_file_diffs(diff: &str) -> Vec<String> {
     files
 }
 
-/// Los ficheros que toca un diff, en el orden en que aparecen.
+/// The files a diff touches, in the order they appear.
 pub fn file_names(diff: &str) -> Vec<String> {
     let mut names = Vec::new();
     for chunk in split_diff_into_file_diffs(diff) {
@@ -98,9 +98,9 @@ fn chunk_file_name(chunk: &str) -> Option<String> {
     Some(rest.split(" b/").next()?.to_string())
 }
 
-/// Un fichero del diff partido en lo que git necesita para volver a montarlo:
-/// la cabecera y cada trozo por separado. Quien lo pinta y quien arma el parche
-/// tienen que contar los trozos igual: si no, marcas uno y commiteas otro.
+/// A diff file split into what git needs to reassemble it:
+/// the header and each hunk separately. Whoever draws it and whoever builds the patch
+/// have to count hunks the same way: otherwise you tick one and commit another.
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
@@ -114,7 +114,7 @@ pub fn parse_file_patch(chunk: &str) -> FilePatch {
     let file = file_names(chunk).first().cloned().unwrap_or_default();
     let lines: Vec<&str> = chunk.lines().collect();
     let Some(first_hunk) = lines.iter().position(|line| line.starts_with("@@")) else {
-        // Sin trozos (un cambio de modo, un binario) todo es cabecera.
+        // No hunks (a mode change, a binary): it's all header.
         return FilePatch { file, header: chunk.to_string(), hunks: Vec::new() };
     };
     let header = format!("{}\n", lines[..first_hunk].join("\n"));
@@ -130,12 +130,12 @@ pub fn parse_file_patch(chunk: &str) -> FilePatch {
     FilePatch { file, header, hunks }
 }
 
-/// El parche con solo lo elegido: los ficheros enteros que se marcaron y, del
-/// resto, los trozos sueltos.
+/// The patch with only what was chosen: the whole files that were ticked and,
+/// for the rest, the individual hunks.
 ///
-/// Los trozos se copian tal cual vienen del `git diff` original, sin recalcular
-/// las líneas de contexto: por eso quien lo aplica usa `--unidiff-zero`. Armarlo
-/// aquí, al lado de quien lo aplica, es lo que mantiene esa pareja unida.
+/// Hunks are copied as they come from the original `git diff`, without
+/// recalculating context lines: that's why whoever applies it uses `--unidiff-zero`.
+/// Building it here, next to whoever applies it, is what keeps that pair together.
 pub fn build_selected_patch(
     diff: &str,
     whole_files: &[String],
@@ -246,7 +246,7 @@ mod tests {
     #[test]
     fn a_file_nobody_chose_does_not_appear() {
         assert_eq!(super::build_selected_patch(TWO_HUNKS, &[], &HashMap::new()), "");
-        // Elegir el fichero pero ningún trozo tampoco lo mete.
+        // Choosing the file but no hunk doesn't include it either.
         assert_eq!(super::build_selected_patch(TWO_HUNKS, &[], &selection(&[("src/a.ts", &[])])), "");
     }
 

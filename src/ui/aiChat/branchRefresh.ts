@@ -3,9 +3,9 @@ import { t as i18nT } from '../../i18n'
 import type { ChatMessage } from '../../core/ai/config'
 import type { ChatConversationContext } from '../../core/ai/chatHistory'
 
-// Actualizar una conversación de Tech Review al último commit de su rama: hay
-// que comprobar si se ha quedado atrás, preguntar, preparar el worktree y
-// soltarlo al terminar. Vivía como un listener de 80 líneas dentro del chat.
+// Update a Tech Review conversation to the latest commit on its branch: it has
+// to check whether it fell behind, ask, prepare the worktree and
+// release it when done. It lived as an 80-line listener inside the chat.
 
 interface ReviewBranchContextResult {
   path: string
@@ -26,7 +26,7 @@ export interface BranchRefreshDeps {
   endBusy: () => void
   sendToAgent: (text: string) => Promise<void>
   clearWorktreePath: () => void
-  /// La conversación arranca de cero: sin sesión que reanudar y sin marca de rama atrasada.
+  /// The conversation starts from scratch: no session to resume and no stale-branch mark.
   onBranchUpdated: () => void
 }
 

@@ -1,5 +1,5 @@
-// Moverse por la review sin ratón: n/p entre comentarios, j/k entre archivos,
-// v marca el que tienes delante y u salta al primero sin revisar.
+// Move through the review without a mouse: n/p between comments, j/k between files,
+// v marks the one in front of you and u jumps to the first unreviewed one.
 
 export interface ReviewNavigationDeps {
   diffView: HTMLElement
@@ -9,7 +9,7 @@ export interface ReviewNavigationDeps {
 
 export interface ReviewNavigation {
   updateCommentNav: () => void
-  /// El render de archivos reinicia el foco: lo que estaba enfocado ya no existe.
+  /// Rendering the files resets focus: what was focused no longer exists.
   resetFocusedFile: () => void
   navigateComment: (dir: 1 | -1) => void
   navigateFile: (dir: 1 | -1) => void
@@ -76,7 +76,7 @@ export function buildReviewNavigation(deps: ReviewNavigationDeps): ReviewNavigat
       case 'u': navigateUnviewed(); break
     }
   }
-  // Quien lo monta decide cuándo escuchar y cuándo dejar de hacerlo.
+  // Whoever mounts it decides when to listen and when to stop.
   const resetFocusedFile = (): void => { focusedFileIdx = -1 }
 
   return { updateCommentNav, resetFocusedFile, navigateComment, navigateFile, toggleCurrentViewed, navigateUnviewed, handleKeydown }

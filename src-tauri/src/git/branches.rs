@@ -1,5 +1,5 @@
-//! Los comandos de ramas. La lógica vive en `bento_review::branches`, que
-//! comparten el panel, el daemon y el CLI.
+//! The branch commands. The logic lives in `bento_review::branches`, shared
+//! by the panel, the daemon and the CLI.
 
 use bento_review::branches;
 

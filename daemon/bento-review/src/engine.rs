@@ -22,8 +22,8 @@ const SYNTHESIS_TAIL: &str = "Escribe el informe final directamente, sin preámb
 pub enum ReviewEvent {
     /// Report text, as the agent produces it.
     Content(String),
-    /// La herramienta que el agente acaba de usar. Es lo único visible mientras
-    /// piensa, y la evidencia de qué miró.
+    /// The tool the agent just used. It's the only thing visible while it
+    /// thinks, and the evidence of what it looked at.
     Tool(String),
     /// Starting stage `index` of `total`. `label` is the stage's own name,
     /// which already distinguishes an agent pass ("Agente 1/3 (codex)") from
@@ -69,8 +69,8 @@ impl AgentRunner for Agents {
         let (agent, cwd, prompt) = (agent.to_string(), cwd.to_string(), prompt.to_string());
         Box::pin(async move {
             let tools = tx.clone();
-            // El mismo canal que el texto, con marca: el cliente decide si lo
-            // enseña como progreso o lo guarda como evidencia.
+            // Same channel as the text, marked: the client decides whether to
+            // show it as progress or keep it as evidence.
             let mut on_tool = move |tool: String| { let _ = tools.try_send(format!("[TOOL] {tool}")); };
             crate::agents::run_collecting_with_tools(&agent, &cwd, &prompt, None, true, &tx, &mut on_tool).await
         })
@@ -112,9 +112,9 @@ pub async fn run_review_cancellable(
         return;
     }
 
-    // Revisar una rama concreta se hace sobre un worktree aparte y de solo
-    // lectura: sin él, el agente lee (y podría tocar) el árbol en el que estás
-    // trabajando, y lo que revisa cambia bajo sus pies mientras escribes.
+    // Reviewing a specific branch is done on a separate, read-only
+    // worktree: without it, the agent reads (and could touch) the tree you're
+    // working in, and what it reviews changes under its feet while you type.
     let isolated = branch.and_then(|branch| match prepare_branch_context(&request.cwd, branch, None, false) {
         Ok(context) if context.managed => {
             let _ = set_review_worktree_writable(std::path::Path::new(&context.path), false);
@@ -135,8 +135,8 @@ pub async fn run_review_cancellable(
     }
 }
 
-/// `ReviewRequest` no es `Clone` a propósito (lleva el diff entero en algunos
-/// llamantes); esto copia solo lo que necesita la ejecución aislada.
+/// `ReviewRequest` isn't `Clone` on purpose (some callers put the whole diff
+/// in it); this copies only what the isolated run needs.
 fn clone_request(request: &ReviewRequest) -> ReviewRequest {
     ReviewRequest {
         cwd: request.cwd.clone(),
@@ -273,18 +273,19 @@ fn lexis_question(diff: &str) -> String {
 }
 
 /// The orchestration itself, over an already-gathered diff.
-/// Cómo terminó la review, que es lo que decide si se anuncia el final.
+/// How the review ended, which is what decides whether the end is announced.
 #[derive(PartialEq, Eq)]
 enum Outcome {
     Finished,
-    /// Se paró: un agente falló, o la cancelaste. No es un final.
+    /// It stopped: an agent failed, or you cancelled it. Not an end.
     Stopped,
 }
 
-/// Corre el plan y manda el documento con lo que haya salido, acabe como acabe
-/// — una review que se cae a medias es justo cuando su informe parcial importa.
-/// `Done` sigue siendo solo para la que termina: anunciar un final que no hubo
-/// era peor que no anunciar nada.
+/// Runs the plan and sends the document with whatever came out, however it
+/// ends — a review that falls over halfway is exactly when its partial report
+/// matters.
+/// `Done` is still only for the one that finishes: announcing an end that
+/// never happened was worse than announcing nothing.
 async fn run_planned_cancellable(
     request: &ReviewRequest,
     diff: &str,
@@ -340,11 +341,11 @@ async fn run_stages(
     // report is worse than a slow one.
     let snapshot_before = crate::snapshot::snapshot(&request.cwd).ok();
 
-    // Todas a la vez, pero se recogen en el orden del plan y no en el de
-    // llegada: `FuturesOrdered` es lo que permite las dos cosas. Con `join_all`
-    // no salía nada hasta que acababa la última, así que el checkpoint por
-    // etapa del cliente no guardaba nada hasta el final y un fallo a mitad se
-    // llevaba lo que ya estaba hecho.
+    // All at once, but collected in plan order and not in arrival order:
+    // `FuturesOrdered` is what allows both. With `join_all` nothing came
+    // out until the last one finished, so the client's per-stage checkpoint
+    // saved nothing until the end and a failure halfway took away what was
+    // already done.
     let mut attempts = futures::stream::FuturesOrdered::new();
     for stage in &plan.stages {
         let mut input = ReviewPromptInput::new(&request.cwd, &request.base, &stage.diff, &request.context);
@@ -539,12 +540,12 @@ mod tests {
 
     type AgentResult = crate::agents::AgentOutcome;
 
-    // ── plan_stages: qué se le manda a cada agente ────────────────────────────
+    // ── plan_stages: what gets sent to each agent ────────────────────────────
 
 
 
 
-    // ── run: la orquestación, con un runner falso ─────────────────────────────
+    // ── run: the orchestration, with a fake runner ───────────────────────────
 
     #[derive(Default)]
     struct FakeRunner {
@@ -961,10 +962,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_finished_report_goes_out_while_the_next_agent_is_still_working() {
-        // Todas las etapas corren a la vez, pero salían todas juntas al final:
-        // el cliente no veía nada hasta que acababa el último, así que su
-        // checkpoint por etapa no guardaba nada hasta entonces y un fallo a
-        // mitad se llevaba lo que ya estaba hecho.
+        // Every stage runs at once, but they all came out together at the end:
+        // the client saw nothing until the last one finished, so its per-stage
+        // checkpoint saved nothing until then and a failure halfway took away
+        // what was already done.
         let gate = std::sync::Arc::new(tokio::sync::Notify::new());
         let (tx, mut rx) = tokio::sync::mpsc::channel(64);
         let request = ReviewRequest {
@@ -973,9 +974,9 @@ mod tests {
             context: String::new(),
             agents: vec!["claude".into(), "codex".into(), "opencode".into()],
         };
-        // La review corre en su propia tarea para poder mirar el canal
-        // mientras sigue en marcha; `local` la mantiene en este hilo, que es
-        // lo que deja pasar las referencias prestadas.
+        // The review runs in its own task so the channel can be watched while
+        // it's still going; `local` keeps it on this thread, which is what lets
+        // the borrowed references through.
         let runner = OneFastOneBlocked(gate.clone());
         let cancel = CancelToken::default();
         let review = async {
@@ -984,7 +985,7 @@ mod tests {
         };
         tokio::pin!(review);
 
-        // Con `codex` aún parado, lo de `claude` ya tiene que haber salido.
+        // With `codex` still held, `claude`'s output must already be out.
         let mut early = Vec::new();
         tokio::select! {
             _ = &mut review => panic!("no debería acabar con codex aún parado"),
@@ -993,8 +994,8 @@ mod tests {
                     early.push(rx.recv().await.expect("algún evento"));
                 }
             } => {}
-            // Con el fallo, aquí no llega nada hasta que acaban todas las
-            // etapas: sin este plazo el test se cuelga en vez de fallar.
+            // With the bug, nothing arrives here until every stage finishes:
+            // without this deadline the test hangs instead of failing.
             _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {
                 panic!("la primera etapa no salió mientras las demás seguían: {early:?}")
             }
@@ -1024,9 +1025,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_timeout_is_not_retried() {
-        // Un timeout dice que el trabajo no cabía en la ventana: repetirlo
-        // quema otra igual. Al migrar al motor se perdió la distinción y se
-        // reintentaba cualquier fallo.
+        // A timeout says the work didn't fit the window: repeating it burns
+        // another one just the same. Moving to the engine lost the distinction
+        // and any failure was retried.
         let runner = FakeRunner::default();
         *runner.reports.lock().unwrap() = vec![failed("agent timeout"), report("nunca", None)];
         let (events, runner) = collect("diff --git a/a.rs b/a.rs\n+x\n", &["claude".into()], runner).await;
@@ -1044,8 +1045,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_agents_own_reason_reaches_the_error() {
-        // "claude no encontrado o falló" no dice si faltaba el binario, si no
-        // habías iniciado sesión o si devolvió basura.
+        // "claude not found or failed" doesn't say whether the binary was missing,
+        // you hadn't logged in, or it returned rubbish.
         let runner = FakeRunner::default();
         *runner.reports.lock().unwrap() = vec![failed("not logged in, run /login")];
         let (events, _) = collect("diff --git a/a.rs b/a.rs\n+x\n", &["claude".into()], runner).await;
@@ -1113,9 +1114,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_review_that_falls_over_halfway_still_leaves_its_document() {
-        // Es justo cuando más falta hace: hay informes hechos y una razón por
-        // la que no hay más. Hasta ahora el documento solo salía si terminaba
-        // bien, y el móvil y la TUI se quedaban con su propio apaño.
+        // That's exactly when it's needed most: there are finished reports and a
+        // reason there are no more. Until now the document only came out if it
+        // finished well, and the phone and the TUI made do on their own.
         let runner = FakeRunner::default();
         *runner.reports.lock().unwrap() = vec![
             report("lo que vio el primero", None),

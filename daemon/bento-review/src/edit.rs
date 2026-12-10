@@ -1,5 +1,5 @@
-//! Editar el worktree: resolver un conflicto, stagear ficheros, leer y escribir
-//! un fichero y resetear HEAD. Sin UI: lo usan el panel, el daemon y el CLI.
+//! Editing the worktree: resolving a conflict, staging files, reading and writing
+//! a file and resetting HEAD. No UI: used by the panel, the daemon and the CLI.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,8 +8,8 @@ use std::process::Command;
 use crate::backup::create_history_backup;
 use crate::vcs::{git_bin, git_cmd};
 
-/// La ruta llega del cliente: solo vale una relativa que exista y que, ya
-/// resuelta (symlinks incluidos), siga dentro del worktree.
+/// The path comes from the client: only a relative one that exists and that, once
+/// resolved (symlinks included), stays inside the worktree is accepted.
 pub fn existing_worktree_file(worktree: &str, relative: &str) -> Result<PathBuf, String> {
     let relative_path = Path::new(relative);
     if relative_path.is_absolute() {
@@ -25,8 +25,8 @@ pub fn existing_worktree_file(worktree: &str, relative: &str) -> Result<PathBuf,
     Ok(candidate)
 }
 
-/// Resuelve un conflicto de rebase quedándose con un lado y stageando el
-/// resultado. `side` es "ours" o "theirs".
+/// Resolves a rebase conflict by keeping one side and staging the
+/// result. `side` is "ours" or "theirs".
 pub fn resolve_conflict(cwd: &str, file: &str, side: &str) -> Result<(), String> {
     let flag = if side == "theirs" { "--theirs" } else { "--ours" };
     git_cmd(cwd, &["checkout", flag, "--", file])?;
@@ -34,12 +34,12 @@ pub fn resolve_conflict(cwd: &str, file: &str, side: &str) -> Result<(), String>
     Ok(())
 }
 
-/// Stagea ficheros concretos (lo que se usa tras resolver conflictos a mano).
+/// Stages specific files (what's used after resolving conflicts by hand).
 pub fn add_files(cwd: &str, files: &[String]) -> Result<(), String> {
-    // Se validan con la ruta canónica, pero a git se le pasan las relativas
-    // originales: las absolutas canónicas las rechaza cuando al worktree se
-    // llegó por un symlink (en macOS /var -> /private/var), aunque el fichero
-    // esté dentro.
+    // They're validated with the canonical path, but git is given the original
+    // relative ones: it rejects the canonical absolute ones when the worktree was
+    // reached through a symlink (on macOS /var -> /private/var), even though the file
+    // is inside.
     for file in files {
         existing_worktree_file(cwd, file)?;
     }
@@ -59,9 +59,9 @@ pub fn add_files(cwd: &str, files: &[String]) -> Result<(), String> {
         if !index_is_busy || attempt == 30 {
             return Err(error);
         }
-        // Un status o un rebase pueden tener el índice compartido un instante.
-        // Nunca borrar su lock: esperar al dueño y reintentar solo este error
-        // pasajero.
+        // A status or a rebase may hold the shared index for a moment.
+        // Never delete its lock: wait for the owner and retry only this passing
+        // error.
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     unreachable!()
@@ -77,8 +77,8 @@ pub fn write_file(cwd: &str, file: &str, content: &str) -> Result<(), String> {
     fs::write(safe_path, content).map_err(|e| e.to_string())
 }
 
-/// Resetea HEAD a `target` (por ejemplo "origin/main"). `mode` es "soft",
-/// "mixed" (por defecto) o "hard"; antes se guarda un respaldo del historial.
+/// Resets HEAD to `target` (for example "origin/main"). `mode` is "soft",
+/// "mixed" (the default) or "hard"; a backup of the history is saved first.
 pub fn reset(cwd: &str, target: &str, mode: Option<&str>) -> Result<(), String> {
     create_history_backup(cwd)?;
     let flag = match mode.unwrap_or("mixed") {

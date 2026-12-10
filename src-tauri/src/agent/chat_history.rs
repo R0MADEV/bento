@@ -1,5 +1,5 @@
-//! Comandos del historial del chat. La lógica vive en `bento_sessions`,
-//! compartida con el daemon y el CLI.
+//! Chat history commands. The logic lives in `bento_sessions`,
+//! shared with the daemon and the CLI.
 
 #[tauri::command]
 pub fn chat_history_load() -> Result<String, String> {

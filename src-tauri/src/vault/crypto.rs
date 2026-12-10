@@ -1,8 +1,8 @@
-//! El cifrado del vault y su fichero en disco: derivar la clave de la
-//! contraseña maestra (Argon2), cifrar y descifrar (AES-256-GCM), y leer o
-//! escribir el fichero completo.
+//! The vault's encryption and its file on disk: deriving the key from the
+//! master password (Argon2), encrypting and decrypting (AES-256-GCM), and
+//! reading or writing the whole file.
 //!
-//! Zona intocable: aquí no se recorta ni se "simplifica" nada.
+//! Untouchable zone: nothing here gets trimmed or "simplified".
 
 // Vault: encrypted credential storage using Argon2 (key derivation) + AES-256-GCM.
 // The master password is never stored — only used to derive the encryption key.

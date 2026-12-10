@@ -93,8 +93,8 @@ describe('editCell update', () => {
     expect(td.textContent).toBe('ana')
   })
 
-  // El UPDATE lo escribe `bento_db::query`; aquí importa a qué fila apunta y
-  // que se ejecute tal cual vuelve.
+  // The UPDATE is written by `bento_db::query`; what matters here is which row it
+  // targets and that it runs exactly as it comes back.
   it('writes a real NULL through the statement the backend builds', async () => {
     const { td, row } = openEditor()
     const nullBtn = td.querySelector('.db-null-btn') as HTMLButtonElement

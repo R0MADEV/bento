@@ -1,6 +1,6 @@
-//! Los worktrees de un repo: dónde están, en qué rama y sobre qué commit.
-//! Es lo que el panel de tareas llama "tareas", y lo que hace falta para poder
-//! preguntar desde el móvil "¿en qué anda cada rama?".
+//! A repo's worktrees: where they are, on which branch and at which commit.
+//! It's what the task panel calls "tasks", and what's needed to be able to
+//! ask from the phone "what is each branch up to?".
 
 use serde::Serialize;
 
@@ -66,8 +66,8 @@ fn parse_block(index: usize, block: &str) -> Option<WorktreeInfo> {
     })
 }
 
-/// Los worktrees de `cwd`, limpiando antes las referencias muertas (carpetas
-/// borradas a mano sin `git worktree remove`).
+/// `cwd`'s worktrees, pruning dead references first (folders
+/// deleted by hand without `git worktree remove`).
 pub fn list(cwd: &str) -> Vec<WorktreeInfo> {
     let _ = git_cmd(cwd, &["worktree", "prune"]);
     git_cmd(cwd, &["worktree", "list", "--porcelain"])
@@ -113,8 +113,8 @@ mod tests {
 
     #[test]
     fn windows_crlf_records_parse_too() {
-        // Git for Windows escribe CRLF aunque la salida vaya por una tubería,
-        // y una ruta puede llevar espacios.
+        // Git for Windows writes CRLF even when output goes through a pipe,
+        // and a path can contain spaces.
         let raw = "worktree C:\\repo\r\nHEAD abc123\r\nbranch refs/heads/main\r\n\r\nworktree C:\\repo task\r\nHEAD def456\r\nbranch refs/heads/task/e2e\r\n";
         let list = parse_worktrees(raw);
         assert_eq!(list.len(), 2);

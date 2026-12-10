@@ -20,9 +20,9 @@ import { applyFilter } from './tasksListView'
 
 // ---- detail: task/project settings ----
 
-// La vista de cambios de una tarea: el diff, el commit desde ahí y el
-// selector de fixup. Es la pantalla donde se pasa más tiempo, y por sí sola
-// ocupaba más que el resto de vistas de detalle juntas.
+// A task's changes view: the diff, committing from there and the
+// fixup picker. It's the screen where most time is spent, and on its own
+// it took up more than all the other detail views combined.
 
 export async function showChanges(ctx: TasksPanelCtx, wt: Worktree): Promise<void> {
   stopDiffRefresh(ctx)
@@ -238,8 +238,8 @@ export async function showFixupPicker(ctx: TasksPanelCtx, wt: Worktree, files: s
       return
     }
 
-    // Qué commit encaja mejor lo decide `bento_review::recommend`: junta el
-    // solape de ficheros, el blame y el historial en una sola consulta.
+    // Which commit fits best is decided by `bento_review::recommend`: it combines
+    // file overlap, blame and history in a single query.
     const enriched = await taskGit.fixupTargets(wt.path, worktreeBase, incomingDiff, files)
     const incomingFiles = new Set(files)
     if (!files) {

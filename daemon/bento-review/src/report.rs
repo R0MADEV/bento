@@ -1,7 +1,7 @@
-//! El documento de la review: la cabecera, el informe de cada agente y el
-//! resumen de la rama que se le manda al revisor. Sin UI, para que el panel,
-//! el TUI y el móvil escriban todos el mismo markdown en vez de una versión
-//! cada uno.
+//! The review document: the header, each agent's report and the
+//! branch summary sent to the reviewer. No UI, so the panel, the TUI and
+//! the phone all write the same markdown instead of a version
+//! each.
 
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +15,7 @@ pub struct ReviewRun {
     pub agent: Option<String>,
     #[serde(default)]
     pub session_id: Option<String>,
-    /// El informe en markdown que devolvió el agente.
+    /// The markdown report the agent returned.
     #[serde(default)]
     pub report: Option<String>,
     #[serde(default)]
@@ -31,13 +31,13 @@ pub struct ReviewDocumentMeta {
     pub base: String,
     pub commit: String,
     pub compare_agents: bool,
-    /// Qué agente poner en la cabecera si no hay ninguna ejecución.
+    /// Which agent to put in the header if there's no run at all.
     pub fallback_agent_label: String,
 }
 
-/// El markdown completo de la review: cabecera más el informe de cada agente.
-/// Se reconstruye igual con ejecuciones parciales, para que una review que se
-/// corta a medias siga dejando documento.
+/// The review's full markdown: header plus each agent's report.
+/// It's rebuilt the same way from partial runs, so a review that gets
+/// cut halfway still leaves a document.
 pub fn build_document(meta: &ReviewDocumentMeta, runs: &[ReviewRun]) -> String {
     let agents_line = if meta.compare_agents {
         let labels: Vec<&str> = runs.iter().map(|run| run.label.as_str()).collect();
@@ -65,9 +65,9 @@ pub fn build_document(meta: &ReviewDocumentMeta, runs: &[ReviewRun]) -> String {
     sections.join("\n\n")
 }
 
-/// Un error manda sobre el informe: si el agente falló, eso es lo que hay que
-/// leer. Con un solo agente el informe va suelto; con varios, cada uno bajo su
-/// título.
+/// An error overrides the report: if the agent failed, that's what needs
+/// reading. With a single agent the report stands alone; with several, each
+/// under its own heading.
 fn document_section(compare_agents: bool, run: &ReviewRun) -> Option<String> {
     if let Some(error) = &run.error {
         return Some(format!("### {}\n⚠️ {error}", run.label));
@@ -88,9 +88,9 @@ pub struct FollowUpSession {
     pub session_agent: Option<String>,
 }
 
-/// Con qué sesión se sigue hablando después de la review: la del último agente
-/// que analizó de verdad. `count` deja fuera las etapas posteriores (la
-/// síntesis), que responden a otra pregunta.
+/// Which session the conversation continues with after the review: the last
+/// agent that really analysed. `count` leaves out the later stages (the
+/// synthesis), which answer a different question.
 pub fn follow_up_session(runs: &[ReviewRun], count: usize) -> FollowUpSession {
     let analysed = &runs[..count.min(runs.len())];
     let found = analysed.iter().rev().find(|run| run.session_id.is_some());
@@ -105,7 +105,7 @@ pub fn follow_up_session(runs: &[ReviewRun], count: usize) -> FollowUpSession {
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
 #[serde(rename_all = "camelCase")]
 pub struct ChangedFile {
-    /// "A", "M" o "D".
+    /// "A", "M" or "D".
     pub state: String,
     pub file: String,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
@@ -114,7 +114,7 @@ pub struct ChangedFile {
     pub deletions: u32,
 }
 
-/// Un fichero por línea con su estado y cuánto cambió.
+/// One file per line with its status and how much it changed.
 pub fn file_manifest(files: &[ChangedFile]) -> String {
     files
         .iter()
@@ -136,14 +136,15 @@ pub struct OverviewInput {
     pub pr_title: String,
     #[serde(default)]
     pub pr_body: String,
-    /// Lo que el autor quiere que se mire con lupa (opcional).
+    /// What the author wants looked at closely (optional).
     #[serde(default)]
     pub author_context: String,
     pub files: Vec<ChangedFile>,
 }
 
-/// Lo primero que lee el agente: de dónde sale el cambio, qué dice el autor y
-/// qué ficheros toca. Es texto del prompt, así que vive aquí y no en el panel.
+/// The first thing the agent reads: where the change comes from, what the
+/// author says and which files it touches. It's prompt text, so it lives here
+/// and not in the panel.
 pub fn build_overview(input: &OverviewInput) -> String {
     let source = match input.pr_number {
         Some(number) => format!("PR #{number}: {}", input.pr_title),
@@ -236,7 +237,7 @@ mod tests {
             with_session("Synthesis", "s2"),
             with_session("Verification", "verifier-session"),
         ];
-        // `count` deja fuera la verificación: se sigue hablando con "s2".
+        // `count` leaves out the verification: the conversation continues with "s2".
         let session = follow_up_session(&runs, 2);
         assert_eq!(session.session_id.as_deref(), Some("s2"));
         assert_eq!(session.session_agent.as_deref(), Some("claude"));

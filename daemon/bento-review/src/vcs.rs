@@ -75,11 +75,12 @@ pub fn git_cmd_exit1_ok(cwd: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// Corre `gh` en ese proyecto. Si el repositorio no lo ve la cuenta activa
-/// —que en `gh` es una sola para toda la máquina, aunque git cambie con la
-/// carpeta— prueba las demás cuentas que ya tiene guardadas y se queda con la
-/// que sirva. Sin eso, en un repo de otra organización no hay PRs que revisar
-/// hasta cambiar de cuenta a mano, y cambiarla afecta a todo lo demás.
+/// Runs `gh` in that project. If the active account can't see the repository
+/// —in `gh` there's just one for the whole machine, even though git changes
+/// with the folder— it tries the other accounts already stored and keeps the
+/// one that works. Without that, a repo from another organisation has no PRs
+/// to review until you switch accounts by hand, and switching affects
+/// everything else.
 pub fn gh_cmd(cwd: &str, args: &[&str]) -> Result<String, String> {
     let remembered = gh_account::remembered(cwd);
     let error = match run_gh(cwd, args, remembered.as_deref()) {
@@ -92,13 +93,14 @@ pub fn gh_cmd(cwd: &str, args: &[&str]) -> Result<String, String> {
     with_another_account(cwd, args, remembered.as_deref()).ok_or(error)
 }
 
-/// Prueba las demás cuentas de `gh auth status` hasta que una vea el
-/// repositorio. Quien tenga una sola —lo normal— no llega ni a intentarlo.
+/// Tries the other accounts in `gh auth status` until one sees the
+/// repository. Anyone with just one —the normal case— never even gets here.
 fn with_another_account(cwd: &str, args: &[&str], failed: Option<&str>) -> Option<String> {
     let status = run_gh(cwd, &["auth", "status"], None).ok()?;
     let accounts = gh_account::accounts_in(&status);
-    // La que falló es la recordada, y si no había ninguna, la activa: es con
-    // la que `gh` responde por su cuenta, y va la primera de la lista.
+    // The one that failed is the remembered one, or if there was none, the
+    // active one: it's the one `gh` answers with by itself, and it's first in
+    // the list.
     let failed = failed.map(str::to_string).or_else(|| accounts.first().cloned())?;
     for account in gh_account::others(&accounts, &failed) {
         let Ok(out) = run_gh(cwd, args, Some(&account)) else { continue };
@@ -108,8 +110,8 @@ fn with_another_account(cwd: &str, args: &[&str], failed: Option<&str>) -> Optio
     None
 }
 
-/// El token nunca se guarda: se le pide a `gh` para esa cuenta y viaja sólo en
-/// el entorno del proceso hijo.
+/// The token is never stored: it's requested from `gh` for that account and
+/// travels only in the child process's environment.
 fn run_gh(cwd: &str, args: &[&str], account: Option<&str>) -> Result<String, String> {
     let mut command = Command::new(gh_bin()?);
     command.current_dir(cwd).args(args);
@@ -140,9 +142,9 @@ fn token_of(cwd: &str, account: &str) -> Result<String, String> {
 /// A client-supplied git ref used as a `git diff` argument. Rejects
 /// flag-injection and range syntax (`..`).
 ///
-/// El guion inicial es la parte que importa: `--upload-pack=…` ya caía por el
-/// `=`, pero `--force` o `-n` pasaban el filtro y git los lee como opciones,
-/// no como el nombre de una rama.
+/// The leading dash is the part that matters: `--upload-pack=…` was already
+/// caught by the `=`, but `--force` or `-n` passed the filter and git reads
+/// them as options, not as a branch name.
 pub fn is_safe_branch(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('-')
@@ -184,8 +186,8 @@ pub fn diff_no_index(cwd: &str, path: &str) -> String {
     git_cmd_exit1_ok(cwd, &["diff", "--no-index", "--", "/dev/null", path]).unwrap_or_default()
 }
 
-/// La rama actual, o un error si estás en detached HEAD: casi nada de lo que
-/// hacemos (respaldar, rebasear, publicar) tiene sentido sin rama.
+/// The current branch, or an error on a detached HEAD: almost nothing we do
+/// (backing up, rebasing, publishing) makes sense without a branch.
 pub fn current_branch(cwd: &str) -> Result<String, String> {
     let branch = git_cmd(cwd, &["rev-parse", "--abbrev-ref", "HEAD"])?.trim().to_string();
     if branch.is_empty() || branch == "HEAD" || !is_safe_branch(&branch) {
@@ -194,8 +196,8 @@ pub fn current_branch(cwd: &str) -> Result<String, String> {
     Ok(branch)
 }
 
-/// El directorio `.git` real. En un worktree `.git` es un fichero que apunta a
-/// otro sitio, y ahí es donde git deja el estado de un rebase a medias.
+/// The real `.git` directory. In a worktree `.git` is a file pointing
+/// elsewhere, and that's where git keeps the state of a half-done rebase.
 pub fn resolve_git_dir(cwd: &str) -> std::path::PathBuf {
     let git_path = std::path::Path::new(cwd).join(".git");
     if git_path.is_file() {
@@ -258,12 +260,12 @@ pub fn list_files(cwd: &str, base: &str) -> Result<Vec<Value>, String> {
     list_files_of(cwd, base, None)
 }
 
-/// Los ficheros que cambian respecto a `base`: los de `branch` si se nombra una,
-/// y si no los del árbol de trabajo más lo que esté sin seguir.
+/// The files that change against `base`: those of `branch` if one is named,
+/// otherwise the working tree's plus anything untracked.
 ///
-/// Sin el `branch`, elegir una rama en un cliente enseñaba los cambios sin
-/// commitear en vez de los de esa rama — que es lo que enseña el panel del
-/// escritorio, y por eso las dos listas no coincidían nunca.
+/// Without the `branch`, picking a branch in a client showed the uncommitted
+/// changes instead of that branch's — which is what the desktop panel shows,
+/// and that's why the two lists never matched.
 pub fn list_files_of(cwd: &str, base: &str, branch: Option<&str>) -> Result<Vec<Value>, String> {
     if !is_safe_branch(base) {
         return Err("unsafe base".into());
@@ -286,9 +288,9 @@ pub fn list_files_of(cwd: &str, base: &str, branch: Option<&str>) -> Result<Vec<
 /// The whole change under review: a branch against `base` (committed work
 /// only), or the working tree against `base` plus anything untracked — the
 /// case where you review before committing, which is most of them.
-/// Que la carpeta sea un repositorio, dicho en una frase. Sin esto git contesta
-/// con su `warning: Not a git repository. Use --no-index…usage: git …`, que se
-/// acaba pegando tal cual en el panel del cliente que preguntó.
+/// That the folder is a repository, said in one sentence. Without this git
+/// answers with its `warning: Not a git repository. Use --no-index…usage: git …`,
+/// which ends up pasted as-is in the panel of the client that asked.
 pub fn check_repo(cwd: &str) -> Result<(), String> {
     match crate::branches::is_git_repo(cwd) {
         true => Ok(()),
@@ -305,11 +307,11 @@ pub fn review_diff(cwd: &str, base: &str, branch: Option<&str>) -> Result<String
         if !is_safe_branch(branch) {
             return Err("rama inválida".into());
         }
-        // Tres puntos: lo que la rama añade desde que se separó, que es lo que
-        // se revisa. Con dos, git enseña además todo lo que la base ganó por su
-        // cuenta como si la rama lo hubiera borrado — una rama vieja salía con
-        // seiscientos ficheros "eliminados". El panel del escritorio usa tres
-        // desde siempre (`log::diff_between_refs`).
+        // Three dots: what the branch adds since it forked, which is what gets
+        // reviewed. With two, git also shows everything the base gained on its own
+        // as if the branch had deleted it — an old branch came up with six
+        // hundred "deleted" files. The desktop panel has always used three
+        // (`log::diff_between_refs`).
         return git_cmd(cwd, &["diff", &format!("{base}...{branch}")]);
     }
     let tracked = git_cmd(cwd, &["diff", base])?;
@@ -334,11 +336,11 @@ pub fn file_diff(cwd: &str, path: &str, base: &str) -> Result<String, String> {
     file_diff_of(cwd, path, base, None)
 }
 
-/// El diff de un fichero: el de `branch` desde que se separó de `base`, o el de
-/// tus cambios sin commitear cuando no hay rama.
+/// A file's diff: `branch`'s since it forked from `base`, or your
+/// uncommitted changes when there's no branch.
 ///
-/// Sin la rama, abrir un fichero de la lista de una rama enseñaba el diff del
-/// árbol de trabajo — casi siempre vacío, que es peor que un error.
+/// Without the branch, opening a file from a branch's list showed the
+/// working tree's diff — almost always empty, which is worse than an error.
 pub fn file_diff_of(cwd: &str, path: &str, base: &str, branch: Option<&str>) -> Result<String, String> {
     if !is_safe_relative_path(path) {
         return Err("ruta insegura".into());
@@ -350,7 +352,7 @@ pub fn file_diff_of(cwd: &str, path: &str, base: &str, branch: Option<&str>) -> 
         if !is_safe_branch(branch) {
             return Err("rama inválida".into());
         }
-        // Tres puntos, como el resto de la review.
+        // Three dots, like the rest of the review.
         return git_cmd(cwd, &["diff", &format!("{base}...{branch}"), "--", path]);
     }
     let diff = git_cmd(cwd, &["diff", base, "--", path]).unwrap_or_default();
@@ -380,7 +382,7 @@ mod tests {
 
     #[test]
     fn is_safe_branch_rejects_a_bare_flag() {
-        // Sin `=` ni espacios pasaban el filtro, y git los lee como opciones.
+        // Without `=` or spaces they passed the filter, and git reads them as options.
         assert!(!is_safe_branch("--force"));
         assert!(!is_safe_branch("-n"));
         assert!(!is_safe_branch("--all"));
@@ -448,8 +450,8 @@ mod tests {
 
     #[test]
     fn a_folder_that_is_not_a_repo_says_so_instead_of_leaking_gits_error() {
-        // Sin esto llega `warning: Not a git repository. Use --no-index…usage:
-        // git`, y el cliente lo pega tal cual en su panel.
+        // Without this you get `warning: Not a git repository. Use --no-index…usage:
+        // git`, and the client pastes it as-is in its panel.
         let dir = std::env::temp_dir().join(format!("bento-norepo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let cwd = dir.to_string_lossy().to_string();
@@ -463,9 +465,9 @@ mod tests {
 
     #[test]
     fn a_branch_is_compared_from_where_it_forked_not_against_the_whole_base() {
-        // Con dos puntos, todo lo que la base ganó después sale como si la rama
-        // lo hubiera borrado: una rama vieja aparecía con cientos de ficheros
-        // eliminados que nunca tocó.
+        // With two dots, everything the base gained afterwards shows up as if the
+        // branch had deleted it: an old branch appeared with hundreds of deleted
+        // files it never touched.
         let repository = crate::test_support::repo("tres-puntos");
         let root = &repository.0;
         std::fs::write(root.join("comun.txt"), "uno").unwrap();
@@ -493,8 +495,8 @@ mod tests {
 
     #[test]
     fn a_file_of_a_branch_shows_that_branchs_diff_and_not_your_working_tree() {
-        // Sin la rama salía el diff del árbol de trabajo: casi siempre vacío,
-        // que se lee como "este fichero no cambió" cuando sí cambió.
+        // Without the branch you got the working tree's diff: almost always empty,
+        // which reads as "this file didn't change" when it did.
         let repository = crate::test_support::repo("diff-fichero-rama");
         let root = &repository.0;
         std::fs::write(root.join("a.txt"), "uno\n").unwrap();
@@ -511,7 +513,7 @@ mod tests {
         let diff = file_diff_of(&cwd, "a.txt", &principal, Some("rama")).expect("el diff de la rama");
 
         assert!(diff.contains("+dos"), "el cambio de la rama: {diff}");
-        // Y el del árbol de trabajo no lo trae: ahí no hay ningún "dos".
+        // And the working tree's doesn't have it: there's no "two" there.
         let working = file_diff_of(&cwd, "a.txt", &principal, None).unwrap();
         assert!(!working.contains("+dos"), "eso es de la rama, no de tu árbol: {working}");
     }

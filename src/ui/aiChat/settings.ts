@@ -4,8 +4,8 @@ import { getAiKey, vaultStatus, type VaultStatus } from '../../adapters/aiKeys'
 import { t as i18nT } from '../../i18n'
 import type { AiChatDom } from './dom'
 
-// Los ajustes del chat: volcar la configuración a los campos, leer la clave
-// del Vault y avisar cuando el Vault está bloqueado o sin configurar.
+// The chat settings: dump the config into the fields, read the key
+// from the Vault and warn when the Vault is locked or not set up.
 
 export function buildAiChatSettings(dom: AiChatDom, config: () => AiConfig): {
   applyConfigToUi: () => void

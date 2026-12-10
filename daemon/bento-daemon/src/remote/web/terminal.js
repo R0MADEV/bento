@@ -1,8 +1,8 @@
 // ── Terminal state ─────────────────────────────────────────────────────────────
 let ws,term,fit,search,ro,reconnTimer,reconnDelay,activeId,activeTitle,leaving=false;
 
-// Buscar en lo que ya salió, con el mismo addon que usa el escritorio. Una
-// cadena vacía no busca: xterm la trata como "todo" y salta al azar.
+// Search what's already been output, with the same addon the desktop uses. An
+// empty string doesn't search: xterm treats it as "everything" and jumps at random.
 function searchTerminal(addon,term_,backwards){
   if(!addon||!term_.trim())return;
   if(backwards)addon.findPrevious(term_);
@@ -64,11 +64,11 @@ async function load(){
 // it rang, or went quiet mid-work. Only worded here.
 const ATTENTION_WORDS={bell:'te llama',waiting:'esperándote'};
 
-// La misma terminal puede estar abierta en la app y en el CLI: tiene UN solo
-// tamaño, el que dice el daemon (`sharedSize`), y todos la pintan a ese para que
-// lo que dibuja el agente caiga en las mismas celdas. Este cliente pide el suyo
-// (`ownSize`) cuando es el que se está usando: al abrir, al girar la pantalla y
-// al escribir.
+// The same terminal can be open in the app and in the CLI: it has ONE single
+// size, the one the daemon says (`sharedSize`), and everyone paints it at that so
+// what the agent draws lands in the same cells. This client asks for its own
+// (`ownSize`) when it's the one being used: on open, on screen rotation and
+// on typing.
 let ownSize=null,sharedSize=null;
 function drawAtSharedSize(){
   const grid=sharedSize||ownSize;
@@ -107,11 +107,11 @@ function connect(id){
   };
 }
 
-// En móvil no existe el evento `wheel`, único que xterm traduce, así que el dedo
-// no movía nada. No reimplementamos el scroll: xterm ya decide bien según el caso
-// (scrollback normal, flechas en alt-screen respetando applicationCursorKeys, o
-// eventos SGR si la TUI captura el ratón), y acumula el desplazamiento parcial.
-// Basta con sintetizar el wheel que el navegador no emite.
+// On mobile there's no `wheel` event, the only one xterm translates, so the finger
+// moved nothing. We don't reimplement scrolling: xterm already decides well per case
+// (normal scrollback, arrows in alt-screen honouring applicationCursorKeys, or
+// SGR events if the TUI captures the mouse), and it accumulates partial scrolling.
+// Synthesizing the wheel the browser doesn't emit is enough.
 function enableTouchScroll(el){
   let lastY=null;
   el.addEventListener('touchstart',e=>{
@@ -122,12 +122,12 @@ function enableTouchScroll(el){
     const isTrackingOneFinger=lastY!==null&&e.touches.length===1;
     if(!isTrackingOneFinger||!term||!term.element)return;
     const t=e.touches[0];
-    // Dedo hacia arriba (y decrece) = deltaY positivo = scroll hacia abajo.
+    // Finger moving up (y decreases) = positive deltaY = scroll down.
     const deltaY=lastY-t.clientY;
     lastY=t.clientY;
     if(!deltaY)return;
-    // Se despacha en el nodo más interno para que alcance a todos sus ancestros:
-    // el listener de xterm cuelga del contenedor y los eventos solo burbujean.
+    // Dispatched on the innermost node so it reaches all its ancestors:
+    // xterm's listener hangs off the container and events only bubble.
     const target=term.element.querySelector('.xterm-screen')||term.element;
     target.dispatchEvent(new WheelEvent('wheel',{
       deltaY,deltaMode:0,bubbles:true,cancelable:true,
@@ -154,7 +154,7 @@ function attach(id,title){
   term=new Terminal({fontSize:13,fontFamily:'Menlo,Monaco,"Cascadia Code",monospace',theme:{background:'#000000',foreground:'#e2e8f8',cursor:'#a78bfa',selectionBackground:'#3a3a5c'},convertEol:false,cursorBlink:true,scrollback:2000});
   fit=new FitAddon.FitAddon();
   term.loadAddon(fit);
-  // El buscador es opcional: si el addon no cargó, el terminal funciona igual.
+  // Search is optional: if the addon didn't load, the terminal works the same.
   search=window.SearchAddon?new window.SearchAddon.SearchAddon():null;
   if(search)term.loadAddon(search);
   term.open(con);fit.fit();
@@ -190,7 +190,7 @@ async function renameTerminal(){
       headers:{'content-type':'application/json'},
       body:JSON.stringify({title:name.trim()}),
     });
-    // El daemon avisa a todos por su cuenta; esto es solo para no esperar.
+    // The daemon notifies everyone on its own; this is just to avoid waiting.
     activeTitle=name.trim();
     document.getElementById('ttitle').textContent=activeTitle;
   }catch(_){}
@@ -203,16 +203,16 @@ async function killTerminal(){
   goBack();
 }
 
-// Dónde y con qué abrir la nueva. Sin proyecto, la abre el daemon donde decida
-// (casa); sin perfil, con el shell de siempre. Va el id del perfil y no el
-// shell: el shell sale de lo que ya estaba guardado, no de la red.
+// Where and with what to open the new one. Without a project, the daemon opens it
+// wherever it decides (home); without a profile, with the usual shell. The profile id
+// is sent, not the shell: the shell comes from what was already saved, not from the network.
 function newTerminalUrl(cwd,profile){
   return '/api/terminals'+q
     +(cwd?'&cwd='+encodeURIComponent(cwd):'')
     +(profile?'&profile='+encodeURIComponent(profile):'');
 }
 
-// Con qué shell. Sin perfiles guardados no pregunta nada.
+// Which shell. With no saved profiles it asks nothing.
 async function pickProfile(){
   let profiles=[];
   try{
@@ -227,8 +227,8 @@ async function pickProfile(){
   return (index>=1&&index<=profiles.length)?profiles[index-1].id:null;
 }
 
-// Los proyectos son los directorios donde ya hay terminales abiertas, que es
-// donde de verdad quieres abrir otra.
+// Projects are the directories where terminals are already open, which is
+// where you actually want to open another one.
 async function pickProject(){
   let projects=[];
   try{

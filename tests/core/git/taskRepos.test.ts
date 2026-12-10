@@ -28,13 +28,13 @@ function storeAnswers(repos: string[] | null, cleaned: string[] = []) {
 
 const saved = () => mocks.invoke.mock.calls.filter(([cmd]) => cmd === 'task_repos_set').map(([, args]) => (args as { repos: string[] }).repos)
 
-describe('los repositorios de Tasks, compartidos con la CLI', () => {
+describe('the Tasks repositories, shared with the CLI', () => {
   beforeEach(() => {
     localStorage.clear()
     mocks.invoke.mockReset()
   })
 
-  it('usa lo que hay en el almacén y no toca lo del navegador', async () => {
+  it("uses what is in the store and does not touch the browser's", async () => {
     localStorage.setItem('bento.tasks.repos.p1', JSON.stringify(['/viejo']))
     storeAnswers(['/r/deitu'])
     const repos = await fresh()
@@ -44,7 +44,7 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
     expect(localStorage.getItem('bento.tasks.repos.p1')).toBe(JSON.stringify(['/viejo']))
   })
 
-  it('la primera vez junta las listas de todos los paneles y las guarda, sin borrarlas del navegador', async () => {
+  it("the first time it merges every panel's list and saves them, without deleting them from the browser", async () => {
     localStorage.setItem('bento.tasks.repos.p1', JSON.stringify(['/r/deitu', '/r/ivoz']))
     localStorage.setItem('bento.tasks.repos.p2', JSON.stringify(['/r/ivoz/', '/r/aps']))
     localStorage.setItem('bento.tasks.repo.p3', '/r/solo')
@@ -57,7 +57,7 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
     expect(localStorage.getItem('bento.tasks.repos.p1')).not.toBeNull()
   })
 
-  it('un panel con su lista ya escrita no aporta su repo suelto antiguo', async () => {
+  it('a panel with its list already written does not contribute its old standalone repo', async () => {
     localStorage.setItem('bento.tasks.repos.p1', JSON.stringify([]))
     localStorage.setItem('bento.tasks.repo.p1', '/r/borrado')
     storeAnswers(null)
@@ -66,7 +66,7 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
     expect(repos.taskRepos()).toEqual([])
   })
 
-  it('si el almacén no contesta, enseña lo del navegador pero no escribe nada', async () => {
+  it("if the store does not answer, it shows the browser's but writes nothing", async () => {
     localStorage.setItem('bento.tasks.repos.p1', JSON.stringify(['/r/deitu']))
     mocks.invoke.mockRejectedValue(new Error('sin backend'))
     const repos = await fresh()
@@ -75,9 +75,9 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
     expect(saved()).toEqual([])
   })
 
-  // La regla (sin barra final, sin repetidos) y la escritura son del core, las mismas que
-  // usa la CLI: la app enseña la lista que el core dice que queda.
-  it('añadir y quitar lo hace el core, y la lista es la que él dice', async () => {
+  // The rule (no trailing slash, no duplicates) and the write belong to the core, the same ones
+  // the CLI uses: the app shows the list the core says remains.
+  it('adding and removing is done by the core, and the list is the one it says', async () => {
     mocks.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'task_repos_get') return ['/r/a']
       if (cmd === 'task_repos_add') return ['/r/a', '/r/b']
@@ -95,7 +95,7 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
     expect(mocks.invoke).toHaveBeenCalledWith('task_repos_remove', { repo: '/r/a' })
   })
 
-  it('un repo añadido antes de que el almacén conteste espera a la carga, y no se pierde', async () => {
+  it('a repo added before the store answers waits for the load, and is not lost', async () => {
     let answer: (repos: string[]) => void = () => {}
     mocks.invoke.mockImplementation((cmd: string) => {
       if (cmd === 'task_repos_get') return new Promise(resolve => { answer = resolve })
@@ -112,7 +112,7 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
     expect(repos.taskRepos()).toEqual(['/r/a', '/r/nuevo'])
   })
 
-  it('si el core no contesta al añadir, la lista se queda como estaba', async () => {
+  it('if the core does not answer on add, the list stays as it was', async () => {
     mocks.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'task_repos_get') return ['/r/a']
       throw new Error('sin backend')
@@ -124,7 +124,7 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
     expect(repos.taskRepos()).toEqual(['/r/a'])
   })
 
-  it('lo pide una sola vez aunque lo pidan varios paneles', async () => {
+  it('requests it only once even if several panels ask', async () => {
     storeAnswers(['/r/a'])
     const repos = await fresh()
     await Promise.all([repos.loadTaskRepos(), repos.loadTaskRepos()])
@@ -133,7 +133,7 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
 
   // The CLI, or the phone through the daemon, changed the list: the daemon says so
   // (`shared.changed`) and the app reads it again instead of showing an old one.
-  it('cuando otro cliente cambia la lista, la vuelve a leer y avisa', async () => {
+  it('when another client changes the list, it rereads it and notifies', async () => {
     let stored = ['/r/a']
     mocks.invoke.mockImplementation(async (cmd: string) => (cmd === 'task_repos_get' ? stored : null))
     const repos = await fresh()

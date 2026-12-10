@@ -12,15 +12,15 @@ pub struct IsolateResult {
     pub recipe: Option<RecipeApplyResult>,
 }
 
-/// Genera un `docker-compose.override.yml` en la tarea que reasigna la subred,
-/// los nombres de contenedor y los puertos, para que su stack pueda correr a la
-/// vez que el del repo principal sin chocar.
+/// Generates a `docker-compose.override.yml` in the task that reassigns the subnet,
+/// the container names and the ports, so its stack can run at the
+/// same time as the main repo's without clashing.
 ///
-/// Los puertos salen de: 20000 + offset_de_subred×100 + último octeto de la IP.
-/// Los expuestos se descubren inspeccionando los contenedores del stack madre.
+/// Ports come from: 20000 + subnet_offset×100 + last octet of the IP.
+/// The exposed ones are discovered by inspecting the parent stack's containers.
 ///
-/// Devuelve el error "no-compose" si no hay docker-compose.yml, que el llamante
-/// trata como "aquí no hay nada que aislar".
+/// Returns the "no-compose" error if there's no docker-compose.yml, which the caller
+/// treats as "nothing to isolate here".
 pub fn isolate(worktree_path: &str) -> Result<IsolateResult, String> {
     let worktree_path = worktree_path.to_string();
     let compose_path = format!("{}/docker-compose.yml", worktree_path);

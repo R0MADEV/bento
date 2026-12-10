@@ -1,4 +1,4 @@
-//! Los comandos del vault. Todo lo que cifra vive en `crypto`.
+//! The vault commands. Everything that encrypts lives in `crypto`.
 
 mod crypto;
 

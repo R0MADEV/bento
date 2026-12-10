@@ -20,7 +20,7 @@ export function buildSyncErrorView(options: {
   )
   wrap.append(head, Object.assign(document.createElement('pre'), { className: 'tasks-sync-error-body', textContent: errorText }))
   if (/conflict|CONFLICT/i.test(errorText)) {
-    // Qué códigos del porcelain son un conflicto lo dice `bento_review::status`.
+    // Which porcelain codes are a conflict is said by `bento_review::status`.
     invoke<string[]>('git_conflicted_files', { path }).then(conflicts => {
       if (!conflicts.length) return
       const conflictsEl = document.createElement('div')

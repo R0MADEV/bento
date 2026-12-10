@@ -97,15 +97,15 @@ describe('highlightCode', () => {
   })
 
   it('highlights the languages the hand-written table never had', () => {
-    // Un JSON, un CSS o un YAML salían en plano: la tabla eran cuatro
-    // lenguajes escritos a mano y todo lo demás quedaba fuera.
+    // A JSON, CSS or YAML file came out plain: the table was four
+    // hand-written languages and everything else was left out.
     expect(highlightCode('{"clave": 1}', 'json')).toContain('hljs-')
     expect(highlightCode('.a { color: red }', 'css')).toContain('hljs-')
     expect(highlightCode('SELECT * FROM t', 'sql')).toContain('hljs-')
   })
 
   it('keeps the code intact once the tags are taken out', () => {
-    // Perder un carácter al colorear es peor que no colorear.
+    // Losing a character while colouring is worse than not colouring.
     const code = 'const x = obj?.[k] ?? `a${b}`'
     const text = highlightCode(code, 'ts').replace(/<[^>]+>/g, '')
       .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
@@ -120,9 +120,9 @@ describe('highlightCode', () => {
 })
 
 describe('staleReviewWarning', () => {
-  it('dice de qué commit era la review que se quedó atrás', () => {
+  it('says which commit a stale review was for', () => {
     setup()
-    // Si se quedó atrás lo dice el core; aquí solo se redacta.
+    // Whether it fell behind is for the core to say; here it is only worded.
     expect(staleReviewWarning('abc1234567')).toContain('abc1234')
   })
 })

@@ -2,13 +2,13 @@ import { invoke } from '@tauri-apps/api/core'
 import type { ChecksReport } from '../../generated/bindings/ChecksReport'
 import type { PrCheck } from '../../generated/bindings/PrCheck'
 
-// Qué cuenta como fallo o como pendiente vive en Rust (`bento_review::pr`),
-// compartido con el TUI y el daemon: había tres criterios distintos y el mismo
-// PR se veía de tres maneras.
+// What counts as failed or pending lives in Rust (`bento_review::pr`),
+// shared with the TUI and the daemon: there were three different criteria and the same
+// PR looked three different ways.
 
 export type { ChecksReport }
 
-/** Lo que este criterio lee de un check; el resto del payload de GitHub sobra. */
+/** What this criterion reads from a check; the rest of GitHub's payload is unneeded. */
 export type PrCheckSignals = Partial<Pick<PrCheck, 'conclusion' | 'state' | 'status'>>
 
 export const prCheckReport = (checks: PrCheckSignals[]): Promise<ChecksReport> =>

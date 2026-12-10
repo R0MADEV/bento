@@ -320,9 +320,9 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
       titleCleanup: () => {},
     }
     const offTitle = handle.onTitleChange(() => renderSidebar())
-    // Renombrado desde la CLI o el móvil: el nombre del agente y el título del
-    // pty son el mismo nombre, y hasta ahora solo viajaba de aquí hacia fuera
-    // (`pty_set_title`). Al volver, la lista se quedaba con el viejo.
+    // Renamed from the CLI or the phone: the agent's name and the pty's
+    // title are the same name, and until now it only travelled outwards from here
+    // (`pty_set_title`). On the way back, the list kept the old one.
     const remoteTitle = createListenerScope()
     void remoteTitle.listen<string>(`pty-title-${ptyId}`, event => {
       const name = event.payload.trim()

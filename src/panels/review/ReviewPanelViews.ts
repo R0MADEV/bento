@@ -1,9 +1,9 @@
 import { reviewT } from './i18n'
 import { t as i18nT } from '../../i18n'
 
-// Las tres piezas del panel que son solo estructura: la barra de comentarios
-// del PR, el cajón donde aparece la review de la IA y el estado vacío. Cada
-// una devuelve sus refs; quién las rellena es el panel.
+// The three pieces of the panel that are pure structure: the PR comments
+// bar, the drawer where the AI review appears, and the empty state. Each
+// returns its refs; the panel is what fills them.
 
 export function buildCommentBar(): {
   commentBar: HTMLElement

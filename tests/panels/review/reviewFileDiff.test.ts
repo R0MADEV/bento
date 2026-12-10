@@ -143,10 +143,10 @@ describe('file diff renderers', () => {
     expect(el.querySelectorAll('.tasks-diff-line-add')).toHaveLength(0)
   })
 })
-describe('cómo se arma el bloque', () => {
-  it('lo monta de una vez y engancha el botón por delegación', async () => {
-    // Una escucha por línea eran dos mil escuchas por fichero. Con el bloque
-    // armado de golpe hay una sola, en el contenedor.
+describe('how the block is built', () => {
+  it('builds it in one go and wires the button by delegation', async () => {
+    // One listener per line meant two thousand listeners per file. With the block
+    // built in one go there is a single one, on the container.
     backend()
     const { renderers, createLineRangeSelector } = setup()
     const el = renderers.buildFileDiff(DIFF, 'src/a.ts')

@@ -1,6 +1,6 @@
-//! A qué commit de la tarea pertenece un cambio: por historial de los ficheros
-//! o por blame de las líneas que toca un parche. Sin UI: lo usan el panel, el
-//! daemon y el CLI.
+//! Which of the task's commits a change belongs to: by the files' history
+//! or by blame on the lines a patch touches. No UI: used by the panel, the
+//! daemon and the CLI.
 
 use std::collections::{HashMap, HashSet};
 
@@ -9,8 +9,8 @@ use serde::Serialize;
 use crate::log::{rebase_log, show_files, CommitEntry, CommitFile};
 use crate::vcs::{git_cmd, is_safe_branch};
 
-/// Un parche más grande que esto no viene de una revisión: se rechaza antes de
-/// recorrerlo entero.
+/// A patch bigger than this doesn't come from a review: it's rejected before
+/// walking all of it.
 const MAX_PATCH_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
@@ -22,7 +22,7 @@ pub struct CommitRecommendation {
     pub files: Vec<String>,
 }
 
-/// Cuenta un acierto de `file` para `hash`, sin repetir el fichero.
+/// Counts a hit of `file` for `hash`, without repeating the file.
 type Scores = HashMap<String, (u32, Vec<String>)>;
 
 fn add_hit(scores: &mut Scores, hash: &str, file: &str) {
@@ -41,8 +41,8 @@ fn ranked(scores: Scores) -> Vec<CommitRecommendation> {
         .collect()
 }
 
-/// Puntúa los commits de la tarea por cuántas veces salen en el historial de
-/// los ficheros elegidos.
+/// Scores the task's commits by how many times they show up in the history
+/// of the chosen files.
 pub fn recommend_commits(
     cwd: &str,
     base: &str,
@@ -62,7 +62,7 @@ pub fn recommend_commits(
     Ok(ranked(scores))
 }
 
-/// Los tramos de línea *originales* que toca un parche, por fichero.
+/// The *original* line ranges a patch touches, per file.
 fn touched_ranges(patch: &str) -> Vec<(String, u32, u32)> {
     let mut current_file = String::new();
     let mut ranges = Vec::new();
@@ -96,8 +96,8 @@ fn touched_ranges(patch: &str) -> Vec<(String, u32, u32)> {
     ranges
 }
 
-/// Atribuye a los commits de la tarea las líneas originales que toca un parche
-/// entrante, usando blame. Mismo formato de salida que `recommend_commits`.
+/// Attributes the original lines an incoming patch touches to the task's
+/// commits, using blame. Same output format as `recommend_commits`.
 pub fn blame_recommend(
     cwd: &str,
     base: &str,
@@ -134,29 +134,29 @@ pub fn blame_recommend(
     Ok(ranked(scores))
 }
 
-/// Un commit de la tarea como candidato a recibir un fixup, con por qué lo es.
+/// A task commit as a candidate to receive a fixup, with why it is one.
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
 #[serde(rename_all = "camelCase")]
 pub struct FixupTarget {
     pub entry: CommitEntry,
-    /// Los ficheros que tocó, para poder abrirlos sin otra consulta.
+    /// The files it touched, so they can be opened without another query.
     pub files: Vec<CommitFile>,
-    /// Cuáles de esos ficheros toca también el cambio entrante.
+    /// Which of those files the incoming change also touches.
     pub overlap: Vec<String>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub history: u32,
-    /// En qué ficheros sale este commit al mirar su historial.
+    /// Which files this commit shows up in when looking at their history.
     pub history_files: Vec<String>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub blame: u32,
-    /// En qué ficheros apunta el blame a este commit.
+    /// Which files blame points at this commit in.
     pub blame_files: Vec<String>,
 }
 
-/// Los ficheros que toca el cambio entrante: los que digan, o los que salgan
-/// del propio parche.
+/// The files the incoming change touches: the ones given, or the ones that
+/// come out of the patch itself.
 fn incoming_files(patch: &str, files: Option<&[String]>) -> Vec<String> {
     let mut names = match files {
         Some(files) if !files.is_empty() => files.to_vec(),
@@ -167,9 +167,9 @@ fn incoming_files(patch: &str, files: Option<&[String]>) -> Vec<String> {
     names
 }
 
-/// Manda el solape de ficheros; el blame desempata entre ellos, y el historial
-/// desempata al blame. Los pesos los mantienen separados sin tener que comparar
-/// campo a campo.
+/// File overlap rules; blame breaks ties between them, and history breaks
+/// ties for blame. The weights keep them apart without having to compare
+/// field by field.
 const OVERLAP_WEIGHT: u32 = 10_000;
 const BLAME_WEIGHT: u32 = 100;
 
@@ -177,10 +177,10 @@ fn fixup_score(target: &FixupTarget) -> u32 {
     (target.overlap.len() as u32) * OVERLAP_WEIGHT + target.blame * BLAME_WEIGHT + target.history
 }
 
-/// A qué commit de la tarea le pega mejor el cambio entrante, el más probable
-/// primero. Junta las tres señales —qué ficheros comparten, a quién apunta el
-/// blame de esas líneas y cuánto sale cada commit en el historial de esos
-/// ficheros— que antes se pedían por separado y se combinaban en el panel.
+/// Which task commit the incoming change fits best, most likely first.
+/// Combines the three signals —which files they share, who the blame of
+/// those lines points at and how often each commit shows up in those files'
+/// history— that used to be requested separately and combined in the panel.
 pub fn fixup_targets(
     cwd: &str,
     base: &str,
@@ -209,7 +209,7 @@ pub fn fixup_targets(
         targets.push(FixupTarget { history, history_files, blame, blame_files, overlap, files, entry });
     }
 
-    // Estable: a igualdad de puntuación se conserva el orden en que llegaron.
+    // Stable: on equal scores the order they arrived in is kept.
     targets.sort_by_key(|target| std::cmp::Reverse(fixup_score(target)));
     Ok(targets)
 }
@@ -224,7 +224,7 @@ mod tests {
     use crate::test_support::*;
     use std::fs;
 
-    /// Un repo con `origin/main` y dos commits encima, cada uno en su fichero.
+    /// A repo with `origin/main` and two commits on top, each in its own file.
     fn task_repo(name: &str) -> TestRepo {
         let repo = repo(name);
         commit_file(&repo.0, "root\n", "root");
@@ -276,21 +276,21 @@ mod tests {
             incoming_files(patch, Some(&["solo.txt".to_string()])),
             vec!["solo.txt".to_string()]
         );
-        // Una lista vacía es "no me dijeron nada", no "ningún fichero".
+        // An empty list is "they told me nothing", not "no files".
         assert_eq!(incoming_files(patch, Some(&[])).len(), 2);
     }
 
     #[test]
     fn the_commit_that_touched_the_same_file_is_offered_first() {
         let repo = task_repo("fixup-targets");
-        // El cambio entrante toca two.txt, que es de la segunda tarea.
+        // The incoming change touches two.txt, which belongs to the second task.
         let patch = "diff --git a/two.txt b/two.txt\n@@ -1,1 +1,1 @@\n-two.txt\n+edited\n";
         let targets = fixup_targets(repo.0.to_str().unwrap(), "main", patch, None).unwrap();
         assert_eq!(targets.len(), 2, "los dos commits de la tarea son candidatos");
         assert_eq!(targets[0].entry.subject, "two.txt");
         assert_eq!(targets[0].overlap, vec!["two.txt".to_string()]);
         assert!(targets[0].blame > 0 || targets[0].history > 0);
-        // El otro no comparte nada con el cambio entrante.
+        // The other one shares nothing with the incoming change.
         assert!(targets[1].overlap.is_empty());
         assert!(!targets[1].files.is_empty(), "aun así se sabe qué tocó");
     }

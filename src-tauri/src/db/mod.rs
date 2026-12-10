@@ -1,6 +1,6 @@
-//! Los comandos del panel de bases de datos. La detección y todo el
-//! trabajo con los clientes (mysql, psql, mongosh, redis-cli) viven en
-//! `bento_db`, que comparten el desktop y quien haga falta después.
+//! The database panel's commands. Detection and all the work with the
+//! clients (mysql, psql, mongosh, redis-cli) live in `bento_db`, shared
+//! by the desktop and whoever needs it later.
 
 pub(crate) mod query;
 

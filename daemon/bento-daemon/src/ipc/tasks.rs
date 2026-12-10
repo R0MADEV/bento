@@ -1,13 +1,13 @@
-//! La mitad `tasks.*` del dispatch IPC: los worktrees, sus commits, el rebase
-//! interactivo y los backups. Leer va también por HTTP (móvil); escribir, solo
-//! por este socket, que es local — ver docs/remote-exposure.md.
+//! The `tasks.*` half of the IPC dispatch: worktrees, their commits, interactive
+//! rebase and backups. Reading also goes over HTTP (phone); writing, only
+//! over this socket, which is local — see docs/remote-exposure.md.
 
 use serde_json::{json, Value};
 
 use super::{fail, ok, Request};
 
-/// Atiende un comando `tasks.*`. `cmd` ya se sabe que empieza por `tasks.`;
-/// lo desconocido responde como cualquier otro comando desconocido.
+/// Handles a `tasks.*` command. `cmd` is already known to start with `tasks.`;
+/// anything unknown answers like any other unknown command.
 pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManager, send: &impl Fn(String)) {
     match cmd {
         "tasks.list" => match &req.cwd {
@@ -102,7 +102,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
 
         "tasks.rebase" => match (&req.cwd, &req.base) {
             (Some(cwd), Some(base)) => {
-                // Sin plan explícito, todo `pick`: rebasar sin reordenar.
+                // Without an explicit plan, all `pick`: rebase without reordering.
                 let todo = match &req.paths {
                     Some(lines) if !lines.is_empty() => Ok(lines.clone()),
                     _ => bento_review::rebase::plain_todo(cwd, base),
@@ -139,8 +139,8 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
             None => send(fail(&req.id, "cwd required".into())),
         },
 
-        // Leer el estado y el historial: sirve igual desde el móvil que desde
-        // el CLI, y no escribe nada.
+        // Reading the state and history: works the same from the phone as from
+        // the CLI, and writes nothing.
         // A task's changed files, read and cut per file in one go
         // (`bento_review::changes::of_worktree`).
         "tasks.changes" => match &req.cwd {
@@ -209,8 +209,8 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
             None => send(fail(&req.id, "cwd required".into())),
         },
 
-        // A qué commit de la tarea le pega el cambio que tienes sin commitear.
-        // Sin `data` se usa el diff del worktree, que es el caso normal.
+        // Which commit of the task your uncommitted change belongs to.
+        // Without `data` the worktree diff is used, which is the normal case.
         "tasks.fixup" => match &req.cwd {
             Some(cwd) => {
                 let patch = match &req.data {

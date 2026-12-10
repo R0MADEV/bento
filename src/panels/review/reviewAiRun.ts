@@ -92,7 +92,7 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
       showReviewError(i18nT('common.reviewSelectAnotherAgent'))
       return
     }
-    // First click shows the optional context form; its "Revisar" re-triggers this
+    // First click shows the optional context form; its "Review" button re-triggers this
     // with the context set. Reset after reading so the next review asks again.
     if (pendingReviewContext === null) { showReviewContextForm(); return }
     const reviewContext = pendingReviewContext
@@ -116,7 +116,7 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
     aiReviewBtn.title = reviewT('reviewing')
     const reviewEvidence: string[] = []
 
-    // Progress box visible desde el principio
+    // Progress box visible from the start
     const progressBox = document.createElement('div')
     progressBox.className = 'review-ai-progress'
     const progressHeader = document.createElement('div')
@@ -163,8 +163,8 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
     })
 
     const showResult = (content: string, reviewCommit: string, followUpSession: FollowUpSession): void => {
-      // El agente de la sesión llega como texto desde Rust; aquí solo vale si es
-      // uno de los que la UI sabe pintar.
+      // The session's agent comes as text from Rust; here it only counts if it's
+      // one the UI knows how to paint.
       const sessionAgent = followUpSession.sessionAgent as AgentType | null
       reviewDrawerMeta.textContent = `${reviewBranch} · ${reviewCommit.slice(0, 7)}`
       reviewDrawerBody.replaceChildren(Object.assign(document.createElement('div'), {
@@ -216,7 +216,7 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
         runId: reviewRunId,
       })
     }
-    // Persistir es de fondo: si falla, en pantalla sigue estando todo.
+    // Persisting runs in the background: if it fails, everything is still on screen.
     const persistReviewCheckpoint = (): void => { void saveReviewCheckpoint().catch(() => {}) }
     try {
       // Only the sha, which is what files the review. The worktree the agents

@@ -1,5 +1,5 @@
-//! Comandos de sesiones de agente. La lógica vive en `bento_sessions`,
-//! compartida con el daemon y el CLI.
+//! Agent session commands. The logic lives in `bento_sessions`,
+//! shared with the daemon and the CLI.
 
 /// The line that brings `agent` back in a terminal opened in `cwd`, by the same
 /// rules the daemon resumes with. `None` for an agent those rules don't cover.

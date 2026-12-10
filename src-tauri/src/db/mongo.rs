@@ -1,4 +1,4 @@
-//! Los comandos MongoDB. La lógica está en `bento_db::mongo`.
+//! The MongoDB commands. The logic is in `bento_db::mongo`.
 
 use bento_db::ForeignKey;
 

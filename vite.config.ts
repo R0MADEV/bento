@@ -22,10 +22,10 @@ export default defineConfig({
       reporter: ['text', 'json-summary'],
       reportsDirectory: 'coverage',
       include: ['src/core/**/*.ts'],
-      // `all: true` recorre el proyecto para poder listar lo que ningún test
-      // toca, y se metía en target/ — 80 GB de artefactos de cargo en cuanto
-      // has compilado la parte Rust. Reventaba con 6 GB de heap. En CI no se
-      // veía porque allí target/ está vacío.
+      // `all: true` walks the project to list what no test touches, and it
+      // went into target/: 80 GB of cargo artifacts as soon as you have
+      // built the Rust side. It blew up with a 6 GB heap. CI did not show it
+      // because target/ is empty there.
       exclude: [...coverageConfigDefaults.exclude, '**/target/**'],
       thresholds: { lines: 85, functions: 80, statements: 85, branches: 75 },
     },

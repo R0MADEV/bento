@@ -37,12 +37,12 @@ function fetchSpy(response?: Partial<Response>) {
   return spy
 }
 
-describe('el cliente de review del móvil', () => {
+describe('the phone review client', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
   })
 
-  it('cuenta cuánto hace que se guardó una review', () => {
+  it('tells how long ago a review was saved', () => {
     const client = load()
     const minutesAgo = (mins: number) => new Date(Date.now() - mins * 60_000).toISOString()
 
@@ -52,7 +52,7 @@ describe('el cliente de review del móvil', () => {
     expect(client.fmtRelDate(minutesAgo(60 * 24 * 3))).toBe('3d')
   })
 
-  it('pide la review que nombras, no la última de la rama', async () => {
+  it("requests the review you name, not the branch's latest", async () => {
     const client = load()
     const fetched = fetchSpy({ json: () => Promise.resolve({ content: '# informe' }) })
     document.body.innerHTML = '<div id="rv-output"></div>'
@@ -63,7 +63,7 @@ describe('el cliente de review del móvil', () => {
     expect(document.getElementById('rv-output')?.innerHTML).toContain('informe')
   })
 
-  it('sin review guardada deja el hueco explicado en vez de en blanco', async () => {
+  it('with no saved review it explains the gap instead of leaving it blank', async () => {
     const client = load()
     fetchSpy({ ok: false })
     document.body.innerHTML = '<div id="rv-output">lo de antes</div>'
@@ -96,26 +96,26 @@ function loadRun(): ReviewRunClient {
   return client
 }
 
-describe('los agentes que corre el móvil', () => {
-  it('con comparar apagado corre solo el primario', () => {
+describe('the agents the phone runs', () => {
+  it('with compare off it runs only the primary', () => {
     const client = loadRun()
     ;(document.getElementById('rv-agent') as HTMLSelectElement).value = 'codex'
 
     expect(client.selectedAgents()).toEqual(['codex'])
   })
 
-  it('con comparar encendido añade las pasadas extra que son agentes de verdad', () => {
+  it('with compare on it adds the extra passes that are real agents', () => {
     const client = loadRun()
     ;(document.getElementById('rv-compare-toggle') as HTMLInputElement).checked = true
     ;(document.getElementById('rv-agent-secondary') as HTMLSelectElement).value = 'codex'
 
-    // La terciaria se queda en "" — sin filtrarla se pediría una review a un
-    // agente que no existe.
+    // The tertiary stays at "": without filtering it out, a review would be
+    // requested from an agent that does not exist.
     expect(client.selectedAgents()).toEqual(['claude', 'codex'])
   })
 })
 
-describe('el stream de la review, ya tipado por el daemon', () => {
+describe('the review stream, already typed by the daemon', () => {
   // The daemon sends each line as the core's `StreamLine`: {kind, value}.
   function startWithStream(base = 'main') {
     const client = loadRun() as unknown as {
@@ -142,12 +142,12 @@ describe('el stream de la review, ya tipado por el daemon', () => {
     return { client, send, urls }
   }
 
-  it('sin base deja que el daemon compare contra la del repo, sin inventarse main', () => {
+  it("without a base it lets the daemon compare against the repo's, without making up main", () => {
     const { urls } = startWithStream('')
     expect(urls[0]).not.toContain('base=main')
   })
 
-  it('se queda con la run y la sesión que nombra el daemon', () => {
+  it('keeps the run and session the daemon names', () => {
     const { client, send } = startWithStream()
     send({ kind: 'run', value: 'run-7' })
     send({ kind: 'session', value: { agent: 'claude', id: 's-1' } })
@@ -156,7 +156,7 @@ describe('el stream de la review, ya tipado por el daemon', () => {
     expect(client.reviewSessionId).toBe('s-1')
   })
 
-  it('pinta el documento del motor y no el texto suelto', () => {
+  it("renders the engine's document, not loose text", () => {
     const { send } = startWithStream()
     send({ kind: 'batch', value: { index: 1, total: 1, label: 'Agente 1/1 (claude)' } })
     send({ kind: 'text', value: 'parcial' })
@@ -165,15 +165,15 @@ describe('el stream de la review, ya tipado por el daemon', () => {
     expect(document.getElementById('rv-output')?.innerHTML).toBe('<p># Informe</p>')
   })
 
-  it('enseña el error que manda el daemon', () => {
+  it('shows the error the daemon sends', () => {
     const { send } = startWithStream()
     send({ kind: 'error', value: 'sin red' })
     expect(document.getElementById('rv-output')?.textContent).toBe('sin red')
   })
 })
 
-// Los PRs y el chat de seguimiento del móvil: escriben en GitHub desde el
-// teléfono, y hasta ahora no los probaba nadie.
+// The phone's PRs and follow-up chat: they write to GitHub from the phone,
+// and until now nothing tested them.
 const prSource = readFileSync('daemon/bento-daemon/src/remote/web/review-pr.js', 'utf8')
 const askSource = readFileSync('daemon/bento-daemon/src/remote/web/review-ask.js', 'utf8')
 
@@ -205,8 +205,8 @@ function loadPr(): PrClient {
   return client
 }
 
-describe('los PRs desde el móvil', () => {
-  it('pinta la conversación del PR tal y como la decide el daemon', async () => {
+describe('PRs from the phone', () => {
+  it('renders the PR conversation exactly as the daemon decides it', async () => {
     const client = loadPr() as unknown as { loadPRComments: () => Promise<void> }
     // What `/api/review/pr/comments` answers (`bento_review::pr_discussion`).
     const thread = [
@@ -226,7 +226,7 @@ describe('los PRs desde el móvil', () => {
     expect(items[1].textContent).toContain('hecho')
   })
 
-  it('no manda un comentario vacío', async () => {
+  it('does not send an empty comment', async () => {
     const client = loadPr()
     const fetched = fetchSpy()
 
@@ -235,7 +235,7 @@ describe('los PRs desde el móvil', () => {
     expect(fetched).not.toHaveBeenCalled()
   })
 
-  it('manda el comentario al PR abierto y vacía la caja', async () => {
+  it('sends the comment to the open PR and clears the box', async () => {
     const client = loadPr()
     const fetched = fetchSpy()
     const textarea = document.getElementById('rv-comment-text') as HTMLTextAreaElement
@@ -250,19 +250,19 @@ describe('los PRs desde el móvil', () => {
     expect(textarea.value).toBe('')
   })
 
-  it('deja el botón usable aunque la petición falle', async () => {
+  it('leaves the button usable even if the request fails', async () => {
     const client = loadPr()
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('sin red'))))
     ;(document.getElementById('rv-comment-text') as HTMLTextAreaElement).value = 'algo'
     const btn = document.getElementById('rv-comment-submit') as HTMLButtonElement
 
-    // Un botón que se queda deshabilitado tras un fallo de red deja el panel
-    // muerto hasta recargar.
+    // A button left disabled after a network failure leaves the panel dead
+    // until a reload.
     await expect(client.submitComment()).rejects.toThrow('sin red')
     expect(btn.disabled).toBe(false)
   })
 
-  it('manda la revisión con el veredicto marcado', async () => {
+  it('sends the review with the chosen verdict', async () => {
     const client = loadPr()
     const fetched = fetchSpy()
     ;(document.getElementById('rv-submit-body') as HTMLTextAreaElement).value = 'ok por mí'
@@ -274,7 +274,7 @@ describe('los PRs desde el móvil', () => {
   })
 })
 
-describe('el chat de seguimiento del móvil', () => {
+describe('the phone follow-up chat', () => {
   function loadAsk() {
     document.body.innerHTML = `
       <div id="rv-chat"></div>
@@ -289,17 +289,17 @@ describe('el chat de seguimiento del móvil', () => {
     }
   }
 
-  it('esconder el chat se lleva la conversación de antes', () => {
+  it('hiding the chat clears the earlier conversation', () => {
     const client = loadAsk()
 
     client.hideChat()
 
-    // Si no, la siguiente review abre con las respuestas de la anterior.
+    // Otherwise the next review opens with the previous one's answers.
     expect(document.getElementById('rv-chat-msgs')?.innerHTML).toBe('')
     expect((document.getElementById('rv-chat') as HTMLElement).style.display).toBe('none')
   })
 
-  it('no manda una pregunta vacía', () => {
+  it('does not send an empty question', () => {
     const client = loadAsk()
     const opened: string[] = []
     vi.stubGlobal('EventSource', class { constructor(url: string) { opened.push(url) } close() {} })
@@ -311,8 +311,8 @@ describe('el chat de seguimiento del móvil', () => {
   })
 })
 
-// El cliente de terminales del móvil. Vive en el mismo daemon y hasta ahora
-// solo sabía abrir una shell en casa.
+// The phone's terminal client. It lives in the same daemon and until now
+// could only open a shell in the home directory.
 const terminalSource = readFileSync('daemon/bento-daemon/src/remote/web/terminal.js', 'utf8')
 
 interface TerminalClient {
@@ -333,24 +333,24 @@ function loadTerminal(): TerminalClient {
   return globalThis as unknown as TerminalClient
 }
 
-describe('abrir una terminal desde el móvil', () => {
-  it('la abre en el proyecto que elijas', () => {
+describe('opening a terminal from the phone', () => {
+  it('opens it in the project you pick', () => {
     const client = loadTerminal()
 
-    // Sin decir dónde, el daemon la abre en casa — que para trabajar en un
-    // proyecto no vale de nada.
+    // Without saying where, the daemon opens it in home, which is useless for
+    // working on a project.
     expect(client.newTerminalUrl('/repo/bento')).toBe('/api/terminals?token=t&cwd=%2Frepo%2Fbento')
   })
 
-  it('y sin proyecto, donde el daemon decida', () => {
+  it('and without a project, wherever the daemon decides', () => {
     const client = loadTerminal()
 
     expect(client.newTerminalUrl(null)).toBe('/api/terminals?token=t')
   })
 })
 
-describe('buscar en el terminal del móvil', () => {
-  it('busca hacia delante y hacia atrás con el mismo addon que el escritorio', () => {
+describe('searching in the phone terminal', () => {
+  it('searches forwards and backwards with the same addon as the desktop', () => {
     const client = loadTerminal() as unknown as {
       searchTerminal: (addon: unknown, term: string, backwards: boolean) => void
     }
@@ -366,7 +366,7 @@ describe('buscar en el terminal del móvil', () => {
     expect(calls).toEqual(['next:error', 'prev:error'])
   })
 
-  it('no busca una cadena vacía', () => {
+  it('does not search for an empty string', () => {
     const client = loadTerminal() as unknown as {
       searchTerminal: (addon: unknown, term: string, backwards: boolean) => void
     }
@@ -379,7 +379,7 @@ describe('buscar en el terminal del móvil', () => {
   })
 })
 
-describe('el diff en una columna del móvil', () => {
+describe('the phone single-column diff', () => {
   type Line = { kind: string, file: string, oldNo: number | null, newNo: number | null, text: string }
   const line = (kind: string, oldNo: number | null, newNo: number | null, text: string, file = 'src/a.ts'): Line =>
     ({ kind, file, oldNo, newNo, text })
@@ -400,7 +400,7 @@ describe('el diff en una columna del móvil', () => {
     }
   }
 
-  it('numera con lo que manda el daemon y ancla al fichero nuevo', () => {
+  it('numbers with what the daemon sends and anchors to the new file', () => {
     document.body.innerHTML = loadLines().renderLines(LINES)
 
     const anchored = document.querySelectorAll<HTMLElement>('[data-line]')
@@ -411,17 +411,17 @@ describe('el diff en una columna del móvil', () => {
     expect(anchored[1].textContent).toContain('lo nuevo <b>')
   })
 
-  it('no deja comentar donde GitHub no ancla nada', () => {
+  it('does not allow commenting where GitHub anchors nothing', () => {
     document.body.innerHTML = loadLines().renderLines(LINES)
 
-    // Una línea borrada ya no está en la versión nueva; las cabeceras no son
-    // código.
+    // A deleted line is no longer in the new version; headers are not
+    // code.
     expect(document.querySelector('.dl-del')?.hasAttribute('data-line')).toBe(false)
     expect(document.querySelector('.dl-hdr')?.hasAttribute('data-line')).toBe(false)
     expect(document.querySelector('.dl-del .dl-no')?.textContent).toBe('')
   })
 
-  it('colorea con los tokens que manda el daemon, los mismos que el cli y el móvil', () => {
+  it('colours with the tokens the daemon sends, the same as the CLI and the phone', () => {
     // `zap` is no keyword the page would know: only the daemon's tokens say so.
     const tokened = { ...line('added', null, 4, 'zap x'), tokens: [{ kind: 'keyword', text: 'zap' }, { kind: 'plain', text: ' x' }] }
     document.body.innerHTML = loadLines().renderLines([tokened])
@@ -429,13 +429,13 @@ describe('el diff en una columna del móvil', () => {
     expect(document.querySelector<HTMLElement>('[data-line]')?.textContent).toContain('zap x')
   })
 
-  it('sin cabecera de git ancla al fichero que se está viendo', () => {
+  it('without a git header it anchors to the file being viewed', () => {
     document.body.innerHTML = loadLines().renderLines([line('added', null, 3, 'x', '')], 'otro.ts')
 
     expect(document.querySelector<HTMLElement>('[data-line]')?.dataset.file).toBe('otro.ts')
   })
 
-  it('pide las líneas al daemon con el diff que ya tiene', async () => {
+  it('asks the daemon for the lines with the diff it already has', async () => {
     const spy = fetchSpy({ json: () => Promise.resolve(LINES) })
     const lines = await loadLines().fetchDiffLines('el diff')
 
@@ -444,7 +444,7 @@ describe('el diff en una columna del móvil', () => {
   })
 })
 
-describe('la lista de ficheros del móvil', () => {
+describe('the phone file list', () => {
   function loadRunWithFiles() {
     return loadRun() as unknown as {
       filterFiles: (files: Array<{ status?: string }>, filter: string) => Promise<unknown>
@@ -453,7 +453,7 @@ describe('la lista de ficheros del móvil', () => {
     }
   }
 
-  it('pide al daemon qué enseña cada filtro, la regla de los otros dos clientes', async () => {
+  it('asks the daemon what each filter shows, the rule of the other two clients', async () => {
     const client = loadRunWithFiles()
     const answer = { shown: [1], counts: { all: 2, added: 0, modified: 1, deleted: 1, commented: 0 }, filter: 'M' }
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(answer)))
@@ -465,7 +465,7 @@ describe('la lista de ficheros del móvil', () => {
     expect(JSON.parse(String(init.body))).toEqual({ files: [{ status: 'D' }, { status: 'R100' }], filter: 'M' })
   })
 
-  it('sabe qué ficheros ya están revisados', () => {
+  it('knows which files are already reviewed', () => {
     const client = loadRunWithFiles()
     client.reviewViewed = ['src/a.ts']
 
@@ -474,19 +474,19 @@ describe('la lista de ficheros del móvil', () => {
   })
 })
 
-describe('abrir con un perfil desde el móvil', () => {
-  it('manda el perfil elegido, no el shell', () => {
+describe('opening with a profile from the phone', () => {
+  it('sends the chosen profile, not the shell', () => {
     const client = loadTerminal() as unknown as {
       newTerminalUrl: (cwd: string | null, profile?: string | null) => string
     }
 
-    // El shell sale del perfil guardado, en el daemon: si viajara por la red,
-    // abrir una terminal sería pedir la ejecución de lo que fuera.
+    // The shell comes from the saved profile, in the daemon: if it travelled over
+    // the network, opening a terminal would mean asking to run anything at all.
     expect(client.newTerminalUrl('/repo', 'perfil-1'))
       .toBe('/api/terminals?token=t&cwd=%2Frepo&profile=perfil-1')
   })
 
-  it('sin perfil, el daemon abre con el shell de siempre', () => {
+  it('without a profile, the daemon opens with the usual shell', () => {
     const client = loadTerminal() as unknown as {
       newTerminalUrl: (cwd: string | null, profile?: string | null) => string
     }
@@ -495,7 +495,7 @@ describe('abrir con un perfil desde el móvil', () => {
   })
 })
 
-describe('el diff en dos columnas del móvil', () => {
+describe('the phone two-column diff', () => {
   type Line = { kind: string, file: string, oldNo: number | null, newNo: number | null, text: string }
   const line = (kind: string, oldNo: number | null, newNo: number | null, text: string, file = 'src/a.ts'): Line =>
     ({ kind, file, oldNo, newNo, text })
@@ -516,7 +516,7 @@ describe('el diff en dos columnas del móvil', () => {
     }
   }
 
-  it('numera cada lado con lo que manda el daemon y ancla los comentarios al fichero nuevo', () => {
+  it('numbers each side with what the daemon sends and anchors comments to the new file', () => {
     document.body.innerHTML = loadSplit().renderSplitRows(ROWS)
 
     const rows = document.querySelectorAll('.split-row')
@@ -529,14 +529,14 @@ describe('el diff en dos columnas del móvil', () => {
     expect(document.querySelector('.dl-hdr')?.textContent).toContain('diff --git')
   })
 
-  it('sin cabecera de git ancla al fichero que se está viendo', () => {
+  it('without a git header it anchors to the file being viewed', () => {
     const rows = [{ left: null, right: line('added', null, 3, 'x', '') }]
     document.body.innerHTML = loadSplit().renderSplitRows(rows, 'otro.ts')
 
     expect(document.querySelector('.split-add')?.getAttribute('data-file')).toBe('otro.ts')
   })
 
-  it('pide las filas al daemon con el diff que ya tiene', async () => {
+  it('asks the daemon for the rows with the diff it already has', async () => {
     const spy = fetchSpy({ json: () => Promise.resolve(ROWS) })
     const rows = await loadSplit().fetchSplitRows('el diff')
 

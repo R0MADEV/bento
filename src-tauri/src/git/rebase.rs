@@ -1,5 +1,5 @@
-//! Comandos del rebase interactivo. La lógica vive en `bento_review::rebase`,
-//! compartida con el daemon y el CLI.
+//! Interactive rebase commands. The logic lives in `bento_review::rebase`,
+//! shared with the daemon and the CLI.
 
 pub use bento_review::rebase::RebaseStatus;
 

@@ -195,8 +195,8 @@ describe('insert row', () => {
     expect(alerts).toHaveLength(1)
   })
 
-  // El INSERT lo escribe `bento_db::query`; aquí importa qué columnas se le
-  // mandan y que se ejecute tal cual vuelve.
+  // The INSERT is written by `bento_db::query`; what matters here is which columns
+  // are sent to it and that it runs exactly as it comes back.
   it('sends only the filled columns and runs the statement it gets back', async () => {
     const onRefresh = vi.fn()
     grid({ onRefresh })

@@ -96,8 +96,8 @@ const CHECKPOINT_COMMANDS = ['review_checkpoint_save', 'review_checkpoint_get']
 
 interface FakeRun { label: string; agent?: string | null; sessionId?: string | null; report?: string | null; error?: string | null }
 
-// El formato de la review vive en Rust (`bento_review::report`); aquí se imita
-// lo justo para que el flujo del panel se pueda seguir probando sin backend.
+// The review format lives in Rust (`bento_review::report`); this mimics just
+// enough of it for the panel flow to stay testable without a backend.
 function fakeReportCommand(cmd: string, args: Record<string, unknown> | undefined): unknown {
   if (cmd === 'review_build_overview') return 'OVERVIEW'
   if (cmd === 'review_is_retryable') return false
@@ -224,10 +224,10 @@ describe('review context form', () => {
 
 describe('happy path', () => {
   it('does not build a worktree of its own for the engine to ignore', async () => {
-    // El motor prepara el suyo y revisa ahí. El panel montaba otro, lo
-    // fotografiaba antes y después —sin que nadie lo tocara, así que el aviso
-    // de "el repo cambió" no podía saltar nunca— y lo borraba al salir. Un
-    // worktree creado y destruido por review para sacar un sha.
+    // The engine prepares its own and reviews there. The panel set up another,
+    // snapshotted it before and after (with nobody touching it, so the "the repo
+    // changed" warning could never fire) and deleted it on exit. A worktree
+    // created and destroyed per review just to get a sha.
     setup()
     const h = makeHarness()
     mockInvoke({ git_rev_parse: 'abc1234567890' })
@@ -243,7 +243,7 @@ describe('happy path', () => {
     expect(called).not.toContain('review_branch_context_prepare')
     expect(called).not.toContain('review_branch_context_release')
     expect(called).not.toContain('review_snapshot')
-    // El sha sigue haciendo falta: es lo que archiva la review.
+    // The sha is still needed: it is what the review is archived under.
     const saved = mocks.invoke.mock.calls.find(([cmd]) => cmd === 'review_checkpoint_save')
     expect(saved![1]).toMatchObject({ commit: 'abc1234567890' })
   })
@@ -301,7 +301,7 @@ describe('happy path', () => {
     expect(mocks.invoke.mock.calls.some(([cmd]) => cmd === 'review_run')).toBe(true)
     expect(mocks.askAi).toHaveBeenCalled()
     expect(h.dom.aiReviewBtn.disabled).toBe(false)
-    // Guardado en el almacén compartido con el daemon y el CLI, no en localStorage.
+    // Saved in the store shared with the daemon and the CLI, not in localStorage.
     const saved = mocks.invoke.mock.calls.find(([cmd]) => cmd === 'review_checkpoint_save')
     expect(saved).toBeTruthy()
     expect(saved![1]).toMatchObject({ cwd: h.data.repoPath, base: h.data.selectedBranch, commit: 'abc1234' })
@@ -338,10 +338,10 @@ describe('failure handling', () => {
     const loader = makeLoader(h)
     await loader.handleAiReviewClick()
     h.dom.reviewDrawerBody.querySelector<HTMLButtonElement>('.review-context-run')!.click()
-    // Se ve un error y no se inventa un informe. El motivo concreto del
-    // daemon no llega hasta aquí: el recolector lo guarda como una etapa
-    // fallida y arriba solo queda "no hubo respuestas válidas". Está anotado
-    // en docs/pendiente.md.
+    // An error shows and no report is made up. The daemon's specific reason
+    // does not reach this far: the collector stores it as a failed stage and
+    // all that is left up here is "there were no valid answers". It is noted
+    // in docs/pendiente.md.
     await vi.waitFor(() => expect(h.dom.reviewDrawerBody.querySelector('.review-error')).toBeTruthy())
     expect(h.dom.reviewDrawerBody.querySelector('.review-drawer-result')).toBeFalsy()
     expect(h.dom.aiReviewBtn.disabled).toBe(false)
@@ -357,8 +357,8 @@ describe('failure handling', () => {
       if (cmd === 'review_run' || cmd === 'review_cancel') return undefined
       throw new Error(`unmocked: ${cmd}`)
     })
-    // El motor entrega y falla un paso de después: lo ya entregado se pinta
-    // igual, con el error como nota, en vez de dejar el cajón vacío.
+    // The engine delivers and a later step fails: what was already delivered is
+    // drawn anyway, with the error as a note, instead of leaving the drawer empty.
     mocks.askAi.mockImplementationOnce(() => { throw new Error('el chat no arrancó') })
     const runEngine = engineRun(['Partial report.'])
     const loader = makeLoader(h)

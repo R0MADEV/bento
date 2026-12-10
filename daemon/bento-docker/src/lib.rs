@@ -1,8 +1,8 @@
-//! Lo que hace el panel de Docker sin nada de interfaz: encontrar el binario,
-//! listar contenedores, arrancarlos, pararlos y leer sus logs.
+//! What the Docker panel does without any interface: find the binary,
+//! list containers, start them, stop them and read their logs.
 //!
-//! Compartido por la app de escritorio, el daemon (móvil) y el CLI: hasta
-//! ahora vivía solo dentro de la app.
+//! Shared by the desktop app, the daemon (phone) and the CLI: until
+//! now it lived only inside the app.
 
 pub use std::collections::HashMap;
 pub use std::io::{BufRead, BufReader, Read};
@@ -20,7 +20,7 @@ pub mod subnet;
 #[cfg(test)]
 pub mod test_support;
 
-/// Un contenedor tal y como lo cuenta `docker ps`.
+/// A container as `docker ps` reports it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, serde::Deserialize)]
 #[serde(default)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -108,15 +108,15 @@ mod running_tests {
     }
 }
 
-/// El formato con el que pedimos la lista: un campo por columna, separados por
-/// `|`, para no tener que parsear la tabla que dibuja docker.
+/// The format we ask the list in: one field per column, separated by
+/// `|`, so we don't have to parse the table docker draws.
 const PS_FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.Label \"com.docker.compose.project\"}}";
 
-/// macOS no pasa el PATH del shell a las apps con interfaz, así que un docker
-/// de Homebrew es invisible para la app aunque esté instalado. Se resuelve una
-/// vez por proceso.
-/// Ejecuta algo en un shell de login, que es la única forma de ver el PATH
-/// real desde una app con interfaz en macOS.
+/// macOS doesn't pass the shell PATH to GUI apps, so a Homebrew docker
+/// is invisible to the app even if it's installed. Resolved once
+/// per process.
+/// Runs something in a login shell, which is the only way to see the real
+/// PATH from a GUI app on macOS.
 pub fn login_shell_output(cmd: &str) -> Option<String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let out = Command::new(shell).arg("-lc").arg(cmd).output().ok()?;
@@ -147,20 +147,20 @@ pub fn docker_output(args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-/// Los nombres e ids de docker son alfanuméricos más `_-.`; cualquier otra
-/// cosa se rechaza antes de que llegue a un comando.
+/// Docker names and ids are alphanumeric plus `_-.`; anything else
+/// is rejected before it reaches a command.
 ///
-/// El guion inicial importa: docker no deja que un nombre empiece por `-`, y
-/// nosotros tampoco, porque `docker stop --volumes` no para nada — lo lee como
-/// una opción.
+/// The leading dash matters: docker doesn't let a name start with `-`, and
+/// neither do we, because `docker stop --volumes` stops nothing — it reads it as
+/// an option.
 pub fn is_safe_container(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('-')
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
-/// Convierte la salida de `docker ps` en contenedores. Puro: sin esto, cada
-/// cliente parsea el mismo texto a su manera.
+/// Turns `docker ps` output into containers. Pure: without this, each
+/// client parses the same text its own way.
 pub fn parse_containers(raw: &str) -> Vec<Container> {
     raw.lines()
         .map(str::trim)
@@ -181,13 +181,13 @@ pub fn parse_containers(raw: &str) -> Vec<Container> {
         .collect()
 }
 
-/// Todos los contenedores, corriendo o no.
+/// Every container, running or not.
 pub fn list() -> Vec<Container> {
     parse_containers(&docker_output(&["ps", "-a", "--format", PS_FORMAT]).unwrap_or_default())
 }
 
-/// Arranca, para o reinicia un contenedor. Son lentas (reiniciar es parar y
-/// arrancar), así que quien llame decide en qué hilo.
+/// Starts, stops or restarts a container. They're slow (restarting is stopping and
+/// starting), so the caller decides which thread.
 pub fn action(action: &str, id: &str) -> Result<(), String> {
     if !matches!(action, "start" | "stop" | "restart") {
         return Err(format!("acción inválida: {action}"));
@@ -205,8 +205,8 @@ pub fn action(action: &str, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Las últimas `tail` líneas de log. Docker escribe en stdout y en stderr, y
-/// las dos son log del contenedor.
+/// The last `tail` log lines. Docker writes to stdout and stderr, and
+/// both are the container's log.
 pub fn logs(id: &str, tail: u32) -> Result<String, String> {
     if !is_safe_container(id) {
         return Err("contenedor inválido".into());
@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn only_the_three_lifecycle_actions_are_allowed() {
-        // `rm` borraría el contenedor: no entra por aquí.
+        // `rm` would delete the container: it doesn't go through here.
         assert!(action("rm", "web").is_err());
         assert!(action("exec", "web").is_err());
     }

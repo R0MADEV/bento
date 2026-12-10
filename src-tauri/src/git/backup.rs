@@ -1,5 +1,5 @@
-//! Comandos de respaldo. La lógica vive en `bento_review::backup`, compartida
-//! con el daemon y el CLI.
+//! Backup commands. The logic lives in `bento_review::backup`, shared
+//! with the daemon and the CLI.
 
 pub use bento_review::backup::{BackupEntry, BackupStatus};
 

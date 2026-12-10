@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-/// Los agentes que hay, como tipo. Existe para que TypeScript lo herede
-/// generado: si aquí aparece uno nuevo, el panel deja de compilar hasta que le
-/// dé una etiqueta.
+/// The available agents, as a type. It exists so TypeScript inherits it
+/// generated: if a new one shows up here, the panel stops compiling until it
+/// gives it a label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
@@ -21,40 +21,40 @@ pub enum AgentId {
     Claude,
     Codex,
     Opencode,
-    /// Un ejecutable propio que configura quien lo usa.
+    /// A custom executable configured by whoever uses it.
     Custom,
 }
 
-/// Un agente que Bento sabe lanzar: su identificador y cómo se llama en la
-/// interfaz.
+/// An agent Bento knows how to launch: its identifier and what it's called in
+/// the UI.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Agent {
     pub id: &'static str,
     pub label: &'static str,
 }
 
-/// Los agentes soportados, en el orden en que se ofrecen. Es la única lista:
-/// el panel, el TUI y el móvil la sacan de aquí, y `invocation` tiene que saber
-/// lanzar a todos (lo comprueba un test).
+/// The supported agents, in the order they're offered. It's the only list:
+/// the panel, the TUI and the phone take it from here, and `invocation` has to
+/// know how to launch all of them (a test checks it).
 pub const AGENTS: [Agent; 3] = [
     Agent { id: "claude", label: "Claude" },
     Agent { id: "codex", label: "Codex" },
     Agent { id: "opencode", label: "OpenCode" },
 ];
 
-/// Los identificadores, para quien solo necesite elegir uno.
+/// The identifiers, for whoever only needs to pick one.
 pub fn ids() -> Vec<&'static str> {
     AGENTS.iter().map(|agent| agent.id).collect()
 }
 
-/// Si es un agente de la lista. Lo que no lo es puede seguir lanzándose como
-/// ejecutable propio, pero no se ofrece.
+/// Whether it's an agent from the list. Anything that isn't can still be
+/// launched as a custom executable, but it isn't offered.
 pub fn is_known(id: &str) -> bool {
     AGENTS.iter().any(|agent| agent.id == id)
 }
 
-/// Cómo se llama en la interfaz. Lo desconocido se queda con su propio id, que
-/// dice más que un nombre inventado.
+/// What it's called in the UI. Anything unknown keeps its own id, which
+/// says more than a made-up name.
 pub fn label(id: &str) -> &str {
     AGENTS
         .iter()
@@ -63,7 +63,7 @@ pub fn label(id: &str) -> &str {
         .unwrap_or(id)
 }
 
-/// El siguiente de la lista, para ir rotando con una tecla.
+/// The next one in the list, for cycling with a key.
 pub fn next_id(current: &str) -> &'static str {
     let index = AGENTS.iter().position(|agent| agent.id == current).unwrap_or(0);
     AGENTS[(index + 1) % AGENTS.len()].id
@@ -354,9 +354,9 @@ pub const MAX_OUTPUT: usize = 8 << 20;
 /// How long to wait for the next line before giving the run up for dead.
 const LINE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// Un fallo transitorio (límite de peticiones, red, el proceso muriéndose) se
-/// puede reintentar; un timeout no, porque significa que el trabajo no cabía
-/// en la ventana y repetirlo quema otra. Misma regla que usa el desktop en
+/// A transient failure (rate limit, network, the process dying) can be
+/// retried; a timeout can't, because it means the work didn't fit the
+/// window and repeating it burns another one. Same rule the desktop uses in
 /// `isRetryableReviewError`.
 pub fn is_retryable(message: &str) -> bool {
     let lower = message.to_lowercase();
@@ -394,8 +394,8 @@ pub async fn run_collecting(
     run_collecting_with_tools(agent, cwd, prompt, session_id, review, tx, &mut |_| {}).await
 }
 
-/// Igual, pero avisando de cada herramienta que usa el agente: es lo único que
-/// se ve mientras piensa, y la evidencia de qué miró para decir lo que dice.
+/// The same, but reporting every tool the agent uses: it's the only thing
+/// visible while it thinks, and the evidence of what it looked at to say what it says.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_collecting_with_tools(
     agent: &str,
@@ -514,7 +514,7 @@ mod tests {
         AgentParser::new(agent).parse_line(line)
     }
 
-    // ── Invocación ────────────────────────────────────────────────────────────
+    // ── Invocation ───────────────────────────────────────────────────────────
 
     #[test]
     fn claude_streams_json_and_restricts_tools_in_review() {
@@ -590,14 +590,14 @@ mod tests {
 
     #[test]
     fn claude_streaming_delta_emits_its_text() {
-        // El daemon leía deltas y el desktop no: al unificar, los dos.
+        // The daemon read deltas and the desktop didn't: once unified, both do.
         let line = r#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"parcial"}}"#;
         assert!(matches!(parse("claude", line), AgentEvent::Chunk(t) if t == "parcial"));
     }
 
     #[test]
     fn claude_assistant_message_is_skipped_after_deltas() {
-        // Con deltas ya emitidos, el mensaje final repetiría el mismo texto.
+        // With deltas already emitted, the final message would repeat the same text.
         let mut parser = AgentParser::new("claude");
         assert!(matches!(parser.parse_line(r#"{"type":"content_block_delta","delta":{"text":"Ho"}}"#), AgentEvent::Chunk(_)));
         assert!(matches!(parser.parse_line(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Hola"}]}}"#), AgentEvent::Ignore));
@@ -667,7 +667,7 @@ mod tests {
 
     #[test]
     fn codex_session_meta_also_emits_session_id() {
-        // La forma que leía el daemon; el desktop solo leía thread.started.
+        // The shape the daemon read; the desktop only read thread.started.
         let line = r#"{"type":"session_meta","payload":{"id":"sess-42"}}"#;
         assert!(matches!(parse("codex", line), AgentEvent::SessionId(id) if id == "sess-42"));
     }
@@ -689,7 +689,7 @@ mod tests {
         assert!(matches!(parse("codex", line), AgentEvent::Ignore));
     }
 
-    // ── Ejecutables desconocidos ──────────────────────────────────────────────
+    // ── Unknown executables ──────────────────────────────────────────────────
 
     #[test]
     fn a_transient_failure_is_worth_retrying() {
@@ -701,8 +701,8 @@ mod tests {
 
     #[test]
     fn every_agent_on_the_list_can_actually_be_launched() {
-        // La lista y el `match` de `invocation` no pueden separarse: ofrecer un
-        // agente que luego no se sabe lanzar es peor que no ofrecerlo.
+        // The list and `invocation`'s `match` can't drift apart: offering an
+        // agent that then can't be launched is worse than not offering it.
         for agent in AGENTS {
             let built = invocation(agent.id, "prompt", "/tmp", None, false);
             assert!(built.is_ok(), "{} no se sabe lanzar", agent.id);
@@ -726,14 +726,14 @@ mod tests {
         assert_eq!(next_id("claude"), "codex");
         assert_eq!(next_id("codex"), "opencode");
         assert_eq!(next_id("opencode"), "claude");
-        // Algo que no está en la lista empieza por el principio.
+        // Anything not on the list starts from the beginning.
         assert_eq!(next_id("gemini"), "codex");
     }
 
     #[test]
     fn a_timeout_is_not() {
-        // Un timeout significa que el trabajo no cabía en la ventana:
-        // repetirlo quema otra igual.
+        // A timeout means the work didn't fit the window:
+        // repeating it burns another one just the same.
         assert!(!is_retryable("agent timeout"));
         assert!(!is_retryable("request timed out"));
     }

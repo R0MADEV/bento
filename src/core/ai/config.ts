@@ -4,9 +4,9 @@ import type { AgentId } from '../../generated/bindings/AgentId'
 // localStorage. API keys are NOT stored here: they go to the encrypted Vault
 // (see src/adapters/aiKeys.ts).
 
-// Qué agentes hay lo decide `bento_review::agents`; este tipo lo genera Rust.
-// Si allí aparece uno nuevo, `AGENT_LABELS` deja de compilar hasta que se le dé
-// nombre: es lo que impide que las cuatro listas que había vuelvan a separarse.
+// Which agents exist is decided by `bento_review::agents`; Rust generates this type.
+// If a new one appears there, `AGENT_LABELS` stops compiling until it's given a
+// name: that's what keeps the four lists there used to be from drifting apart again.
 export type AgentType = AgentId
 
 const AGENT_LABELS: Record<AgentType, string> = {
@@ -16,7 +16,7 @@ const AGENT_LABELS: Record<AgentType, string> = {
   custom: 'Agent',
 }
 
-/** Los agentes que hay, para pintar un selector o validar lo que llega. */
+/** The available agents, to paint a selector or validate what comes in. */
 export const AGENT_TYPES = Object.keys(AGENT_LABELS) as AgentType[]
 
 export function agentLabel(agent: AgentType): string {

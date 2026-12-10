@@ -1,4 +1,4 @@
-// Elegir agentes, correr y parar la review, y la lista de archivos cambiados.
+// Picking agents, running and stopping the review, and the list of changed files.
 let reviewTimer=null;
 
 function toggleProgressStream(){
@@ -8,15 +8,15 @@ function toggleProgressStream(){
   t.textContent=collapsed?'▶':'▼';
 }
 
-// La lista de agentes la sirve el daemon en /agents.js, generada desde
-// `bento_review::agents`: aquí estaba escrita otra vez, y en el HTML tres más.
+// The agent list is served by the daemon at /agents.js, generated from
+// `bento_review::agents`: it was written out again here, and three more times in the HTML.
 const AGENTS=window.BENTO_AGENTS||[];
 
 const AGENT_TYPES=AGENTS.map(a=>a.id);
 
 function agentLabel(a){const found=AGENTS.find(x=>x.id===a);return found?found.label:a;}
 
-// Rellena los tres selectores; los opcionales conservan su "Ninguno".
+// Fills the three selectors; the optional ones keep their "Ninguno".
 function fillAgentSelects(){
   for(const id of ['rv-agent','rv-agent-secondary','rv-agent-tertiary']){
     const select=document.getElementById(id);
@@ -138,8 +138,8 @@ function startReview(){
   let hasSynthesis=false;
   // agentReports keeps each completed batch so we can fall back if synthesis fails
   let agentReports=[];
-  // Si llega el documento del motor, es lo que se guarda: lo de aquí es el
-  // apaño para un daemon viejo que todavía no lo manda.
+  // If the engine's document arrives, that is what gets saved: what's here is the
+  // workaround for an old daemon that doesn't send it yet.
   let hasDocument=false;
   let startedAt=Date.now();
 
@@ -160,8 +160,8 @@ function startReview(){
   if(context)url+='&context='+encodeURIComponent(context);
   reviewSse=new EventSource(url);
 
-  // Cada línea llega ya tipada por el daemon (`bento_review::stream::StreamLine`,
-  // {kind, value}): aquí solo se pinta, sin volver a leer los [MARCADORES].
+  // Each line arrives already typed by the daemon (`bento_review::stream::StreamLine`,
+  // {kind, value}): here it is only painted, without re-reading the [MARKERS].
   const closeStream=()=>{reviewSse.close();reviewSse=null;};
   const keepBatch=()=>{if(batchBuf.trim())agentReports.push(batchBuf);batchBuf='';};
   const paintFinal=()=>{out.className='rv-md';out.innerHTML=mdToHtml(finalBuf);};
@@ -170,13 +170,13 @@ function startReview(){
     return agentLabel(agents[index-1]||agents[0])+' · '+index+'/'+total;
   };
   const onEvent={
-    // El documento entero, montado por el motor: sustituye a lo acumulado aquí.
-    // Lo guarda el daemon, para todos los clientes.
+    // The whole document, assembled by the engine: replaces what was accumulated here.
+    // The daemon saves it, for every client.
     document:value=>{finalBuf=value;hasDocument=true;paintFinal();},
     done:()=>{
       closeStream();
       keepBatch();
-      // Sin documento (un daemon viejo), lo último que escribió un agente.
+      // No document (an old daemon): the last thing an agent wrote.
       if(!hasSynthesis&&!hasDocument){finalBuf=agentReports[agentReports.length-1]||'';paintFinal();}
       showChat();
       endReview();
@@ -189,7 +189,7 @@ function startReview(){
     },
     run:value=>{reviewRunId=value;},
     session:({agent,id})=>{reviewSessionAgent=agent;reviewSessionId=id;},
-    // Las herramientas son progreso: se ven en la cabecera, no en el informe.
+    // Tools are progress: they show in the header, not in the report.
     tool:value=>{progressStatus.textContent=value.slice(0,120);},
     batch:value=>{
       keepBatch();
@@ -206,7 +206,7 @@ function startReview(){
       out.innerHTML='';
     },
     text:value=>{
-      // La síntesis va al informe; cada agente, al detalle del progreso.
+      // The synthesis goes to the report; each agent, to the progress detail.
       if(hasSynthesis){finalBuf+=value;appendPinned(out,paintFinal);return}
       batchBuf+=value;
       appendPinned(progressStream,()=>{progressStream.textContent=batchBuf;});
@@ -226,20 +226,20 @@ function startReview(){
   };
 }
 
-// Los ficheros ya revisados de la rama que se está mirando, y el filtro por
-// estado. Las marcas viven en el almacén compartido con el escritorio y la CLI,
-// así que marcar aquí y seguir allí es lo mismo.
+// The already-reviewed files of the branch being looked at, and the status
+// filter. The marks live in the store shared with the desktop and the CLI,
+// so marking here and carrying on there is the same thing.
 let reviewViewed=[];
 let fileFilter='all';
-// Por carpetas o la lista plana, como el árbol del escritorio y del cli.
+// By folder or the flat list, like the desktop and cli tree.
 let fileTree=false;
-// La última lista cargada: buscar y cambiar de filtro trabajan sobre ella.
+// The last loaded list: searching and switching filter work on it.
 let reviewFiles=[];
 
 function isViewed(path){return reviewViewed.includes(path)}
 
-// Qué enseña cada filtro y cuántos tiene lo decide el daemon
-// (`bento_review::file_filter`), la misma regla que el escritorio y el cli.
+// What each filter shows and how many it has is decided by the daemon
+// (`bento_review::file_filter`), the same rule as the desktop and the cli.
 const FILTER_COUNT={all:'all',A:'added',M:'modified',D:'deleted'};
 async function filterFiles(files,filter){
   const res=await fetch('/api/review/file_filter'+q,{
@@ -256,23 +256,23 @@ function setFileFilter(filter){
   fileFilter=filter;
   for(const btn of document.querySelectorAll('#rv-files-filter .chip'))
     btn.classList.toggle('active',btn.dataset.filter===filter);
-  // Sin volver a pedir la lista: es la misma, sólo se enseña otra parte.
+  // Without asking for the list again: it's the same one, only another part is shown.
   renderFiles();
 }
 
-// Los que pasan el buscador, sea cual sea su estado. Los recuentos de los
-// chips se cuentan sobre esto para que cuadren con la lista de debajo.
+// The ones that pass the search box, whatever their status. The chip counts
+// are counted over this so they match the list below.
 function searchedFiles(){
   const needle=(document.getElementById('rv-files-search')?.value||'').trim().toLowerCase();
   if(!needle)return reviewFiles;
   return reviewFiles.filter(f=>(f.path||'').toLowerCase().includes(needle));
 }
 
-// Por carpetas, con la misma regla que el árbol del cli: la carpeta es todo
-// lo que va antes de la última barra, ordenadas por nombre, y lo que está en
-// la raíz no lleva cabecera —sería una línea en blanco.
-// El árbol por carpetas lo arma el daemon (`bento_review::file_tree`), la
-// misma regla que el escritorio y el cli; filas {kind:'dir',name} o
+// By folder, with the same rule as the cli tree: the folder is everything
+// before the last slash, sorted by name, and whatever sits at the
+// root gets no header —it would be a blank line.
+// The folder tree is built by the daemon (`bento_review::file_tree`), the
+// same rule as the desktop and the cli; rows {kind:'dir',name} or
 // {kind:'file',index}.
 async function treeOf(files){
   const res=await fetch('/api/review/file_tree'+q,{
@@ -284,7 +284,7 @@ async function treeOf(files){
   return res.json();
 }
 
-// El nombre sin la carpeta, que ya está en su cabecera.
+// The name without the folder, which is already in its header.
 function leafName(path){const cut=path.lastIndexOf('/');return cut<0?path:path.slice(cut+1)}
 
 function toggleFileTree(){
@@ -298,11 +298,11 @@ async function renderFiles(){
   const el=document.getElementById('rv-files-list');
   const base=document.getElementById('rv-files-base').value.trim();
   const searched=searchedFiles();
-  // Sin respuesta del daemon no se filtra: se ve todo antes que nada.
+  // Without an answer from the daemon nothing is filtered: better to see everything than nothing.
   const filtered=await filterFiles(searched,fileFilter).catch(()=>null);
   if(turn!==filesTurn)return;
-  // Cuántos hay de cada tipo, como el escritorio: cambiar de chip a ciegas no
-  // dice si no hay nada de ese estado o si el filtro se comió la lista.
+  // How many of each kind there are, like the desktop: switching chips blindly doesn't
+  // tell whether there is nothing in that status or the filter ate the list.
   for(const btn of document.querySelectorAll('#rv-files-filter .chip')){
     const count=filtered?filtered.counts[FILTER_COUNT[btn.dataset.filter]]:'';
     btn.textContent=btn.dataset.label+' '+count;
@@ -313,7 +313,7 @@ async function renderFiles(){
 
   const shown=filtered?filtered.shown.map(i=>searched[i]):searched;
   if(!shown.length){el.innerHTML='<div class="empty">Ningún fichero con ese estado.</div>';return}
-  // Sin respuesta del daemon se ve la lista plana antes que nada.
+  // Without an answer from the daemon, the flat list shows rather than nothing.
   const tree=fileTree?await treeOf(shown).catch(()=>null):null;
   if(turn!==filesTurn)return;
   const fileRow=f=>{
@@ -352,8 +352,8 @@ async function toggleViewed(path,event){
       body:JSON.stringify({cwd:dir,base:base||undefined,paths:reviewViewed}),
     });
   }catch(_){}
-  // La lista ya está en memoria: repintar en vez de volver a pedirla, que
-  // recargar borraba la búsqueda escrita.
+  // The list is already in memory: repaint instead of fetching it again, since
+  // reloading wiped the typed search.
   renderFiles();
 }
 
@@ -376,8 +376,8 @@ async function loadFiles(){
   info.style.display='flex';
 
   try{
-    // La rama que se está revisando, si hay una: sin ella el listado son tus
-    // cambios sin commitear, aunque hayas elegido rama para correr la review.
+    // The branch being reviewed, if there is one: without it the listing is your
+    // uncommitted changes, even if you picked a branch to run the review.
     const branch=(document.getElementById('rv-branch').value||'').trim();
     const forBranch=branch?'&branch='+encodeURIComponent(branch):'';
     const [filesRes,viewedRes]=await Promise.all([
@@ -392,8 +392,8 @@ async function loadFiles(){
   }catch(e){el.innerHTML='<div class="empty err-msg">Error de conexión.</div>'}
 }
 
-// En una columna o en dos. Lo que se está viendo se guarda para repintarlo
-// sin volver a pedir el diff al daemon.
+// In one column or two. What is being viewed is kept to repaint it
+// without asking the daemon for the diff again.
 let splitView=false,openDiff=null;
 
 function toggleSplit(){

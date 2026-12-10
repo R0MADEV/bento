@@ -6,9 +6,9 @@ import { resolvePersistedSessionId, buildReviewMessage } from '../../core/ai/age
 import { startAgent } from '../../adapters/agentRunner'
 import { pinnedFollowUpHistory, type ChatConversationContext } from '../../core/ai/chatHistory'
 
-// Mandar un mensaje a un agente de CLI: preparar el worktree si la
-// conversación es de una review, lanzarlo, reintentar con otro si el primero
-// está saturado, y soltar el worktree pase lo que pase. Era la mitad del chat.
+// Send a message to a CLI agent: prepare the worktree if the
+// conversation belongs to a review, launch it, retry with another if the first
+// is overloaded, and release the worktree no matter what. It was half the chat.
 
 interface ReviewBranchContextResult {
   path: string
@@ -47,7 +47,7 @@ export interface AgentRunDeps {
   beginBusy: () => void
   endBusy: () => void
   clearWorktreePath: (key: string) => void
-  /// Marca (o quita) el aviso de que la rama revisada tiene commits nuevos.
+  /// Sets (or clears) the warning that the reviewed branch has new commits.
   markBranchStale: (stale: boolean, branch?: string) => void
   customExecutable: () => string
   customArgs: () => string

@@ -21,13 +21,13 @@ export function createQueryRunner(
   const executeQuery = async (text: string): Promise<HTMLElement> => {
     if (isMongo(s)) return preResult(await invoke<string>('db_docker_mongo_query', { ...target(s), db, script: text, ...creds(s) }))
     if (isRedis(s)) return preResult(await invoke<string>('db_docker_redis_command', { ...target(s), db, command: text, password: s.password ?? '' }))
-    // El LIMIT de seguridad, las comillas de Postgres y el prefijo que MySQL
-    // necesita para no atascarse planificando los pone `bento_db::query`.
+    // The safety LIMIT, Postgres quoting and the prefix MySQL needs to
+    // avoid getting stuck planning are all added by `bento_db::query`.
     const prepared = await prepareQuery(s, text, names)
     const data = await invoke<TableData>(sqlCmd(s, 'query'), { ...target(s), db, sql: prepared.sql, ...creds(s) })
 
     // Enable editing when the query is a plain SELECT * FROM <table> with no joins or aggregations.
-    // Paginar solo tiene sentido si el LIMIT lo pusimos nosotros.
+    // Paginating only makes sense if we added the LIMIT ourselves.
     const loadMore = prepared.limited
       ? async (offset: number): Promise<string[][]> => {
           const page = await prepareQuery(s, `${prepared.base} LIMIT 200 OFFSET ${offset}`, names)
@@ -61,9 +61,9 @@ export function createQueryRunner(
   // instant and reveals why a query is slow: which table is scanned in full
   // (join type ALL, no index) and how many rows it estimates combining.
   const explain = async (text: string): Promise<HTMLElement> => {
-    // Un EXPLAIN no devuelve filas, así que no lleva LIMIT; lo que sí necesita
-    // es el mismo prefijo del motor (con muchas tablas MySQL tarda tanto en
-    // PLANIFICAR el orden del JOIN que hasta el EXPLAIN se cuelga).
+    // An EXPLAIN returns no rows, so it gets no LIMIT; what it does need
+    // is the same engine prefix (with many tables MySQL takes so long to
+    // PLAN the JOIN order that even the EXPLAIN hangs).
     const prepared = await prepareQuery(s, `EXPLAIN ${text}`, names)
     const plan = renderResultTable(await invoke<TableData>(sqlCmd(s, 'query'), { ...target(s), db, sql: prepared.sql, ...creds(s) }))
     const wrap = document.createElement('div')

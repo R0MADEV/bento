@@ -1,6 +1,6 @@
-//! Comandos para editar el worktree. La lógica vive en `bento_review::edit`,
-//! compartida con el daemon y el CLI; aquí solo queda abrir el editor, que es
-//! del escritorio.
+//! Commands to edit the worktree. The logic lives in `bento_review::edit`,
+//! shared with the daemon and the CLI; only opening the editor, which belongs
+//! to the desktop, stays here.
 
 
 use bento_review::edit;
@@ -53,8 +53,8 @@ pub async fn git_reset(path: String, target: String, mode: Option<String>) -> Re
     blocking(move || edit::reset(&path, &target, mode.as_deref())).await
 }
 
-// La decisión de qué editor abrir vive en `bento_core`: la CLI abre el mismo
-// desde su panel de review, y repetirla sería que cada cliente abriera otro.
+// Which editor to open is decided in `bento_core`: the CLI opens the same one
+// from its review panel, and repeating it would have each client open another.
 #[tauri::command]
 pub async fn open_in_editor(path: String) -> Result<(), String> {
     blocking(move || bento_core::editor::open(&path)).await

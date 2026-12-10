@@ -1,7 +1,7 @@
-//! Las terminales por HTTP: listarlas, abrir, renombrar, cerrar y el
-//! WebSocket por el que viajan sus bytes. Los PTY los abre `bento_core`; esto
-//! es el adaptador. Salió de `remote/mod.rs`, que se pasaba del presupuesto de
-//! tamaño con el router y el control remoto dentro.
+//! Terminals over HTTP: listing, opening, renaming, closing them and the
+//! WebSocket their bytes travel through. The PTYs are opened by `bento_core`; this
+//! is the adapter. It came out of `remote/mod.rs`, which went over the size
+//! budget with the router and the remote control inside.
 
 use axum::{
     extract::{ws::{Message, WebSocket}, Path, Query, State, WebSocketUpgrade},
@@ -78,8 +78,8 @@ fn branch_shown(agent_branch: Option<String>, cwd: &str) -> Option<String> {
 
 // PATCH /api/terminals/:id  (body: { title })
 //
-// Renombrar existía por el socket y no por HTTP, así que desde el teléfono una
-// terminal se quedaba con el nombre que le tocara.
+// Renaming existed over the socket and not over HTTP, so from the phone a
+// terminal kept whatever name it happened to get.
 pub(super) async fn rename_terminal(
     State(state): State<Arc<RemoteState>>,
     Path(id): Path<String>,
@@ -118,8 +118,8 @@ pub(super) async fn kill_terminal(
 
 // GET /api/profiles
 //
-// Los perfiles de terminal, para que el móvil pueda abrir con tu shell y no
-// con el que el daemon tenga a mano.
+// The terminal profiles, so the phone can open with your shell and not
+// with whichever one the daemon has at hand.
 pub(super) async fn profiles(
     State(state): State<Arc<RemoteState>>,
     Query(auth): Query<Auth>,
@@ -130,9 +130,9 @@ pub(super) async fn profiles(
     Json(bento_core::profiles::list()).into_response()
 }
 
-/// Dónde abrir el terminal que pide el móvil: donde diga, si existe y es un
-/// directorio; si no, en casa. La ruta llega por HTTP, así que se comprueba
-/// aquí en vez de dársela al shell tal cual.
+/// Where to open the terminal the phone asks for: where it says, if it exists and is a
+/// directory; otherwise, home. The path arrives over HTTP, so it's checked
+/// here instead of handing it to the shell as-is.
 fn open_cwd(requested: Option<String>, home: &str) -> String {
     requested
         .filter(|path| !path.is_empty() && std::path::Path::new(path).is_dir())
@@ -157,15 +157,15 @@ pub(super) async fn new_terminal(
     if !authorized(&state, &auth) {
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
-    // Por id de perfil y no por shell: así lo que se ejecuta sale siempre de
-    // algo que ya estaba guardado, no de lo que llegue por la red.
+    // By profile id and not by shell: that way what runs always comes from
+    // something already saved, not from whatever arrives over the network.
     let shell = params
         .get("profile")
         .and_then(|id| bento_core::profiles::shell_of(id))
         .unwrap_or_else(|| std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into()));
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
-    // Sin esto el móvil solo sabía abrir una shell en casa, que para trabajar
-    // en un proyecto no vale de nada.
+    // Without this the phone could only open a shell at home, which is
+    // no use for working on a project.
     let task = params.get("task").cloned();
     // Knowing the task runs git over every shared repo: off the async workers,
     // or the other terminals' sockets stall meanwhile.
@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn and_falls_back_home_when_it_does_not() {
-        // Llega por HTTP: una ruta inventada, o un fichero, no abre nada raro.
+        // It arrives over HTTP: a made-up path, or a file, opens nothing odd.
         let home = "/home/quien-sea".to_string();
 
         assert_eq!(open_cwd(Some("/no/existe/esto".into()), &home), home);
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn a_task_the_daemon_does_not_know_opens_a_general_terminal() {
-        // Llega por HTTP: solo una tarea de verdad se lleva la terminal.
+        // It arrives over HTTP: only a real task takes the terminal.
         let (cwd, scope) = opening(Some("/no/es/tarea"), |_| false, None, "/home/quien-sea");
 
         assert_eq!((cwd.as_str(), scope), ("/home/quien-sea", None));

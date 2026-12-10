@@ -1,11 +1,12 @@
-// Un fichero grande no se detecta solo: crece un poco en cada cambio y nadie
-// lo nota. Esto lo mide y solo deja pasar lo que ya estaba (y solo si no
-// engorda), para que la deuda existente no bloquee mientras se paga.
+// A large file is not noticed on its own: it grows a little with each change
+// and nobody sees it. This measures it and only lets through what was already
+// there (and only if it does not grow), so existing debt does not block
+// while it is paid off.
 
 const COMMENT = /^\s*(\/\/|\/\*|\*|#\s|--)/
 
-// Las líneas que cuentan: sin blancos, sin comentarios, y en Rust sin el
-// módulo de tests inline, que va en el mismo fichero por convención.
+// The lines that count: no blanks, no comments, and in Rust without the
+// inline tests module, which lives in the same file by convention.
 export function implementationLines(path, source) {
   const lines = source.split('\n')
   const end = path.endsWith('.rs')
@@ -17,8 +18,8 @@ export function implementationLines(path, source) {
     .length
 }
 
-// `baseline` mapea ruta -> tamaño tolerado. Devuelve solo lo que hay que
-// arreglar: ficheros nuevos por encima del presupuesto, o conocidos que crecen.
+// `baseline` maps path -> tolerated size. Returns only what needs
+// fixing: new files over budget, or known ones that grow.
 export function overBudget(files, baseline, budget) {
   return files.flatMap(({ path, lines }) => {
     const allowed = baseline[path] ?? 0

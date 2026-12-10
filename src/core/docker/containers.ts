@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-// La forma la define `bento_docker::Container`, que es quien la produce.
+// The shape is defined by `bento_docker::Container`, which is what produces it.
 export type { Container } from '../../generated/bindings/Container'
 import type { Container } from '../../generated/bindings/Container' 
 

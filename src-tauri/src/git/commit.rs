@@ -1,5 +1,5 @@
-//! Los comandos de commit. La lógica vive en `bento_review::commit`, que
-//! comparten el panel, el daemon y el CLI.
+//! The commit commands. The logic lives in `bento_review::commit`, shared
+//! by the panel, the daemon and the CLI.
 
 use bento_review::commit;
 
@@ -46,10 +46,11 @@ pub async fn git_branch_rename(path: String, new_name: String) -> Result<(), Str
         .map_err(|e| e.to_string())?
 }
 
-/// El parche con solo lo elegido: los ficheros marcados enteros y, del resto,
-/// los trozos sueltos. Vive junto a quien lo aplica (`apply_selected_patch`,
-/// que usa `--unidiff-zero` justo porque los trozos van tal cual): armarlo en
-/// un lenguaje y aplicarlo en otro era media regla a cada lado.
+/// The patch with only what was picked: the files checked whole and, from
+/// the rest, the loose hunks. It lives next to what applies it
+/// (`apply_selected_patch`, which uses `--unidiff-zero` precisely because the
+/// hunks go as they are): building it in one language and applying it in
+/// another was half a rule on each side.
 #[tauri::command]
 pub async fn git_build_patch(
     diff: String,
@@ -63,9 +64,9 @@ pub async fn git_build_patch(
     .map_err(|e: tauri::Error| e.to_string())?
 }
 
-/// Un fichero del diff partido en cabecera y trozos, para pintarlo con una
-/// casilla por trozo. Lo parte el mismo código que luego arma el parche: si
-/// cada lado contara los trozos a su manera, marcarías uno y commitearías otro.
+/// A diff file split into header and hunks, to draw it with one checkbox per
+/// hunk. The same code that later builds the patch splits it: if each side
+/// counted hunks its own way, you would check one and commit another.
 #[tauri::command]
 pub fn git_parse_file_patch(chunk: String) -> bento_review::diff::FilePatch {
     bento_review::diff::parse_file_patch(&chunk)

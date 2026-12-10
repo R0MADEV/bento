@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Los dos scripts que el daemon sirve al móvil, cargados como los carga el
-// navegador: la lista de ficheros vive en uno y el pintado del diff en otro.
+// The two scripts the daemon serves to the phone, loaded the way the browser
+// loads them: the file list lives in one and the diff rendering in the other.
 const SOURCES = [
   'daemon/bento-daemon/src/remote/web/review.js',
   'daemon/bento-daemon/src/remote/web/review-run.js',
@@ -27,10 +27,10 @@ function load(): Client {
   return client
 }
 
-describe('la lista de ficheros del móvil', () => {
+describe('the phone file list', () => {
   beforeEach(() => { document.body.innerHTML = '' })
 
-  it('en árbol enseña el nombre del fichero sin repetir su carpeta', async () => {
+  it('in tree mode it shows the file name without repeating its folder', async () => {
     const client = load()
     document.body.innerHTML = `
       <input id="rv-files-base" value="main">
@@ -53,7 +53,7 @@ describe('la lista de ficheros del móvil', () => {
     expect([...list.querySelectorAll('.file-path')].map(n => n.textContent)).toEqual(['README.md', 'a.ts'])
   })
 
-  it('sin respuesta del árbol enseña la lista plana', async () => {
+  it('without a tree answer it shows the flat list', async () => {
     const client = load()
     document.body.innerHTML = `
       <input id="rv-files-base" value="main">

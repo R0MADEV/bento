@@ -1,13 +1,13 @@
 import { invoke } from '@tauri-apps/api/core'
 import { reviewT } from './i18n'
 
-// Qué archivos has mirado y qué comentarios das por resueltos.
+// Which files you've looked at and which comments you consider resolved.
 //
-// Los archivos vistos viven en el almacén compartido con el daemon y la CLI:
-// marcar uno aquí y seguir desde el móvil es media razón de que haya un solo
-// almacén, y esto se quedaba en el navegador. Los comentarios resueltos sí
-// siguen aquí — son de un PR de GitHub, no del repo, y ningún otro cliente
-// los mira.
+// Viewed files live in the store shared with the daemon and the CLI:
+// marking one here and carrying on from the phone is half the reason there's a
+// single store, and this used to stay in the browser. Resolved comments do
+// stay here — they belong to a GitHub PR, not to the repo, and no other client
+// looks at them.
 
 export interface ReviewLocalStateDeps {
   repoPath: () => string
@@ -19,7 +19,7 @@ export interface ReviewLocalStateDeps {
 
 export interface ReviewLocalState {
   getViewedFiles: () => Set<string>
-  /** Trae del almacén lo marcado para el repo y la rama de ahora. */
+  /** Fetches from the store what's marked for the current repo and branch. */
   loadViewedFiles: () => Promise<void>
   setFileViewed: (file: string, viewed: boolean) => void
   updateViewedCounter: () => void
@@ -27,9 +27,9 @@ export interface ReviewLocalState {
 
 export function buildReviewLocalState(deps: ReviewLocalStateDeps): ReviewLocalState {
   // ── Viewed files ──────────────────────────────────────────────────────────
-  // Lo marcado para la rama que se está mirando. En memoria porque el diff se
-  // pinta con ello y el almacén está al otro lado de un comando: leerlo por
-  // cada casilla pintaría el diff a trompicones.
+  // What's marked for the branch being viewed. In memory because the diff is
+  // painted with it and the store is on the other side of a command: reading it
+  // for every checkbox would paint the diff in fits and starts.
   let viewed = new Set<string>()
   const legacyKey = (): string => `bento.review.viewed.${deps.repoPath()}.${deps.selectedBranch()}`
   const getViewedFiles = (): Set<string> => viewed
@@ -40,8 +40,8 @@ export function buildReviewLocalState(deps: ReviewLocalStateDeps): ReviewLocalSt
     if (!repoPath || !branch) { viewed = new Set(); return }
     const stored = await invoke<string[]>('review_viewed_get', { cwd: repoPath, base: branch }).catch(() => [])
     viewed = new Set(stored)
-    // Lo que el navegador guardaba antes de que hubiera almacén: se mueve una
-    // vez y se borra de aquí, para que desmarcar un archivo no lo resucite.
+    // What the browser kept before there was a store: moved once and
+    // deleted from here, so unmarking a file doesn't resurrect it.
     if (!viewed.size) {
       const legacy = readLegacy()
       if (legacy.size) {

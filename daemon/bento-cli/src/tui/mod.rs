@@ -84,16 +84,16 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
     let mut dragging_divider = false;
     // The review drawer's edge, dragged separately from the rail's.
     let mut dragging_drawer = false;
-    // Lo que se está buscando en lo que ya salió, mientras se escribe. Vive
-    // aquí porque mientras hay buscador las teclas son suyas y no del programa.
+    // What's being searched for in what already scrolled out, while typing. Lives
+    // here because while the search is open the keys are its own, not the program's.
     let mut searching: Option<String> = None;
-    // Los perfiles guardados, del mismo fichero que escribe el escritorio, y
-    // cuál se usará al abrir la siguiente. Se leen una vez: cambian poco y
-    // releerlos por fotograma sería un fichero por fotograma.
-    // En modo tamaño las flechas mueven los bordes en vez de la selección, que
-    // es la única forma de cambiarlos sin ratón.
+    // The saved profiles, from the same file the desktop writes, and
+    // which one will be used when opening the next one. Read once: they change little
+    // and rereading them per frame would mean one file read per frame.
+    // In size mode the arrows move the edges instead of the selection, which
+    // is the only way to change them without a mouse.
     let mut resizing = false;
-    // El nombre que se está escribiendo, mientras se renombra una terminal.
+    // The name being typed, while a terminal is being renamed.
     let mut renaming: Option<String> = None;
     let profiles = bento_core::profiles::list();
     let mut profile: Option<usize> = None;
@@ -147,7 +147,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                 return Ok(());
                             }
                         }
-                        // Escribiendo un nombre, las teclas son suyas.
+                        // While typing a name, the keys are its own.
                         if let (Event::Key(key), Some(name)) = (&event, renaming.take()) {
                             renaming = match terminals::rename_key(name, key.code) {
                                 terminals::Rename::Typing(name) => Some(name),
@@ -162,8 +162,8 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             };
                             continue;
                         }
-                        // El modo tamaño se come las flechas mientras está
-                        // puesto, así que va antes que nadie.
+                        // Size mode eats the arrows while it's
+                        // on, so it goes before anyone else.
                         if let Event::Key(key) = event {
                             let total = nav::panel_size(terminal)?.width;
                             match rail::resize_key(key, resizing) {
@@ -173,26 +173,26 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                     sidebar_width = sidebar::width_after_nudge(sidebar_width, delta, total);
                                     continue;
                                 }
-                                // El informe es de la otra pestaña.
+                                // The report belongs to the other tab.
                                 Some(rail::Resize::Drawer(_)) => continue,
                                 None => {}
                             }
                         }
                         match event {
-                            // La rueda recorre la lista: el raíl sólo atiende
-                            // clics, así que girarla no hacía nada.
+                            // The wheel walks the list: the rail only handles
+                            // clicks, so turning it did nothing.
                             Event::Mouse(mouse) if rail::is_wheel(mouse) => {
                                 let (burst, _) = rail::drain_wheel(&mut events, mouse).await;
                                 if let Some(step) = wheel.add(burst) {
                                     selected = terminals::scrolled(selected, items.len(), step);
                                 }
                             }
-                            // Un clic en el raíl hace lo mismo aquí que
-                            // conectado: elegir fila abre esa terminal, el
-                            // botón abre una nueva y entra en ella.
+                            // A click on the rail does the same here as
+                            // attached: picking a row opens that terminal, the
+                            // button opens a new one and enters it.
                             Event::Mouse(mouse) => {
-                                // El área se calcula antes: el raíl toma
-                                // prestado el ancho mientras dura el clic.
+                                // The area is computed first: the rail borrows
+                                // the width for the duration of the click.
                                 let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
                                 let shell = profile.map(|index| profiles[index].shell.as_str());
                                 // A click on the terminal shown goes into it (and reaches its program); elsewhere it is the rail's.
@@ -234,9 +234,9 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                         }
                                         Err(message) => status = message,
                                     },
-                                    // Cerrar el que está seleccionado. El
-                                    // escritorio y el móvil ya podían; esta
-                                    // era la única que solo sabía abrirlos.
+                                    // Close the selected one. The
+                                    // desktop and the phone already could; this
+                                    // was the only one that could only open them.
                                     KeyCode::Char('k') => {
                                         if let Some(item) = items.get(selected) {
                                             match terminals::close_terminal(&item.pty_id).await {
@@ -249,25 +249,25 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                             }
                                         }
                                     }
-                                    // Renombrar la seleccionada, empezando por
-                                    // el nombre que ya tiene.
+                                    // Rename the selected one, starting from
+                                    // the name it already has.
                                     KeyCode::Char('r') => {
                                         if items.get(selected).is_some() {
                                             renaming = Some(String::new());
                                         }
                                     }
-                                    // Saltar a una terminal por su número, que
-                                    // es el que lleva pintado en el raíl.
+                                    // Jump to a terminal by its number, which
+                                    // is the one painted on the rail.
                                     KeyCode::Char(c) if c.is_ascii_digit() && c != '0' => {
                                         let index = c as usize - '1' as usize;
                                         if index < items.len() { selected = index; }
                                     }
-                                    // Con qué perfil abrir la siguiente, dando
-                                    // la vuelta a la lista. Mismo gesto que
-                                    // elegir agente en la pestaña de review.
+                                    // Which profile to open the next one with, cycling
+                                    // through the list. Same gesture as
+                                    // picking an agent in the review tab.
                                     KeyCode::Char('p') => {
-                                        // Callarse cuando no hay ninguno es lo
-                                        // mismo que estar roto, visto desde fuera.
+                                        // Staying silent when there are none is the
+                                        // same as being broken, seen from outside.
                                         status = match profiles.is_empty() {
                                             true => t("no hay perfiles guardados (créalos en el escritorio con ⌘P)").to_string(),
                                             false => String::new(),
@@ -323,7 +323,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             Routed::Ignored => continue,
                         };
                         match event {
-                            // Con el buscador abierto las teclas son suyas.
+                            // With the search open the keys are its own.
                             Event::Key(key) if searching.is_some() => {
                                 let term = searching.take().unwrap_or_default();
                                 let (left, aviso) = screen::search_key(screen, term, key.code);
@@ -348,9 +348,9 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                     Err(message) => { status = message; mode = Mode::List; }
                                 }
                             }
-                            // Mirar lo que ya salió, como en el escritorio y
-                            // el móvil. No se le manda al programa: es la vista
-                            // de este panel la que se mueve.
+                            // Look at what already scrolled out, as on the desktop and
+                            // the phone. It isn't sent to the program: it's this
+                            // panel's view that moves.
                             Event::Key(key) if terminals::scrollback_keys(key).is_some() => {
                                 if let Some(lines) = terminals::scrollback_keys(key) {
                                     screen.scroll_back(lines);
@@ -371,9 +371,9 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                     session.write(bytes);
                                 }
                             }
-                            // Sin un programa que pida el ratón, la rueda es
-                            // lo mismo que ⇧RePág: mirar lo que ya salió. El
-                            // scrollback cuenta al revés, hacia atrás.
+                            // Without a program asking for the mouse, the wheel is
+                            // the same as ⇧PgUp: look at what already scrolled out. The
+                            // scrollback counts the other way, backwards.
                             Event::Mouse(mouse) if rail::is_wheel(mouse) && !screen.wants_mouse() => {
                                 let (burst, _) = rail::drain_wheel(&mut events, mouse).await;
                                 screen.scroll_back(-i32::from(burst * rail::LINES_PER_EVENT));
@@ -381,12 +381,12 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             // The rail is still on screen while attached, so
                             // it still folds, resizes and — clicking another
                             // row — switches to that terminal.
-                            // Un clic en el raíl hace lo mismo aquí que
-                            // conectado: elegir fila abre esa terminal, el
-                            // botón abre una nueva y entra en ella.
+                            // A click on the rail does the same here as
+                            // in the list: picking a row opens that terminal, the
+                            // button opens a new one and enters it.
                             Event::Mouse(mouse) => {
-                                // El área se calcula antes: el raíl toma
-                                // prestado el ancho mientras dura el clic.
+                                // The area is computed first: the rail borrows
+                                // the width for the duration of the click.
                                 let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
                                 let shell = profile.map(|index| profiles[index].shell.as_str());
                                 let rail = RailMouse::over(terminal, (&mut sidebar_width, &mut restored_width, &mut dragging_divider), items.len())?;
@@ -407,8 +407,8 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                 }
             }
             Mode::Review => {
-                // Releer sola cuando toca, sin esperar a una tecla: mientras
-                // trabajas en la rama, los ficheros cambian solos.
+                // Reread on its own when due, without waiting for a key: while
+                // you work on the branch, files change by themselves.
                 if review.due_for_refresh() {
                     review.request_refresh();
                 }
@@ -424,10 +424,10 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             Routed::Switch(tab) => { mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await; continue }
                             Routed::Ignored => continue,
                         };
-                        // Todo el ratón de la review en un sitio: el raíl es
-                        // el mismo componente aquí, así que plegar y arrastrar
-                        // no pueden depender de qué panel estés mirando.
-                        // La ráfaga de la rueda, sumada antes de repintar.
+                        // All of the review's mouse handling in one place: the rail is
+                        // the same component here, so collapsing and dragging
+                        // can't depend on which panel you're looking at.
+                        // The wheel burst, summed before redrawing.
                         if let Event::Mouse(mouse) = event {
                             if rail::is_wheel(mouse) {
                                 let (burst, _) = rail::drain_wheel(&mut events, mouse).await;
@@ -450,14 +450,14 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             .await;
                             continue;
                         }
-                        // El mismo modo tamaño que en la lista: aquí hay dos
-                        // bordes que mover, el del raíl y el del informe. Con un
-                        // cuadro de texto abierto no, que ahí una "s" es una "s".
+                        // The same size mode as in the list: here there are two
+                        // edges to move, the rail's and the report's. Not with a
+                        // text box open, since there an "s" is an "s".
                         let typing = review.is_typing();
                         if let Event::Key(key) = event {
-                          // Salir, antes que nada: en modo crudo Ctrl+C no
-                          // manda ninguna señal, y aquí no había ninguna otra
-                          // tecla que cerrara la aplicación.
+                          // Quit, before anything else: in raw mode Ctrl+C
+                          // sends no signal, and here there was no other
+                          // key that closed the app.
                           if rail::quits(key, typing) {
                               return Ok(());
                           }
@@ -492,8 +492,8 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                     }
                     // Requests run off this loop now, so a slow daemon no
                     // longer stops the redraw or the keys.
-                    // Un latido mientras el auto está encendido: sin él, el
-                    // bucle duerme hasta la siguiente tecla y no relee nunca.
+                    // A heartbeat while auto is on: without it, the
+                    // loop sleeps until the next key and never rereads.
                     _ = tokio::time::sleep(std::time::Duration::from_millis(500)), if review.auto_refresh() => {}
                     Some(update) = review.next_update() => match update {
                         review::ReviewUpdate::Stream(event) => review.handle_stream_event(event),

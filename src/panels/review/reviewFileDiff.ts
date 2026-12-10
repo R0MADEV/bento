@@ -2,10 +2,10 @@ import { reviewT } from './i18n'
 import { esc, highlightCode, wordDiff } from './reviewFormat'
 import { loadDiffLines, loadSplitRows, type DiffLine, type SplitRow } from '../../core/git/splitDiff'
 
-// Pintar el diff de un archivo, en línea o a dos columnas. Lo que cambia entre
-// los dos modos es solo cómo se colocan las líneas: el resto (anclas para
-// comentar, selección por rango) es igual, y por eso reciben los mismos
-// ganchos desde el panel.
+// Paint a file's diff, inline or in two columns. The only difference between
+// the two modes is how the lines are laid out: the rest (comment anchors,
+// range selection) is the same, which is why they get the same
+// hooks from the panel.
 
 // Fired (bubbling) once a body has its lines, which come from the backend
 // after the body is already in the DOM.
@@ -43,9 +43,9 @@ export function buildFileDiffRenderers(deps: FileDiffDeps): {
     const ext = filePath.split('.').pop() ?? ''
     const rangeSelector = createLineRangeSelector(container, filePath, anchorWrap => anchorWrap)
 
-    // El HTML de todas las líneas se junta y se asigna de una vez al final:
-    // cada línea hacía su propio `innerHTML`, o sea dos mil parseos de HTML
-    // para abrir un fichero, y el tirón se nota al desplegarlo.
+    // The HTML for every line is joined and assigned once at the end:
+    // each line used to do its own `innerHTML`, i.e. two thousand HTML parses
+    // to open a file, and the stutter shows when expanding it.
     const html: string[] = []
     const mkWrap = (lineNo: number | null, prefix: string, codeHtml: string, extraCls: string): void => {
       const line = lineNo === null ? '' : ` data-line="${lineNo}"`
@@ -107,8 +107,8 @@ export function buildFileDiffRenderers(deps: FileDiffDeps): {
       container.innerHTML = html.join('')
     }
 
-    // El botón de comentar, por delegación: dos mil escuchas era una por
-    // línea, y con el bloque armado de golpe ya no hay dónde colgarlas.
+    // The comment button, via delegation: two thousand listeners was one per
+    // line, and with the block built in one go there's nowhere to hang them.
     container.addEventListener('mousedown', event => {
       const target = event.target as HTMLElement
       if (!target.classList.contains('review-line-comment-btn')) return

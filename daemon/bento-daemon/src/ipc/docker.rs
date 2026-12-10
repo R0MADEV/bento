@@ -1,14 +1,14 @@
-//! La mitad `docker.*` del dispatch IPC: contenedores, aislamiento de compose y
-//! devcontainers. Listar y leer logs va también por HTTP (móvil); arrancar,
-//! parar y preparar entornos, solo por este socket, que es local —
-//! ver docs/remote-exposure.md.
+//! The `docker.*` half of the IPC dispatch: containers, compose isolation and
+//! devcontainers. Listing and reading logs also go over HTTP (phone); starting,
+//! stopping and preparing environments, only over this socket, which is local —
+//! see docs/remote-exposure.md.
 
 use serde_json::{json, Value};
 
 use super::{fail, ok, Request};
 
-/// Atiende un comando `docker.*`. `cmd` ya se sabe que empieza por `docker.`;
-/// lo desconocido responde como cualquier otro comando desconocido.
+/// Handles a `docker.*` command. `cmd` is already known to start with `docker.`;
+/// anything unknown answers like any other unknown command.
 pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
     match cmd {
         "docker.list" => send(ok(&req.id, json!(bento_docker::list()))),
@@ -32,8 +32,8 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
             None => send(fail(&req.id, "data (container) required".into())),
         },
 
-        // Aislar el compose de un worktree para que su stack conviva con el del
-        // repo principal. `cwd` es el worktree.
+        // Isolate a worktree's compose so its stack can coexist with the
+        // main repo's. `cwd` is the worktree.
         "docker.isolate" => match &req.cwd {
             Some(worktree) => match bento_docker::isolate::isolate(worktree) {
                 Ok(result) => send(ok(&req.id, json!(result))),
@@ -50,7 +50,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
             None => send(fail(&req.id, "cwd (worktree) required".into())),
         },
 
-        // `path` es el `.devcontainer` elegido; sin él solo vale si hay uno.
+        // `path` is the chosen `.devcontainer`; without it, it only works if there's one.
         "docker.devcontainer_isolate" => match &req.cwd {
             Some(worktree) => {
                 let project_key = req.data.clone().unwrap_or_default();

@@ -1,9 +1,9 @@
-//! Los respaldos automáticos: antes de cualquier operación que reescribe
-//! historia, git guarda dónde estaba HEAD. Es lo que convierte un rebase mal
-//! salido en un susto en vez de en una pérdida.
+//! Automatic backups: before any operation that rewrites
+//! history, git records where HEAD was. It's what turns a rebase gone
+//! wrong into a scare instead of a loss.
 //!
-//! Un respaldo es una ref (`refs/bento/backups/<rama>`), no una copia: restaurar
-//! es mover una ref, y por eso también es reversible.
+//! A backup is a ref (`refs/bento/backups/<branch>`), not a copy: restoring
+//! is moving a ref, and that's why it's also reversible.
 
 use serde::Serialize;
 
@@ -30,8 +30,8 @@ pub struct BackupEntry {
     pub hash: String,
     pub short: String,
     pub subject: String,
-    // u64 en TypeScript sería bigint, y esto es una fecha en milisegundos:
-    // number es lo que espera `new Date(...)`.
+    // u64 in TypeScript would be bigint, and this is a date in milliseconds:
+    // number is what `new Date(...)` expects.
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub created_at: u64,
 }
@@ -70,7 +70,7 @@ pub fn create_history_backup(path: &str) -> Result<String, String> {
 }
 
 
-/// El último respaldo automático de la rama, y si difiere de donde estás.
+/// The branch's latest automatic backup, and whether it differs from where you are.
 pub fn status(cwd: &str) -> Result<BackupStatus, String> {
     let backup_ref = backup_ref_for(cwd)?;
     let hash = match git_cmd(cwd, &["rev-parse", "--verify", &backup_ref]) {
@@ -100,7 +100,7 @@ pub fn status(cwd: &str) -> Result<BackupStatus, String> {
     })
 }
 
-/// El historial acotado de respaldos, del más reciente al más viejo.
+/// The bounded backup history, from newest to oldest.
 pub fn list(cwd: &str) -> Result<Vec<BackupEntry>, String> {
     let branch = current_branch(cwd)?;
     let prefix = format!("refs/bento/history/{branch}");
@@ -139,7 +139,7 @@ fn backup_entry(line: &str) -> Option<BackupEntry> {
     })
 }
 
-/// Qué cambiaría si restauraras ese respaldo.
+/// What would change if you restored that backup.
 pub fn diff(cwd: &str, target: &str) -> Result<String, String> {
     let branch = current_branch(cwd)?;
     let prefix = format!("refs/bento/history/{branch}/");
@@ -149,9 +149,9 @@ pub fn diff(cwd: &str, target: &str) -> Result<String, String> {
     git_cmd(cwd, &["diff", "--no-ext-diff", target, "HEAD"])
 }
 
-/// Cambia HEAD por el respaldo. Exige un worktree limpio para que no se pueda
-/// perder trabajo sin commitear, y guarda el estado que deja como una entrada
-/// más del historial: restaurar también se puede deshacer.
+/// Swaps HEAD for the backup. Requires a clean worktree so no uncommitted work
+/// can be lost, and saves the state it leaves as one more history
+/// entry: restoring can be undone too.
 pub fn restore(cwd: &str, target: Option<String>) -> Result<(), String> {
     if !git_cmd(cwd, &["status", "--porcelain"])?
         .trim()

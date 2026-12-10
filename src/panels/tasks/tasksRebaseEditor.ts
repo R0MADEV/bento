@@ -16,8 +16,8 @@ import { load } from './tasksLifecycle'
 
 // ---- detail: interactive rebase ----
 
-// El editor del rebase interactivo: reordenar, aplastar y editar mensajes
-// antes de lanzarlo.
+// The interactive rebase editor: reorder, squash and edit messages
+// before launching it.
 
 export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: CommitEntry[]): void {
   type RebaseItem = RebasePlanItem & { action: RebaseAction; newMessage: string }

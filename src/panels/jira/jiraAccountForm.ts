@@ -3,8 +3,8 @@ import { t as i18nT } from '../../i18n'
 import type { JiraAccount } from './jiraClient'
 import { note, detailHeader, field } from './jiraWidgets'
 
-// El formulario de una cuenta: sitio, email y token. Guardar y recargar la
-// lista es cosa del panel.
+// The form for one account: site, email and token. Saving and reloading the
+// list is the panel's job.
 
 export interface JiraAccountFormDeps {
   showDetail: (...nodes: HTMLElement[]) => void

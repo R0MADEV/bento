@@ -4,10 +4,10 @@ import { t as i18nT } from '../../i18n'
 import { showContextMenu } from '../contextMenu'
 import { SLASH_COMMANDS } from '../../core/ai/prompts'
 
-// Todo el DOM del chat: el botón flotante, la cabecera con sus selectores, los
-// ajustes, el hilo y la barra de entrada. Solo crea elementos y los engancha
-// entre sí — quién escucha qué se decide en `aiChat.ts`, que es donde está el
-// estado.
+// The whole chat DOM: the floating button, the header with its selectors, the
+// settings, the thread and the input bar. It only creates elements and wires
+// them together — who listens to what is decided in `aiChat.ts`, which is where
+// the state is.
 
 export interface AiChatDom {
   toggle: HTMLButtonElement

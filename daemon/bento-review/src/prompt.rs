@@ -264,7 +264,7 @@ mod tests {
         assert!(p.trim_end().ends_with("**Veredicto:**"), "debe terminar arrancando el formato de salida");
     }
 
-    // ── Bloques opcionales (lo que el desktop pasaba y el daemon no) ──────────
+    // ── Optional blocks (what the desktop passed and the daemon didn't) ──────
 
     #[test]
     fn prompt_includes_author_context_when_given() {

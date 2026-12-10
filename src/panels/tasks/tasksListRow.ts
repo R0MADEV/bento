@@ -25,8 +25,8 @@ import { deleteWorktree, load } from './tasksLifecycle'
 
 // ---- list ----
 
-// Una fila de la lista: nombre, estado, y todas las acciones que caben en
-// ella. Ocupaba más que el resto de la lista junta.
+// A list row: name, status, and every action that fits in
+// it. It took up more than the rest of the list combined.
 
 export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, changes: number, hasRunning: boolean): HTMLElement {
   const worktreeBase = baseFor(ctx, wt)

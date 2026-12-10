@@ -2,8 +2,8 @@ import type { JiraAccount } from './jiraClient'
 import { note, mkBtn } from './jiraWidgets'
 import { t as i18nT } from '../../i18n'
 
-// La lista de cuentas de la barra lateral: cuál está seleccionada, editarla y
-// quitarla.
+// The sidebar's account list: which one is selected, editing it and
+// removing it.
 
 export interface JiraAccountsListDeps {
   list: HTMLElement

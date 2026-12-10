@@ -1,6 +1,6 @@
-//! Peticiones HTTP hechas desde Rust en vez de desde el WebView: el panel
-//! HTTP necesita métodos y cabeceras arbitrarias, y las descargas grandes
-//! (la API de iptv-org pesa decenas de MB) no caben en los límites del WebView.
+//! HTTP requests made from Rust instead of the WebView: the HTTP panel
+//! needs arbitrary methods and headers, and large downloads (the iptv-org
+//! API weighs tens of MB) do not fit within the WebView's limits.
 
 
 // HTTP download from the Rust backend: avoids the WebView's limits with large

@@ -7,8 +7,8 @@ describe('implementationLines', () => {
   })
 
   it('stops counting a Rust file at its inline test module', () => {
-    // En Rust los tests van en el mismo fichero: contarlos castigaría a quien
-    // los escribe, que es justo lo contrario de lo que queremos.
+    // In Rust tests live in the same file: counting them would punish whoever
+    // writes them, which is exactly the opposite of what we want.
     const rust = 'fn a() {}\nfn b() {}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {}\n}\n'
     expect(implementationLines('a.rs', rust)).toBe(2)
   })

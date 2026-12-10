@@ -1,6 +1,6 @@
-// Comprueba que ningún fichero pase de 400 líneas de implementación. La deuda
-// que ya existe está en file-size-baseline.json: no bloquea, pero tampoco
-// puede crecer. Al partir uno, baja su número en el baseline (o bórralo).
+// Checks that no file exceeds 400 implementation lines. Existing debt
+// is in file-size-baseline.json: it does not block, but it cannot
+// grow either. When you split one, lower its number in the baseline (or delete it).
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { implementationLines, overBudget } from './lib/fileSize.mjs'

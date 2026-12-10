@@ -12,9 +12,9 @@ const SESSION_FIND: Record<string, string> = {
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 
-// Averiguar con qué id de sesión ha arrancado un agente, mirando lo que deja
-// en disco. Es adivinar con reglas, y por eso vale la pena tenerlo aparte:
-// cada agente guarda su sesión en un sitio y con un formato distinto.
+// Work out which session id an agent started with, by looking at what it leaves
+// on disk. It's guessing by rules, which is why it's worth keeping apart:
+// each agent stores its session in a different place and format.
 
 export interface SessionCaptureDeps {
   slots: () => AgentSlot[]

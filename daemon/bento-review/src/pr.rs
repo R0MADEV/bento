@@ -32,8 +32,8 @@ fn check_commit_sha(sha: &str) -> Result<(), String> {
 /// Maps a client-supplied review event onto GitHub's three, defaulting to the
 /// harmless one — client input never reaches the API verbatim.
 fn review_event(event: &str) -> &'static str {
-    // Con guion o con raya baja: la ayuda de la CLI lo escribe
-    // `request-changes` y así se quedaba en un comentario sin decir nada.
+    // Hyphen or underscore: the CLI's help spells it
+    // `request-changes`, and so it ended up as a comment that said nothing.
     match event.to_uppercase().replace('-', "_").as_str() {
         "APPROVE" => "APPROVE",
         "REQUEST_CHANGES" => "REQUEST_CHANGES",
@@ -86,29 +86,29 @@ pub fn list_open(cwd: &str) -> Result<String, String> {
     .map_err(|error| explain_gh_error(&error, active_account(cwd).as_deref()))
 }
 
-/// La cuenta de GitHub con la que `gh` está trabajando ahora mismo. Es global:
-/// no cambia con la carpeta, aunque git sí lo haga, y ese desajuste es
-/// exactamente lo que rompe el listado en un repo de otra organización.
+/// The GitHub account `gh` is working with right now. It's global: it
+/// doesn't change with the folder, even though git does, and that mismatch is
+/// exactly what breaks the listing in a repo from another organisation.
 pub(crate) fn active_account(cwd: &str) -> Option<String> {
-    // `--active` en vez de leer la lista entera: con dos cuentas, cuál está
-    // activa no es la primera que sale, es la que lo diga.
+    // `--active` instead of reading the whole list: with two accounts, the
+    // active one isn't the first that shows up, it's the one marked as such.
     let status = gh_cmd(cwd, &["auth", "status", "--active"]).ok()?;
     account_in(&status)
 }
 
-/// La cuenta que nombra un `gh auth status --active`.
+/// The account named by a `gh auth status --active`.
 fn account_in(status: &str) -> Option<String> {
     let line = status.lines().find(|l| l.contains("Logged in to"))?;
     line.split("account ").nth(1)?.split_whitespace().next().map(str::to_string)
 }
 
-/// Lo que dice `gh` cuando el remoto no es un repositorio de GitHub al que se
-/// tenga acceso, en algo que se pueda leer. El resto pasa tal cual: traducir
-/// de más esconde el problema real.
+/// What `gh` says when the remote isn't a GitHub repository you have access
+/// to, in something readable. Everything else passes through as-is:
+/// over-translating hides the real problem.
 pub(crate) fn explain_gh_error(error: &str, account: Option<&str>) -> String {
-    // GitHub no deja juzgar lo tuyo, y lo dice con un 422 y una frase en
-    // inglés en medio del volcado. Comentar sí que deja, de ahí que sólo
-    // fallaran aprobar y pedir cambios.
+    // GitHub won't let you judge your own work, and says so with a 422 and an
+    // English sentence in the middle of the dump. Commenting is allowed, which
+    // is why only approving and requesting changes failed.
     if error.contains("your own pull request") {
         return match account {
             Some(user) => format!("GitHub no deja aprobar ni pedir cambios en un PR tuyo, y lo abriste con {user}"),
@@ -119,8 +119,8 @@ pub(crate) fn explain_gh_error(error: &str, account: Option<&str>) -> String {
         return error.to_string();
     };
     let name = rest.trim_start_matches('\'').split('\'').next().unwrap_or("").trim();
-    // Con la cuenta delante, el caso habitual se ve solo: `gh` es global y
-    // dos cuentas se pisan al saltar de un proyecto a otro.
+    // With the account up front, the usual case is self-evident: `gh` is global
+    // and two accounts step on each other when jumping between projects.
     match account {
         Some(user) => format!(
             "GitHub no encuentra {name} con la cuenta {user}: cámbiala con `gh auth switch` si el repo es de otra"
@@ -129,9 +129,9 @@ pub(crate) fn explain_gh_error(error: &str, account: Option<&str>) -> String {
     }
 }
 
-/// Un check de CI tal y como lo devuelve `statusCheckRollup`: GitHub mezcla
-/// ahí dos formas distintas (checks y commit statuses), de ahí que casi todo
-/// sea opcional.
+/// A CI check as `statusCheckRollup` returns it: GitHub mixes two different
+/// shapes there (checks and commit statuses), hence almost everything being
+/// optional.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
@@ -160,15 +160,15 @@ pub struct PrStatus {
     pub review_decision: Option<String>,
     #[serde(default)]
     pub status_check_rollup: Vec<PrCheck>,
-    /// Cómo van esos checks: se calcula aquí, no viene de GitHub, así que al
-    /// leer el JSON entra vacío y `status()` lo rellena.
+    /// How those checks are doing: computed here, not sent by GitHub, so it comes
+    /// in empty when reading the JSON and `status()` fills it in.
     #[serde(default)]
     pub checks: ChecksReport,
 }
 
-/// Cómo va un check. GitHub mezcla tres formas de decirlo: el resultado de un
-/// check ya terminado va en `conclusion`, el de un commit status en `state` y el
-/// de uno en marcha en `status`, así que se leen en ese orden.
+/// How a check is doing. GitHub mixes three ways of saying it: a finished
+/// check's result is in `conclusion`, a commit status's in `state` and a
+/// running one's in `status`, so they're read in that order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
@@ -180,8 +180,8 @@ pub enum CheckVerdict {
     Passed,
 }
 
-/// Lo que bloquea de verdad: un check que falló o que pide intervención. Un
-/// `action_required` no es "pasa": GitHub no deja mezclar con él.
+/// What really blocks: a check that failed or asks for action. An
+/// `action_required` isn't a "pass": GitHub won't let you merge with it.
 const FAILED: [&str; 6] = [
     "FAILURE",
     "ERROR",
@@ -222,17 +222,17 @@ pub fn check_verdict(check: &PrCheck) -> CheckVerdict {
     if is_pending {
         return CheckVerdict::Pending;
     }
-    // Lo que no se reconoce (SUCCESS, NEUTRAL, SKIPPED, vacío) no bloquea: más
-    // vale no pintar un aviso que inventarse uno.
+    // Anything unrecognised (SUCCESS, NEUTRAL, SKIPPED, empty) doesn't block:
+    // better not to show a warning than to make one up.
     CheckVerdict::Passed
 }
 
-/// Cómo van los checks de un PR: uno a uno y en total.
+/// How a PR's checks are doing: one by one and overall.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
 pub struct ChecksReport {
-    /// Un veredicto por check, en el mismo orden que llegaron.
+    /// One verdict per check, in the order they arrived.
     pub verdicts: Vec<CheckVerdict>,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub failed: u32,
@@ -255,8 +255,8 @@ pub fn checks_report(checks: &[PrCheck]) -> ChecksReport {
 const STATUS_FIELDS: &str =
     "state,title,url,number,baseRefName,isDraft,mergeable,reviewDecision,statusCheckRollup";
 
-/// El PR de la rama actual, o `None` si no hay ninguno o `gh` no está: no
-/// tener PR es lo normal, no un error.
+/// The current branch's PR, or `None` if there is none or `gh` is missing:
+/// having no PR is normal, not an error.
 pub fn status(cwd: &str) -> Result<Option<PrStatus>, String> {
     let Ok(out) = gh_cmd(cwd, &["pr", "view", "--json", STATUS_FIELDS]) else {
         return Ok(None);
@@ -269,7 +269,7 @@ pub fn status(cwd: &str) -> Result<Option<PrStatus>, String> {
     Ok(Some(status))
 }
 
-/// El PR de una rama cualquiera, en crudo. Igual que `status`: sin PR, `None`.
+/// Any branch's PR, raw. Same as `status`: no PR, `None`.
 pub fn view_branch(cwd: &str, branch: &str) -> Result<Option<Value>, String> {
     if !is_safe_branch(branch) {
         return Err(format!("unsafe branch: {branch}"));
@@ -286,8 +286,8 @@ pub fn view_branch(cwd: &str, branch: &str) -> Result<Option<Value>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Abre el PR. Si `gh` no puede (sin sesión, sin remoto), devuelve la URL de
-/// comparación para abrirla en el navegador en vez de dejarte sin nada.
+/// Opens the PR. If `gh` can't (no session, no remote), returns the compare
+/// URL to open in the browser instead of leaving you with nothing.
 pub fn create(cwd: &str, base: &str) -> Result<String, String> {
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));
@@ -331,8 +331,8 @@ pub fn discussion(cwd: &str, pr: u64) -> Result<Value, String> {
     Ok(json!({ "comments": comments, "reviews": reviews }))
 }
 
-/// El estado de los checks de CI del PR: nombre, resultado y a dónde ir a
-/// mirarlo cuando falla.
+/// The status of the PR's CI checks: name, result and where to go look
+/// when it fails.
 pub fn checks(cwd: &str, pr: u64) -> Result<Value, String> {
     gh_json(cwd, &["pr", "view", &pr.to_string(), "--json", "statusCheckRollup"])
         .map(|v| v.get("statusCheckRollup").cloned().unwrap_or_else(|| json!([])))
@@ -341,8 +341,8 @@ pub fn checks(cwd: &str, pr: u64) -> Result<Value, String> {
 /// Submits a review. Returns its URL.
 pub fn submit_review(cwd: &str, pr: u64, event: &str, body: &str) -> Result<String, String> {
     check_body(body)?;
-    // Lo que GitHub va a rechazar, dicho antes de ir: pedir cambios sin decir
-    // cuáles vuelve como un 422 pelado, sin explicación ninguna.
+    // What GitHub is going to reject, said before going: requesting changes
+    // without saying which comes back as a bare 422 with no explanation at all.
     if review_event(event) == "REQUEST_CHANGES" && body.trim().is_empty() {
         return Err("pedir cambios necesita un texto que diga cuáles".into());
     }
@@ -354,17 +354,17 @@ pub fn submit_review(cwd: &str, pr: u64, event: &str, body: &str) -> Result<Stri
         "--jq", ".html_url",
     ])
     .map(|url| url.trim().to_string())
-    // En cristiano: el porqué de que aprobar falle viene en inglés dentro de
-    // un 422, y sin traducirlo la tecla parecía no hacer nada.
+    // In plain words: why approving fails comes in English inside a 422, and
+    // without translating it the key seemed to do nothing.
     .map_err(|error| explain_review_error(&error, cwd))
 }
 
 // ── Issue comments (the PR conversation) ──────────────────────────────────────
 
-/// Por qué GitHub rechaza una review. Un 422 aquí sólo puede ser una cosa
-/// —juzgar lo tuyo—, porque lo otro que lo provoca, pedir cambios sin texto,
-/// ya se ha descartado antes de llamar. Y `gh` no cuenta el motivo: manda el
-/// código y se queda el cuerpo de la respuesta.
+/// Why GitHub rejects a review. A 422 here can only mean one thing
+/// —judging your own work—, because the other cause, requesting changes
+/// without text, was already ruled out before calling. And `gh` doesn't say
+/// why: it passes on the code and drops the response body.
 fn explain_review_error(error: &str, cwd: &str) -> String {
     let account = active_account(cwd);
     if !error.contains("HTTP 422") {
@@ -481,10 +481,10 @@ pub fn delete_review_comment(cwd: &str, pr: u64, id: u64) -> Result<(), String> 
 }
 
 /// Replies to an inline comment thread. Returns the reply's URL.
-/// Dónde cuelga GitHub las respuestas de un comentario de línea: del PR y del
-/// comentario, no del comentario suelto. Sin el número de PR en medio la ruta
-/// no existe, así que responder devolvía un 404 —y el escritorio, que llama
-/// aquí, tampoco podía.
+/// Where GitHub hangs a line comment's replies: under the PR and the
+/// comment, not under the bare comment. Without the PR number in between the
+/// route doesn't exist, so replying returned a 404 —and the desktop, which
+/// calls here, couldn't either.
 fn reply_endpoint(pr: u64, id: u64) -> String {
     format!("repos/{{owner}}/{{repo}}/pulls/{pr}/comments/{id}/replies")
 }
@@ -497,10 +497,10 @@ pub fn reply_review_comment(cwd: &str, pr: u64, id: u64, body: &str) -> Result<S
         .map(|url| url.trim().to_string())
 }
 
-/// El comentario que se deja sobre un fichero entero. GitHub no tiene sitio
-/// para eso en la conversación del PR, así que va como un comentario normal
-/// encabezado por la ruta — es lo que hace el botón del escritorio, y sin
-/// esto la CLI habría inventado otro formato para lo mismo.
+/// The comment left on a whole file. GitHub has no place for that in the
+/// PR conversation, so it goes as a normal comment headed by the path —
+/// that's what the desktop button does, and without this the CLI would
+/// have invented another format for the same thing.
 pub fn file_comment_body(path: &str, body: &str) -> String {
     format!("**{path}**\n\n{}", body.trim())
 }
@@ -540,9 +540,9 @@ mod tests {
 
     #[test]
     fn a_rejected_review_says_what_github_will_not_let_you_do() {
-        // Aprobar y pedir cambios fallaban y comentar no, que es justo lo que
-        // GitHub permite en un PR tuyo. `gh` sólo manda el código y se queda
-        // el cuerpo, donde viene el motivo, así que no hay frase que buscar.
+        // Approving and requesting changes failed and commenting didn't, which is
+        // exactly what GitHub allows on your own PR. `gh` only passes on the code
+        // and drops the body, where the reason is, so there's no phrase to look for.
         let said = super::explain_review_error("gh: Unprocessable Entity (HTTP 422)", "/repo");
 
         assert!(said.contains("un PR tuyo"), "{said}");
@@ -550,7 +550,7 @@ mod tests {
 
     #[test]
     fn asking_for_changes_without_saying_which_is_stopped_before_going() {
-        // Eso también vuelve como un 422 pelado, y tiene arreglo aquí mismo.
+        // That also comes back as a bare 422, and it can be fixed right here.
         let said = super::submit_review("/repo", 1, "request-changes", "  ").unwrap_err();
 
         assert!(said.contains("necesita un texto"), "{said}");
@@ -567,8 +567,8 @@ mod tests {
 
     #[test]
     fn a_reply_hangs_off_the_pr_and_the_comment() {
-        // La ruta sin el número de PR en medio no existe en GitHub: devolvía
-        // 404 y responder no llegaba a ninguna parte.
+        // The route without the PR number in between doesn't exist on GitHub: it
+        // returned 404 and replying went nowhere.
         assert_eq!(
             super::reply_endpoint(10, 3696467449),
             "repos/{owner}/{repo}/pulls/10/comments/3696467449/replies",
@@ -577,9 +577,9 @@ mod tests {
 
     #[test]
     fn a_repo_that_is_not_on_github_says_so_instead_of_quoting_graphql() {
-        // El stderr de gh dice "GraphQL: Could not resolve to a Repository",
-        // que en un raíl de veinticuatro columnas se corta antes de llegar a
-        // lo único que importa: que ese repo no está en GitHub.
+        // gh's stderr says "GraphQL: Could not resolve to a Repository",
+        // which on a twenty-four-column rail gets cut before reaching the only
+        // thing that matters: that repo isn't on GitHub.
         let raw = "GraphQL: Could not resolve to a Repository with the name 'irontec-comms/deitu'. (repository)";
 
         let said = super::explain_gh_error(raw, None);
@@ -599,9 +599,9 @@ mod tests {
 
     #[test]
     fn with_two_accounts_it_names_the_one_that_was_used() {
-        // `gh` tiene una cuenta activa global mientras que git cambia con la
-        // carpeta: en un repo de otra organización el listado falla sin decir
-        // por qué, y la cuenta es justamente el porqué.
+        // `gh` has one global active account while git changes with the folder:
+        // in a repo from another organisation the listing fails without saying
+        // why, and the account is precisely the why.
         let raw = "GraphQL: Could not resolve to a Repository with the name 'irontec-comms/deitu'. (repository)";
 
         let said = super::explain_gh_error(raw, Some("R0MADEV"));
@@ -612,7 +612,7 @@ mod tests {
 
     #[test]
     fn an_error_we_do_not_know_is_passed_through_untouched() {
-        // Traducir de más esconde el problema real.
+        // Over-translating hides the real problem.
         assert_eq!(super::explain_gh_error("gh: not logged in", None), "gh: not logged in");
     }
     use super::*;
@@ -643,7 +643,7 @@ mod tests {
     fn review_event_maps_the_three_github_events() {
         assert_eq!(review_event("approve"), "APPROVE");
         assert_eq!(review_event("REQUEST_CHANGES"), "REQUEST_CHANGES");
-        // Como lo escribe la ayuda de la CLI: se quedaba en un comentario.
+        // As the CLI's help spells it: it ended up as a comment.
         assert_eq!(review_event("request-changes"), "REQUEST_CHANGES");
         assert_eq!(review_event("COMMENT"), "COMMENT");
     }
@@ -692,8 +692,8 @@ mod tests {
 
     #[test]
     fn one_that_needs_a_person_is_not_passing() {
-        // GitHub no deja mezclar con un action_required: contarlo como que pasa
-        // es justo lo que no hay que hacer.
+        // GitHub won't let you merge with an action_required: counting it as a pass
+        // is exactly what must not happen.
         assert_eq!(check_verdict(&check(Some("ACTION_REQUIRED"), None, None)), CheckVerdict::Failed);
     }
 
@@ -702,7 +702,7 @@ mod tests {
         assert_eq!(check_verdict(&check(None, Some("PENDING"), None)), CheckVerdict::Pending);
         assert_eq!(check_verdict(&check(None, Some("EXPECTED"), None)), CheckVerdict::Pending);
         assert_eq!(check_verdict(&check(None, None, Some("IN_PROGRESS"))), CheckVerdict::Pending);
-        // Un conclusion vacío no tapa al status que sí dice algo.
+        // An empty conclusion doesn't hide a status that does say something.
         assert_eq!(check_verdict(&check(Some(""), None, Some("QUEUED"))), CheckVerdict::Pending);
     }
 

@@ -5,7 +5,7 @@ export interface ForeignKey {
   ref_column: string
 }
 
-/** Las relaciones agrupadas por tabla de origen, para pintar un chip por tabla. */
+/** The relations grouped by source table, to paint one chip per table. */
 export function groupRelations(relations: ForeignKey[]): Map<string, ForeignKey[]> {
   const byTable = new Map<string, ForeignKey[]>()
   relations.forEach(foreignKey => {

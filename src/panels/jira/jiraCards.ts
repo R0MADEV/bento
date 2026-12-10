@@ -1,7 +1,7 @@
 import type { JiraIssue } from './jiraClient'
 
-// Las tarjetas del tablero y los avatares de la barra de filtro. Solo dibujan:
-// qué pasa al pulsarlas lo decide quien las crea.
+// The board cards and the filter bar avatars. They only draw:
+// what happens on click is decided by whoever creates them.
 
 export interface JiraCardDeps {
   openIssue: (issue: JiraIssue) => void

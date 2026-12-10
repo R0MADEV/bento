@@ -35,21 +35,21 @@ function setup(over: { movedOn?: boolean } = {}) {
   return { dom, actions }
 }
 
-describe('reabrir una review guardada', () => {
+describe('reopening a saved review', () => {
   beforeEach(() => { mocks.askAi.mockReset() })
 
-  it('avisa de que la rama se movió desde que se hizo', async () => {
+  it('warns that the branch moved since it was made', async () => {
     const { dom, actions } = setup({ movedOn: true })
 
     await actions.openSavedReview()
 
-    // El informe se pinta ya; el aviso entra cuando se resuelve el sha, para
-    // no hacer esperar a la lectura por una llamada a git.
+    // The report is drawn right away; the warning comes in once the sha resolves, so
+    // reading does not wait on a git call.
     await vi.waitFor(() =>
       expect(dom.reviewDrawerBody.querySelector('.review-stale')?.textContent).toContain('abc1234'))
   })
 
-  it('no avisa cuando la review es del commit que hay', async () => {
+  it('does not warn when the review is for the current commit', async () => {
     const { dom, actions } = setup({ movedOn: false })
 
     await actions.openSavedReview()

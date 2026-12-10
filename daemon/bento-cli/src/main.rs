@@ -53,10 +53,10 @@ pub(crate) fn flag(args: &[String], name: &str) -> Option<String> {
         .cloned()
 }
 
-/// Los argumentos sueltos a partir de `from`. `with_value` dice qué opciones
-/// se llevan por delante lo siguiente: sin esa lista no hay forma de saber si
-/// `--force uno.txt` son dos cosas o una, y el valor de un `--cwd` acababa
-/// colándose como si fuera un fichero.
+/// The loose arguments from `from` onward. `with_value` says which options
+/// consume the next one: without that list there's no way to know whether
+/// `--force one.txt` is two things or one, and the value of a `--cwd` ended
+/// up sneaking in as if it were a file.
 pub(crate) fn positional<'a>(args: &'a [String], from: usize, with_value: &[&str]) -> Vec<&'a String> {
     let mut out = Vec::new();
     let mut index = from;
@@ -84,8 +84,8 @@ mod tests {
 
     #[test]
     fn an_option_takes_its_value_with_it() {
-        // El fallo que esto guarda: `--cwd /repo` dejaba `/repo` como si fuera
-        // un fichero, y el comando lo trataba como tal.
+        // The bug this guards against: `--cwd /repo` left `/repo` as if it were
+        // a file, and the command treated it as one.
         let args = args(&["tasks", "fixup", "--cwd", "/repo", "uno.txt"]);
         assert_eq!(positional(&args, 2, VALUE_FLAGS), vec!["uno.txt"]);
     }

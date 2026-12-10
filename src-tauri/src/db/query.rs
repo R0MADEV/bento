@@ -1,6 +1,6 @@
-//! Construir el SQL que el panel enseña y ejecuta. La lógica vive en
-//! `bento_db::query`: entrecomillar un nombre o escapar un literal es lo
-//! último que conviene tener escrito dos veces.
+//! Building the SQL the panel shows and runs. The logic lives in
+//! `bento_db::query`: quoting a name or escaping a literal is the last
+//! thing worth having written twice.
 
 use bento_db::query::{self, Engine, PreparedQuery};
 use bento_db::ForeignKey;
@@ -23,7 +23,7 @@ pub fn db_sql_relations(
     query::relation_query(engine(&kind)?, &table, &foreign_keys)
 }
 
-/// `None` cuando esas tablas no están conectadas por sus relaciones.
+/// `None` when those tables are not connected by their relations.
 #[tauri::command]
 pub fn db_sql_join(
     kind: String,
@@ -54,7 +54,7 @@ pub fn db_sql_set_null(
     query::set_null_statement(engine(&kind)?, &db, &table, &column, &wheres)
 }
 
-/// Le pone al SELECT su LIMIT de seguridad y lo adapta al motor.
+/// Gives the SELECT its safety LIMIT and adapts it to the engine.
 #[tauri::command]
 pub fn db_sql_prepare(
     kind: String,

@@ -1,5 +1,5 @@
-//! `bento agent`: lanzar un agente en su PTY, listar los que hay abiertos,
-//! engancharse a uno, y ver o retomar las sesiones que dejó en disco.
+//! `bento agent`: launch an agent in its PTY, list the open ones,
+//! attach to one, and view or resume the sessions it left on disk.
 
 use serde_json::{json, Value};
 
@@ -24,8 +24,8 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             Some(id) => attach::attach(id).await,
             None => { eprintln!("{}", crate::i18n::t("uso: bento agent attach <id>")); Ok(()) }
         },
-        // Las sesiones se leen del disco (cada agente las deja en su sitio),
-        // así que esto no pasa por el daemon; retomar una sí, que abre un PTY.
+        // Sessions are read from disk (each agent leaves them in its own place),
+        // so this doesn't go through the daemon; resuming one does, since it opens a PTY.
         Some("sessions") => {
             let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
             print_sessions(&bento_sessions::list(&cwd, claude_config_dir(args).as_deref()));
@@ -78,8 +78,8 @@ fn with_claude_config_dir(mut open: Value, config_dir: Option<String>) -> Value 
     open
 }
 
-/// Una sesión por línea: qué agente, cuándo se tocó por última vez y su id, que
-/// es lo que hay que copiar para `bento agent resume`.
+/// One session per line: which agent, when it was last touched and its id, which
+/// is what you copy for `bento agent resume`.
 fn print_sessions(sessions: &[bento_sessions::Session]) {
     if sessions.is_empty() {
         println!("{}", t("(sin sesiones que retomar)"));
@@ -90,8 +90,8 @@ fn print_sessions(sessions: &[bento_sessions::Session]) {
     }
 }
 
-/// Cuánto hace, en corto. Sin fecha exacta: para elegir sesión basta con saber
-/// si fue hace un rato o la semana pasada.
+/// How long ago, briefly. No exact date: to pick a session it's enough to know
+/// whether it was a while ago or last week.
 fn ago(updated_at: u64) -> String {
     if updated_at == 0 {
         return "?".into();

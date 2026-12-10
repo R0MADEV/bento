@@ -1,4 +1,4 @@
-// Preguntar sobre una review ya hecha: el chat de seguimiento.
+// Asking about a finished review: the follow-up chat.
 let askSse=null;
 
 function showChat(){

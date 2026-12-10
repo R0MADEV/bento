@@ -1,6 +1,6 @@
-//! El cliente del daemon: conectar, reenviar su salida al frontend, y
-//! arrancar o reemplazar el proceso del daemon cuando hace falta. Aquí no hay
-//! comandos de Tauri, solo la conversación con el daemon.
+//! The daemon client: connecting, forwarding its output to the frontend, and
+//! starting or replacing the daemon process when needed. There are no Tauri
+//! commands here, only the conversation with the daemon.
 
 // Terminals live in the bento-daemon (out-of-process) so they survive the app
 // closing and can be shared with the CLI and the phone. This module is a thin

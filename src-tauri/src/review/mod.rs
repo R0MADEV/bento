@@ -1,6 +1,6 @@
-//! Los comandos de review que expone la app: checkpoints, prompts y el
-//! contexto de rama. La lógica vive en `worktree` y en la crate compartida
-//! `bento-review`.
+//! The review commands the app exposes: checkpoints, prompts and the
+//! branch context. The logic lives in `worktree` and in the shared
+//! `bento-review` crate.
 
 pub mod run;
 mod worktree;
@@ -63,8 +63,8 @@ pub fn review_moved_on(cwd: String, branch: String, commit: String) -> bool {
     bento_review::checkpoints::moved_on_since(&cwd, &branch, Some(&commit))
 }
 
-/// Los perfiles de terminal, del almacén que comparte con el daemon: el shell
-/// que eliges aquí es con el que abre el móvil.
+/// The terminal profiles, from the store shared with the daemon: the shell
+/// picked here is the one the phone opens with.
 #[tauri::command]
 pub fn terminal_profiles_get() -> Vec<bento_core::profiles::Profile> {
     bento_core::profiles::list()
@@ -135,8 +135,8 @@ pub fn review_file_tree(paths: Vec<String>) -> Vec<bento_review::file_tree::Tree
     bento_review::file_tree::tree(&paths)
 }
 
-/// Los archivos ya revisados de un proyecto y una rama, del almacén que
-/// comparten el daemon y la CLI: marcarlos en un cliente y seguir en otro.
+/// A project and branch's already-reviewed files, from the store the daemon
+/// and the CLI share: mark them in one client and carry on in another.
 #[tauri::command]
 pub fn review_viewed_get(cwd: String, base: String) -> Vec<String> {
     // `base` is the branch the desktop reviews: the key every client uses.
@@ -148,15 +148,15 @@ pub fn review_viewed_set(cwd: String, base: String, paths: Vec<String>) -> Resul
     bento_review::viewed::set_of_review(&cwd, Some(&base), None, &paths)
 }
 
-/// Las conversaciones de un PR con su marca de resuelto, la de GitHub: la ve
-/// todo el equipo, a diferencia de una nota que cada cliente se guarde.
+/// A PR's conversations with their resolved mark, GitHub's own: the whole
+/// team sees it, unlike a note each client keeps to itself.
 #[tauri::command]
 pub fn review_pr_threads(cwd: String, pr: u64) -> Result<serde_json::Value, String> {
     bento_review::threads::review_threads(&cwd, pr)
 }
 
-/// Resuelve la conversación de un comentario, o la reabre. Por el comentario,
-/// que es lo que conoce el panel: GitHub resuelve hilos, no comentarios.
+/// Resolves a comment's conversation, or reopens it. By the comment, which
+/// is what the panel knows: GitHub resolves threads, not comments.
 #[tauri::command]
 pub fn review_pr_thread_resolve(cwd: String, pr: u64, comment_id: u64, resolved: bool) -> Result<(), String> {
     let threads = bento_review::threads::review_threads(&cwd, pr)?;
@@ -177,8 +177,8 @@ pub fn review_checkpoint_delete(cwd: String, base: String, run_id: Option<String
     bento_review::checkpoints::delete_checkpoint(&cwd, &base, run_id.as_deref())
 }
 
-/// El documento de la review, con quién falló y con quién se sigue hablando.
-/// Todo vive en `bento_review::report`, compartido con el daemon y el CLI.
+/// The review's document, with who failed and who the talk carries on with.
+/// It all lives in `bento_review::report`, shared with the daemon and the CLI.
 #[tauri::command]
 pub fn review_build_document(
     meta: bento_review::report::ReviewDocumentMeta,
@@ -195,14 +195,15 @@ pub fn review_follow_up_session(
     bento_review::report::follow_up_session(&runs, count)
 }
 
-/// Lo primero que lee el agente: de dónde sale el cambio y qué ficheros toca.
+/// The first thing the agent reads: where the change comes from and which
+/// files it touches.
 #[tauri::command]
 pub fn review_build_overview(input: bento_review::report::OverviewInput) -> String {
     bento_review::report::build_overview(&input)
 }
 
-/// Si un fallo del agente merece un reintento. La lista de fallos pasajeros
-/// estaba duplicada en TypeScript y ya había divergido.
+/// Whether an agent failure deserves a retry. The list of transient failures
+/// was duplicated in TypeScript and had already drifted.
 #[tauri::command]
 pub fn review_is_retryable(message: String) -> bool {
     bento_review::agents::is_retryable(&message)

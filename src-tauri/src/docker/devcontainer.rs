@@ -1,5 +1,5 @@
-//! Los comandos del devcontainer. Toda la lógica —recetas, parcheo de JSON,
-//! aislamiento y descubrimiento de puertos— vive en `bento_docker::devcontainer`.
+//! The devcontainer commands. All the logic (recipes, JSON patching,
+//! isolation and port discovery) lives in `bento_docker::devcontainer`.
 
 pub use bento_docker::devcontainer::*;
 

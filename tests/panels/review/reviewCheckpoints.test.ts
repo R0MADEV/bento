@@ -26,23 +26,23 @@ describe('loadReviewCheckpoint', () => {
   })
 })
 
-describe('el historial guardado', () => {
-  it('lista las reviews del proyecto, no las de la rama', async () => {
-    // Una review corrida desde la TUI se archiva bajo la base y otra desde el
-    // escritorio bajo la rama: por proyecto salen las dos.
+describe('the saved history', () => {
+  it("lists the project's reviews, not the branch's", async () => {
+    // A review run from the TUI is archived under the base and one from the
+    // desktop under the branch: by project both come out.
     const metas = [{ base: 'main', saved_at: '2026-08-27T09:00:00Z', resumable: true }]
     mocks.invoke.mockImplementation(async (cmd: string) => (cmd === 'review_checkpoints_list' ? metas : null))
 
     await expect(listReviewCheckpoints('/repo')).resolves.toEqual(metas)
   })
 
-  it('devuelve una lista vacía si el comando falla, en vez de romper el panel', async () => {
+  it('returns an empty list if the command fails, instead of breaking the panel', async () => {
     mocks.invoke.mockImplementation(async () => { throw new Error('sin daemon') })
 
     await expect(listReviewCheckpoints('/repo')).resolves.toEqual([])
   })
 
-  it('abre el run que le pides, no el más nuevo de la rama', async () => {
+  it("opens the run you ask for, not the branch's newest", async () => {
     const calls: unknown[] = []
     mocks.invoke.mockImplementation(async (cmd: string, args?: unknown) => {
       calls.push(args)
@@ -54,7 +54,7 @@ describe('el historial guardado', () => {
     expect(calls[0]).toMatchObject({ cwd: '/repo', base: 'feat/a', runId: 'run-2' })
   })
 
-  it('borra nombrando el run, que es lo que alcanza al fichero', async () => {
+  it('deletes by naming the run, which is what reaches the file', async () => {
     const calls: unknown[] = []
     mocks.invoke.mockImplementation(async (_cmd: string, args?: unknown) => { calls.push(args); return null })
 

@@ -107,7 +107,7 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
 
   const ghBranch = (b: string): string => b.replace(/^[^/]+\//, '')
 
-  /// Los comentarios cuyo hilo GitHub da por resuelto.
+  /// The comments whose thread GitHub considers resolved.
   /// The core says which (`bento_review::threads::resolved_comment_ids`).
   const resolvedCommentIds = async (): Promise<Set<number>> => {
     const ids = await invoke<number[]>('review_resolved_comments', {
@@ -124,8 +124,8 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
       // changed since keeps the line it was written on.
       const anchored = raw.map(c => ({ ...c, line: c.anchor ?? c.line }))
       state.setExistingComments(anchored.filter(c => c.line != null))
-      // Cuáles están resueltos lo dice GitHub, por conversación: es su marca y
-      // la ve todo el equipo.
+      // GitHub says which are resolved, per conversation: it's its mark and
+      // the whole team sees it.
       state.setResolvedComments(await resolvedCommentIds())
     } catch { state.setExistingComments([]) }
   }
@@ -156,8 +156,8 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
       const lastFiles = (await loadPatchFiles(raw)) as ReviewChangeFile[]
       state.setLastFiles(lastFiles)
       state.setTotalFiles(lastFiles.length)
-      // Antes de pintar: las casillas de "ya revisado" salen de esto, y ahora
-      // vienen del almacén compartido en vez del navegador.
+      // Before painting: the "already reviewed" checkboxes come from this, and now
+      // they come from the shared store instead of the browser.
       await state.loadViewedFiles()
       state.updateViewedCounter()
       state.renderFiles()
@@ -197,8 +197,8 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
         const stateBadge = renderReviewPrStateBadge(pr.state, pr.mergedAt, 'review-pr-state')
         if (stateBadge) prMetaEl.append(stateBadge)
 
-        // Cómo van los checks lo decide `bento_review::pr`; aquí solo se elige
-        // qué se pinta con ese recuento.
+        // How the checks are doing is decided by `bento_review::pr`; here we only
+        // pick what gets painted with that count.
         const report = await prCheckReport(statusRollup)
         const ci = ciStateOf(report)
         if (ci) {

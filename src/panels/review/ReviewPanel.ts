@@ -201,7 +201,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     commentStatus.className = `review-comment-status ${isError ? 'review-comment-err' : 'review-comment-ok'}`
     setTimeout(() => { commentStatus.textContent = ''; commentStatus.className = 'review-comment-status' }, isError ? 5000 : 3000)
   }
-  // ── Estado local, navegación y checks ─────────────────────────────────────
+  // ── Local state, navigation and checks ────────────────────────────────────
   const { getViewedFiles, loadViewedFiles, setFileViewed, updateViewedCounter } =
     buildReviewLocalState({
       repoPath: () => repoPath,
@@ -224,8 +224,8 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     repoPath: () => repoPath,
     currentPrNumber: () => currentPrNumber,
     isResolved: (id: number) => resolvedComments.has(id),
-    // A GitHub: resolver una conversación es una marca suya, que ve todo el
-    // equipo, y no una nota que cada cliente se guarde por su cuenta.
+    // To GitHub: resolving a conversation is its own mark, which the whole
+    // team sees, and not a note each client keeps on its own.
     setResolved: (id: number, resolved: boolean) => {
       void invoke('review_pr_thread_resolve', {
         cwd: repoPath, pr: currentPrNumber, commentId: id, resolved,

@@ -1,10 +1,10 @@
-//! El worktree aislado en el que corre una review: crear uno para una rama,
-//! espejar en él lo que hay sin commitear, dejarlo de solo lectura mientras el
-//! agente mira, y soltarlo al terminar. Y el snapshot con el que se comprueba
-//! que el repo no cambió por debajo mientras duraba.
+//! The isolated worktree a review runs in: create one for a branch,
+//! mirror the uncommitted changes into it, keep it read-only while the
+//! agent looks, and release it when done. Plus the snapshot used to check
+//! that the repo didn't change underneath while it lasted.
 //!
-//! Compartido: hasta ahora solo lo tenía la app de escritorio, así que una
-//! review desde el TUI o desde el móvil corría sobre el árbol de trabajo vivo.
+//! Shared: until now only the desktop app had it, so a review
+//! from the TUI or the phone ran on the live working tree.
 
 use std::collections::{hash_map::DefaultHasher, HashSet};
 use std::fs;
@@ -14,12 +14,12 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 
-/// Un sufijo distinto por worktree: dos reviews de la misma rama a la vez no
-/// pueden compartir carpeta. Nanosegundos + el id del proceso basta y evita
-/// arrastrar `uuid` a esta crate.
+/// A different suffix per worktree: two reviews of the same branch at once
+/// can't share a folder. Nanoseconds + the process id is enough and avoids
+/// dragging `uuid` into this crate.
 fn unique_suffix() -> String {
-    // El reloj no basta: dos llamadas seguidas pueden caer en el mismo
-    // nanosegundo y acabar peleándose por la misma carpeta.
+    // The clock isn't enough: two calls in a row can land on the same
+    // nanosecond and end up fighting over the same folder.
     static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -42,7 +42,7 @@ pub struct ReviewBranchContext {
 static BRANCH_CONTEXT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 
-/// `git` en el repo indicado, con su stderr como error.
+/// `git` in the given repo, with its stderr as the error.
 pub fn git_output(repo: &Path, args: &[&str]) -> Result<String, String> {
     let output = Command::new("git")
         .args(args)

@@ -72,9 +72,9 @@ const FOCUSED: Style = Style::new().fg(Color::Indexed(4));
 const DIM: Style = Style::new().fg(Color::DarkGray);
 
 fn draw_browse(frame: &mut ratatui::Frame, area: Rect, review: &ReviewState, sidebar_width: u16, resizing: bool) {
-    // El cuadro de texto se queda con las tres últimas líneas en vez de
-    // pintarse encima: como capa tapaba las últimas filas de la lista y la
-    // franja del PR, que es justo lo que estás mirando al comentar.
+    // The text box takes the last three lines instead of being drawn
+    // on top: as an overlay it covered the list's last rows and the PR
+    // band, which is exactly what you're looking at while commenting.
     let [area, bottom] = Layout::vertical([
         Constraint::Min(1),
         Constraint::Length(input_height(review)),
@@ -125,14 +125,14 @@ fn draw_browse(frame: &mut ratatui::Frame, area: Rect, review: &ReviewState, sid
         review.drawer_max.set(max);
     }
 
-    // Cualquier cuadro de texto abierto se pinta. Solo se pintaba el del
-    // contexto, así que al abrir el buscador las teclas se iban a un campo
-    // invisible: ni cursor, ni caja, ni las flechas moviendo nada. Se ve
-    // exactamente igual que un panel colgado.
-    // El PR abierto tiene su caja aunque no estés escribiendo todavía: la de
-    // abajo del escritorio, con sus botones convertidos en teclas.
-    // Con un PR abierto, los botones se llevan la última línea: son los del
-    // escritorio, con su tecla escrita y pulsables como todo lo demás.
+    // Any open text box gets drawn. Only the context one used to be, so
+    // opening the search sent keys to an invisible field: no cursor, no
+    // box, no arrows moving anything. It looks exactly like a hung
+    // panel.
+    // The open PR has its box even if you're not typing yet: the one at
+    // the bottom on the desktop, with its buttons turned into keys.
+    // With a PR open, the buttons take the last line: they're the desktop's,
+    // with their key written out and clickable like everything else.
     let [bottom, buttons] = Layout::vertical([
         Constraint::Min(0),
         Constraint::Length(u16::from(review.current_pr.is_some())),
@@ -181,8 +181,8 @@ fn draw_sidebar(frame: &mut ratatui::Frame, review: &ReviewState, area: ratatui:
     .render(frame, area);
 }
 
-/// El texto partido por palabras en líneas de `width` columnas. Una palabra
-/// más larga que el raíl se parte donde toque: peor es no verla.
+/// The text word-wrapped into lines of `width` columns. A word longer
+/// than the rail is split wherever it falls: not seeing it is worse.
 pub(super) fn wrapped(text: &str, width: u16) -> Vec<String> {
     let width = usize::from(width).max(1);
     let mut lines = vec![String::new()];
@@ -198,7 +198,7 @@ pub(super) fn wrapped(text: &str, width: u16) -> Vec<String> {
         }
         lines.push(word.to_string());
     }
-    // Una palabra sola más ancha que el raíl se trocea al final, ya colocada.
+    // A single word wider than the rail is chopped at the end, once placed.
     let mut pieces = Vec::new();
     for line in lines {
         let chars: Vec<char> = line.chars().collect();
@@ -216,8 +216,8 @@ pub(crate) fn sidebar_rows(review: &ReviewState) -> (String, Vec<SidebarItem>, u
     match review.sidebar_tab {
         SidebarTab::Projects => (
             format!("[o] {}", short_path(&review.browse_path.display().to_string(), 18)),
-            // El punto verde marca las que son repositorios: elegir una que no
-            // lo es no lleva a ninguna parte, y así se ve antes de intentarlo.
+            // The green dot marks the ones that are repositories: picking one that
+            // isn't leads nowhere, and this way you see it before trying.
             folder_rows(review),
             review.projects_selected,
         ),
@@ -262,8 +262,8 @@ fn pr_rows(review: &ReviewState) -> Vec<SidebarItem> {
 /// A framed box in the panel's own style, for the places that need a `Block`
 /// rather than `Pane`'s inner area — an input, or a paragraph that scrolls.
 /// Square, undimmed borders here read as a different application.
-/// Si lo que dice el estado del PR es que algo ha fallado. El rojo es para
-/// eso: "comentando las líneas 12-20" salía como si hubiera ido mal.
+/// Whether the PR status says something has failed. Red is for
+/// that: "commenting lines 12-20" used to come out as if it had gone wrong.
 pub(super) fn status_is_failure(status: &str) -> bool {
     // Said in the user's language: "could not…" in English.
     status.starts_with(t("no se pudo")) || status.starts_with("error")
@@ -278,18 +278,18 @@ fn pane_block(title: &str) -> Block<'static> {
 }
 
 fn draw_file_browser(frame: &mut ratatui::Frame, review: &ReviewState, area: ratatui::layout::Rect, resizing: bool) {
-    // El ancho de dentro del marco: las dos columnas se reparten eso.
+    // The width inside the frame: the two columns share that.
     let inner_width = area.width.saturating_sub(2);
     let visible = review.visible_files();
     let total = review.pane_rows_len();
     let inner = Pane {
         title: &tf("ARCHIVOS {shown}/{total} · {reviewed} revisados", &[("shown", &visible.len()), ("total", &review.files.len()), ("reviewed", &review.reviewed.len())]),
-        // En modo tamaño el pie dice qué hacen las flechas, porque dejan de
-        // mover la selección.
+        // In size mode the footer says what the arrows do, because they stop
+        // moving the selection.
         hint: match (resizing, review.selected_comment().is_some()) {
             (true, _) => t("MODO TAMAÑO · ←/→ raíl · ↑/↓ informe · s o Esc salir"),
-            // Sobre un comentario, lo que se puede hacer con él: son los
-            // botones que el escritorio pone al lado de la burbuja.
+            // Over a comment, what you can do with it: they're the
+            // buttons the desktop puts next to the bubble.
             (false, true) => t("? atajos · Enter responder · e editar · d borrar · espacio resolver"),
             (false, false) => crate::tui::shortcuts::hint(crate::tui::shortcuts::Place::Review),
         },
@@ -301,9 +301,9 @@ fn draw_file_browser(frame: &mut ratatui::Frame, review: &ReviewState, area: rat
         draw_keys(frame, inner);
         return;
     }
-    // La barra se queda con la primera línea de dentro del marco y, con un PR
-    // abierto, su franja con la última: el título y la CI van debajo de los
-    // archivos, como en el escritorio, y no en una columna que los tape.
+    // The bar takes the first line inside the frame and, with a PR
+    // open, its band takes the last: the title and CI go under the
+    // files, as on the desktop, and not in a column that covers them.
     let strip = u16::from(!review.pr_summary.is_empty());
     let [bar, rest, pr] = Layout::vertical([
         Constraint::Length(1),
@@ -313,22 +313,22 @@ fn draw_file_browser(frame: &mut ratatui::Frame, review: &ReviewState, area: rat
     .areas(inner);
     frame.render_widget(Paragraph::new(filter_bar(review)), bar);
 
-    // Sólo se arman las filas que caben en pantalla. Se armaban todas: con los
-    // sesenta y seis ficheros abiertos son trece mil, de las que se ven
-    // cuarenta, y cada una lleva su resaltado — el desplazamiento iba a
-    // tirones porque cada tecla repintaba el diff entero.
+    // Only the rows that fit on screen are built. All of them used to be: with
+    // the sixty-six files open that's thirteen thousand, of which forty are
+    // visible, and each carries its highlighting — scrolling was jerky
+    // because every key redrew the whole diff.
     let height = super::mouse::list_height(review, area);
     let first = review.scroll_offset(review.files_selected, height, total);
-    // Sólo las que caben: armarlas copia cada línea de cada diff abierto.
+    // Only the ones that fit: building them copies every line of every open diff.
     let rows = review.pane_rows_window(first, height);
-    // Guardada para el ratón: traducir una fila de la pantalla a una de la
-    // lista necesita saber por dónde empieza lo que se ve.
+    // Kept for the mouse: translating a screen row into a list row
+    // needs to know where the visible part starts.
     review.files_offset.set(first);
     let items: Vec<ListItem> = match rows.is_empty() {
         true => vec![ListItem::new(tf("Sin archivos ({filter}) respecto a {base}.", &[("filter", &super::format::filter_label(review.file_filter)), ("base", &review.base)]))],
         false => {
-            // Una vez por frame, no una por fila: preguntarlo por fila
-            // reconstruye las filas cada vez.
+            // Once per frame, not once per row: asking per row
+            // rebuilds the rows every time.
             let marks = super::rows::Marks::of(review);
             let mut items = Vec::new();
             for (offset, row) in rows.iter().enumerate() {
@@ -349,8 +349,8 @@ fn draw_file_browser(frame: &mut ratatui::Frame, review: &ReviewState, area: rat
         .highlight_style(Style::default().add_modifier(ratatui::style::Modifier::REVERSED));
     frame.render_stateful_widget(list, rest, &mut state);
     if strip > 0 {
-        // Lo último que ha pasado con el PR gana a su ficha: enviar algo y no
-        // ver nada es no saber si ha salido, y así un fallo pasa inadvertido.
+        // The latest thing that happened to the PR beats its card: sending something
+        // and seeing nothing means not knowing whether it went out, and a failure goes unnoticed.
         let (text, style) = match review.pr_status.is_empty() {
             true => (review.pr_summary.clone(), FOCUSED),
             false => (
@@ -366,19 +366,19 @@ fn draw_file_browser(frame: &mut ratatui::Frame, review: &ReviewState, area: rat
 }
 
 
-/// Qué cuadro está abierto en la vista principal, si hay alguno.
-/// Las líneas que se lleva el cuadro de texto. Con un PR abierto está puesto
-/// desde el principio, como la caja de comentario del escritorio: si sólo
-/// apareciera al pulsar, no habría forma de saber que se puede comentar.
+/// Which box is open in the main view, if any.
+/// The lines the text box takes. With a PR open it's there
+/// from the start, like the desktop's comment box: if it only
+/// appeared on a keypress, there'd be no way to know you can comment.
 pub(super) fn input_height(review: &ReviewState) -> u16 {
     let box_lines = u16::from(browse_input_label(review).is_some() || review.current_pr.is_some());
-    // Y una línea más para los botones, que sólo tiene el PR.
+    // And one more line for the buttons, which only the PR has.
     let buttons = u16::from(review.current_pr.is_some());
     box_lines * 3 + buttons
 }
 
-/// Qué dice el cuadro de texto abierto. Sin él, las teclas se van a un campo
-/// invisible y el panel se lee como colgado.
+/// What the open text box says. Without it, keys go to an invisible
+/// field and the panel reads as hung.
 fn browse_input_label(review: &ReviewState) -> Option<&'static str> {
     match review.input_purpose {
         Some(InputPurpose::Context) => Some(t("Contexto para la review (Enter guardar, Esc cancelar)")),
@@ -391,8 +391,8 @@ fn browse_input_label(review: &ReviewState) -> Option<&'static str> {
         Some(InputPurpose::PrReview("APPROVE")) => Some(t("Aprobar — texto opcional (Enter enviar, Esc cancelar)")),
         Some(InputPurpose::PrReview("REQUEST_CHANGES")) => Some(t("Pedir cambios — texto (Enter enviar, Esc cancelar)")),
         Some(InputPurpose::PrReview(_)) => Some(t("Comentario de review (Enter enviar, Esc cancelar)")),
-        // El comentario de una línea tiene su caja bajo la línea, dentro del
-        // diff: aquí abajo saldría por duplicado.
+        // A line comment has its box under the line, inside the
+        // diff: down here it would show up twice.
         Some(InputPurpose::InlineComment(_)) => None,
         Some(InputPurpose::CommentReply(_)) => Some(t("Responder al comentario (Enter enviar, Esc cancelar)")),
         Some(InputPurpose::CommentEdit(_)) => Some(t("Corregir el comentario (Enter guardar, Esc cancelar)")),
@@ -406,8 +406,8 @@ pub(super) mod tests {
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
 
-    /// La pantalla ya pintada, en texto. La usan también las pruebas del
-    /// panel: comprobar contra lo que se pinta es lo único que ve un descuadre.
+    /// The already drawn screen, as text. The panel tests use it
+    /// too: checking against what's drawn is the only thing that catches a misalignment.
     pub(in crate::tui::review) fn screen(review: &ReviewState, width: u16, height: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| draw(frame, frame.area(), review, 24, false)).unwrap();
@@ -445,8 +445,8 @@ pub(super) mod tests {
 
     #[test]
     fn the_search_box_is_painted_so_the_panel_does_not_look_frozen() {
-        // Sin caja ni cursor, las teclas se van a un campo invisible y el panel
-        // se lee como colgado: fue exactamente lo que pasó.
+        // Without a box or cursor, keys go to an invisible field and the panel
+        // reads as hung: that's exactly what happened.
         let mut review = ReviewState::new("/repo".to_string());
         review.input_purpose = Some(InputPurpose::FileSearch);
         review.input = "engine".to_string();
@@ -459,8 +459,8 @@ pub(super) mod tests {
 
     #[test]
     fn approving_a_pr_paints_its_box_in_the_panel() {
-        // Aprobar y pedir cambios se hacían en una pantalla aparte que ya no
-        // existe: si su cuadro no se pinta aquí, la tecla no hace nada visible.
+        // Approving and requesting changes used to happen on a separate screen that no
+        // longer exists: if its box isn't drawn here, the key does nothing visible.
         let mut review = ReviewState::new("/repo".to_string());
         review.current_pr = Some(291);
         review.input_purpose = Some(InputPurpose::PrReview("APPROVE"));

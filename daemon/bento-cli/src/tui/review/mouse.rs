@@ -1,5 +1,5 @@
-//! El panel de archivos visto desde el ratón: en qué chip o en qué fila cayó
-//! un clic. El raíl y el cajón ya se manejaban con el ratón; esto es lo que
+//! The files panel as seen from the mouse: which chip or row a click
+//! landed on. The rail and the drawer already handled the mouse; this is what
 
 use ratatui::layout::Rect;
 
@@ -7,17 +7,17 @@ use crossterm::event::{Event, MouseButton, MouseEvent, MouseEventKind};
 
 use super::ReviewState;
 
-/// Dónde cayó un clic dentro del panel de archivos.
+/// Where a click landed inside the files panel.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum FileClick {
-    /// Uno de los cuatro filtros, por su posición en la barra.
+    /// One of the four filters, by its position in the bar.
     Chip(usize),
-    /// Una fila de la lista, contando desde la primera que se ve.
+    /// A list row, counting from the first visible one.
     Row(usize),
 }
 
-/// La primera línea de dentro del marco es la barra de filtros; la lista
-/// empieza justo debajo.
+/// The first line inside the frame is the filter bar; the list
+/// starts right below it.
 const BAR_ROW: u16 = 1;
 
 pub(super) fn file_click(review: &ReviewState, column: u16, row: u16, area: Rect) -> Option<FileClick> {
@@ -31,8 +31,8 @@ pub(super) fn file_click(review: &ReviewState, column: u16, row: u16, area: Rect
     Some(FileClick::Row(usize::from(row - BAR_ROW - 1)))
 }
 
-/// En qué chip cae una columna de la barra. Las etiquetas llevan el recuento,
-/// así que su ancho cambia: se miden como se pintan, no con posiciones fijas.
+/// Which chip a bar column falls on. The labels carry the count,
+/// so their width changes: they're measured as drawn, not with fixed positions.
 fn chip_at(review: &ReviewState, column: u16) -> Option<usize> {
     for (index, (start, end)) in super::rows::chip_ranges(review).into_iter().enumerate() {
         let is_inside = column >= start && column < end;
@@ -43,25 +43,25 @@ fn chip_at(review: &ReviewState, column: u16) -> Option<usize> {
     None
 }
 
-/// El alto de la lista dentro del panel: menos los dos bordes del marco, la
-/// barra de filtros y, con un PR abierto, su franja. El dibujo y el ratón
-/// tienen que contar igual o el clic marca la fila de al lado.
+/// The list's height inside the panel: minus the frame's two borders, the
+/// filter bar and, with a PR open, its band. Drawing and mouse
+/// have to count the same or the click marks the neighbouring row.
 pub(in crate::tui) fn list_height(review: &ReviewState, area: Rect) -> usize {
     let strip = u16::from(!review.pr_summary.is_empty());
     usize::from(area.height.saturating_sub(3).saturating_sub(strip))
 }
 
 impl ReviewState {
-    /// La primera fila que se ve, con la marcada a media altura: leyendo un
-    /// diff lo que importa es lo que hay alrededor de la línea en la que
-    /// estás. Al principio y al final se va hasta donde haya, que dejar media
-    /// pantalla en blanco para centrarla sería peor.
+    /// The first visible row, with the marked one at mid-height: reading a
+    /// diff what matters is what's around the line you're
+    /// on. At the start and end it goes as far as there is, since leaving half
+    /// the screen blank to centre it would be worse.
     pub(in crate::tui) fn scroll_offset(&self, selected: usize, height: usize, rows: usize) -> usize {
         let height = height.max(1);
         let last = rows.saturating_sub(height);
-        // Mientras arrastras, la vista se queda quieta: si se recentra, la
-        // lista se mueve bajo el ratón y el bloque que estás señalando deja de
-        // ser el que sueltas. Sólo la sigue si el cursor se sale.
+        // While you drag, the view stays still: if it recentres, the
+        // list moves under the mouse and the block you're pointing at stops
+        // being the one you release. It only follows if the cursor leaves.
         if self.drag_anchor.is_some() {
             let current = self.files_offset.get().min(last);
             let visible = selected >= current && selected < current + height;
@@ -75,20 +75,20 @@ impl ReviewState {
 
 
 impl ReviewState {
-    /// El hueco que ocupa el panel de archivos: entre el raíl y el informe.
-    /// Lo mismo que reparte `draw_browse`, que si no el clic cae donde no es.
+    /// The space the files panel takes: between the rail and the report.
+    /// The same split `draw_browse` makes, otherwise the click lands in the wrong place.
     pub(in crate::tui) fn files_area(&self, total: u16, height: u16, sidebar_width: u16) -> Rect {
         let drawer = if self.drawer_open { self.drawer_width } else { 0 };
         let width = total.saturating_sub(sidebar_width).saturating_sub(drawer);
-        // Menos lo que se lleve un cuadro de texto abierto, o el clic caería
-        // una fila más abajo de lo que se ve.
+        // Minus whatever an open text box takes, or the click would land
+        // one row below what you see.
         let height = height.saturating_sub(super::draw::input_height(self));
         Rect::new(sidebar_width, 0, width, height)
     }
 
-    /// La tecla que pide un clic en los botones del PR, si cayó en uno. Se
-    /// miden como se pintan: si no, un clic manda la acción del de al lado, y
-    /// una de ellas es aprobar un PR.
+    /// The key a click on the PR buttons asks for, if it landed on one. They're
+    /// measured as drawn: otherwise a click sends the neighbour's action, and
+    /// one of them is approving a PR.
     pub(in crate::tui) fn button_key_at(&self, mouse: MouseEvent, _total: u16, height: u16) -> Option<char> {
         if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) || self.current_pr.is_none() {
             return None;
@@ -105,14 +105,14 @@ impl ReviewState {
         None
     }
 
-    /// La tecla que pide un clic sobre las opciones del raíl, si cayó en una.
+    /// The key a click on the rail options asks for, if it landed on one.
     pub(in crate::tui) fn header_key_at(&self, mouse: MouseEvent, sidebar_width: u16) -> Option<crossterm::event::KeyCode> {
         if !matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left)) || mouse.column >= sidebar_width {
             return None;
         }
-        // El divisor pisa la última columna del raíl y gana: un arrastre leído
-        // como opción cambiaría de agente cada vez que se estrecha el panel.
-        // Plegado no se pinta la cabecera, así que tampoco responde.
+        // The divider overlaps the rail's last column and wins: a drag read
+        // as an option would switch agent every time the panel is narrowed.
+        // Collapsed, the header isn't drawn, so it doesn't respond either.
         let collapsed = sidebar_width <= crate::tui::sidebar::COLLAPSED_WIDTH;
         if collapsed || crate::tui::sidebar::grabs_divider(mouse.column, sidebar_width) {
             return None;
@@ -161,20 +161,20 @@ impl ReviewState {
         super::rail_header::footer_key_at(line, mouse.column.checked_sub(1)?, sidebar_width.saturating_sub(2))
     }
 
-    /// Atiende un clic en el panel de archivos: dice si era suyo. El filtro
-    /// que se pulsó, o la fila que se marcó — y si es la de un fichero,
-    /// además despliega o cierra su diff.
+    /// Handles a click in the files panel: says whether it was its own. The filter
+    /// that was pressed, or the row that was marked — and if it's a file's,
+    /// it also expands or closes its diff.
     pub(in crate::tui) async fn handle_files_mouse(&mut self, mouse: MouseEvent, area: Rect) -> bool {
-        // Soltar tras arrastrar abre el comentario del bloque, como GitHub:
-        // seleccionar y luego buscar qué tecla lo abre no es seleccionar para
-        // comentar. Sin bloque, soltar es sólo soltar.
+        // Releasing after a drag opens the block's comment, like GitHub:
+        // selecting and then hunting for the key that opens it isn't selecting to
+        // comment. With no block, releasing is just releasing.
         if matches!(mouse.kind, MouseEventKind::Up(MouseButton::Left)) {
             let selected = self.comment_range().is_some();
             if selected {
                 self.start_inline_comment();
             }
-            // Soltar cierra el arrastre en cualquier caso: el ancla sólo vive
-            // mientras tienes el botón pulsado.
+            // Releasing ends the drag in any case: the anchor only lives
+            // while you hold the button down.
             self.drag_anchor = None;
             return selected;
         }
@@ -183,15 +183,15 @@ impl ReviewState {
             return false;
         }
         let Some(click) = file_click(self, mouse.column, mouse.row, area) else { return false };
-        // Arrastrando sólo se estira la selección: abrir el diff de cada
-        // fichero por el que pasas no es lo que estás pidiendo.
+        // Dragging only stretches the selection: opening the diff of every
+        // file you pass over isn't what you're asking for.
         if dragging {
             let FileClick::Row(row) = click else { return false };
             self.select_row(row);
             return true;
         }
-        // El `+` del margen es el botón de GitHub: un clic ahí comenta esa
-        // línea, sin arrastrar nada y sin marcarla antes.
+        // The margin `+` is GitHub's button: a click there comments on that
+        // line, without dragging anything or marking it first.
         let on_marker = mouse.column <= area.x + 2;
         if let (true, FileClick::Row(row)) = (on_marker, &click) {
             self.select_row(*row);
@@ -201,14 +201,14 @@ impl ReviewState {
                 return true;
             }
         }
-        // Un clic marca la fila y deja el ancla por si viene un arrastre;
-        // soltar sin arrastrar la retira.
+        // A click marks the row and leaves the anchor in case a drag follows;
+        // releasing without dragging removes it.
         self.apply_file_click(click).await;
         self.drag_anchor = Some(self.files_selected);
         true
     }
 
-    /// Mueve el cursor a una fila de las que se ven, sin tocar el ancla.
+    /// Moves the cursor to one of the visible rows, without touching the anchor.
     fn select_row(&mut self, row: usize) {
         let index = self.files_offset.get() + row;
         if index < self.pane_rows_len() {
@@ -226,8 +226,8 @@ impl ReviewState {
                 self.drag_anchor = None;
             }
             FileClick::Row(row) => {
-                // La lista puede estar desplazada: la fila de arriba no es la
-                // primera del listado.
+                // The list may be scrolled: the top row isn't the
+                // first in the listing.
                 let rows = self.pane_rows_len();
                 let index = self.files_offset.get() + row;
                 if index >= rows {
@@ -235,9 +235,9 @@ impl ReviewState {
                 }
                 let on_file = matches!(self.pane_rows().get(index), Some(super::visible::PaneRow::File(_)));
                 self.files_selected = index;
-                // Pulsar el fichero abre su diff y vuelve a cerrarlo, igual
-                // que el desplegable del escritorio. Sobre una línea del diff,
-                // el clic sólo la marca: es la que recibe el comentario.
+                // Clicking the file opens its diff and closes it again, like
+                // the desktop's expander. Over a diff line,
+                // the click only marks it: it's the one that gets the comment.
                 if on_file {
                     if let Some(path) = self.selected_path() {
                         self.toggle_file(path).await;
@@ -248,9 +248,9 @@ impl ReviewState {
     }
 }
 
-/// Todo el ratón de la review, con lo que comparte con la lista de terminales
-/// prestado en vez de copiado: el raíl es el mismo componente en las dos
-/// pestañas y tiene que plegarse y arrastrarse igual.
+/// All of the review's mouse handling, with what it shares with the terminal list
+/// borrowed instead of copied: the rail is the same component in both
+/// tabs and has to collapse and drag the same way.
 pub(in crate::tui) struct ReviewMouse<'a> {
     pub(in crate::tui) width: &'a mut u16,
     pub(in crate::tui) restored: &'a mut u16,
@@ -263,8 +263,8 @@ pub(in crate::tui) struct ReviewMouse<'a> {
 impl ReviewMouse<'_> {
     pub(in crate::tui) async fn handle(mut self, review: &mut ReviewState, mouse: MouseEvent) {
         review.hover(mouse, *self.width, self.height);
-        // La rueda no llega aquí: el bucle junta la ráfaga entera antes de
-        // repintar, que si no un gesto de trackpad son treinta repintados.
+        // The wheel doesn't get here: the loop gathers the whole burst before
+        // redrawing, otherwise a trackpad gesture is thirty redraws.
         if self.drawer(review, mouse) {
             return;
         }
@@ -285,12 +285,12 @@ impl ReviewMouse<'_> {
             }
             return;
         }
-        // Las opciones del raíl llevan su tecla escrita ("Agente: claude (g)"):
-        // un clic manda esa misma tecla, así que hacen lo mismo por las dos vías.
+        // The rail options carry their key written out ("Agente: claude (g)"):
+        // a click sends that same key, so both paths do the same thing.
         let pressed = review.header_key_at(mouse, *self.width).or_else(|| review.footer_key_at(mouse, *self.width, self.height));
         if let Some(key) = pressed {
-            // Tocar el raíl es mirar el raíl: si no, una `c` pulsada ahí
-            // comentaría la línea del diff que quedara marcada en el panel.
+            // Touching the rail is looking at the rail: otherwise a `c` pressed there
+            // would comment on whatever diff line was left marked in the panel.
             review.focus = super::Focus::Sidebar;
             review.handle_event(Event::Key(key.into())).await;
             return;
@@ -332,15 +332,15 @@ impl ReviewMouse<'_> {
         area.contains(ratatui::layout::Position::new(mouse.column, mouse.row))
     }
 
-    /// El borde y el galón del informe, mirados antes que nada: están a la
-    /// derecha de todo lo que es del raíl. Dice si el clic era suyo.
+    /// The report's edge and chevron, checked before anything else: they're to
+    /// the right of everything that belongs to the rail. Says whether the click was its own.
     fn drawer(&mut self, review: &mut ReviewState, mouse: MouseEvent) -> bool {
         use crate::tui::drawer;
 
-        // El ancho que de verdad ocupa: cerrado no ocupa ninguno. Se miraba el
-        // configurado, así que con el cajón cerrado quedaba una columna
-        // invisible que se tragaba los clics y arrastraba un cajón que no se
-        // ve — y con ella, la selección de líneas del diff.
+        // The width it really takes: closed it takes none. The configured one
+        // used to be checked, so with the drawer closed there was an invisible
+        // column that swallowed clicks and dragged a drawer you can't
+        // see — and with it, the diff's line selection.
         let width = match review.drawer_open {
             true => review.drawer_width,
             false => 0,
@@ -370,8 +370,8 @@ impl ReviewMouse<'_> {
                 *self.dragging_drawer = false;
                 true
             }
-            // Con el historial abierto, sus filas son el sentido de la columna:
-            // alcanzables con el ratón como cualquier otra lista del panel.
+            // With the history open, its rows are what the column means:
+            // reachable with the mouse like any other list in the panel.
             MouseEventKind::Down(MouseButton::Left) if review.showing_history && mouse.column > left => {
                 if let Some(index) = drawer::history_row_at(mouse.row, review.checkpoints_len()) {
                     review.select_checkpoint(index);

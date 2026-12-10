@@ -1,8 +1,8 @@
-//! Resaltado del código dentro del diff.
+//! Highlighting of the code inside the diff.
 //!
-//! Qué es cada trozo (palabra clave, cadena, comentario…) lo dice el core
-//! (`bento_syntax`), el mismo que trocea el código que el daemon manda al
-//! móvil; aquí solo se elige el color de cada clase, el del escritorio.
+//! What each chunk is (keyword, string, comment…) is decided by the core
+//! (`bento_syntax`), the same one that chunks the code the daemon sends to
+//! the phone; here we only pick the color for each class, the desktop's.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use bento_syntax::TokenKind;
 use ratatui::style::Color;
 
-/// El código partido en trozos con su color. Un lenguaje que el core no
-/// conozca sale de una pieza y sin color, que es mejor que pintarlo mal.
+/// The code split into chunks with their color. A language the core doesn't
+/// know comes out as one piece without color, which beats painting it wrong.
 pub(in crate::tui) fn tokens(code: &str, path: &str) -> Vec<(Option<Color>, String)> {
     let key = (extension_of(path).to_string(), code.to_string());
     if let Some(known) = TOKENS.with(|memo| memo.borrow().get(&key).cloned()) {
@@ -68,8 +68,8 @@ mod tests {
 
     #[test]
     fn a_language_the_old_table_did_not_have_is_highlighted_too() {
-        // Un JSON, un CSS o un YAML salían en plano con la tabla de cuatro
-        // lenguajes escrita a mano.
+        // A JSON, a CSS or a YAML used to come out plain with the hand-written
+        // four-language table.
         let out = super::tokens(r#"{"clave": 1}"#, "paquete.json");
 
         assert!(out.len() > 1, "{out:?}");
@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn the_text_survives_the_highlighting() {
-        // Perder un carácter al colorear es peor que no colorear.
+        // Losing a character while coloring is worse than not coloring.
         let code = "  const x = obj?.[k] ?? `a${b}`; // fin";
         let out: String = super::tokens(code, "a.ts").iter().map(|(_, t)| t.as_str()).collect();
 

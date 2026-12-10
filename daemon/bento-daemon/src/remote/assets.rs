@@ -1,6 +1,6 @@
-//! Lo que sirve la web del móvil: el HTML, sus hojas de estilo y sus scripts,
-//! todos incrustados en el binario. Separado de `mod.rs` para que añadir un
-//! script no toque el fichero donde vive la lógica del servidor.
+//! What the phone web serves: the HTML, its stylesheets and its scripts,
+//! all embedded in the binary. Separate from `mod.rs` so adding a
+//! script doesn't touch the file where the server logic lives.
 
 use std::sync::Arc;
 
@@ -25,8 +25,8 @@ const REVIEW_ASK_JS: &str = include_str!("web/review-ask.js");
 const REVIEW_RUN_JS: &str = include_str!("web/review-run.js");
 const REVIEW_PR_JS: &str = include_str!("web/review-pr.js");
 
-/// La lista de agentes, generada desde `bento_review::agents` en vez de
-/// escrita otra vez en el bundle del móvil. Se arma una sola vez.
+/// The agent list, generated from `bento_review::agents` instead of
+/// written out again in the phone bundle. Built only once.
 fn agents_js() -> &'static str {
     static AGENTS_JS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     AGENTS_JS.get_or_init(|| {
@@ -35,7 +35,7 @@ fn agents_js() -> &'static str {
     })
 }
 
-/// Las rutas estáticas, para engancharlas al router del servidor.
+/// The static routes, to hook them onto the server's router.
 pub(super) fn routes() -> Router<Arc<RemoteState>> {
     Router::new()
         .route("/", get(index))
@@ -80,8 +80,8 @@ mod tests {
         }
         assert!(served.starts_with("window.BENTO_AGENTS="));
 
-        // El bundle del móvil ya no puede tener su propia lista: es lo que hacía
-        // que se separaran.
+        // The phone bundle can no longer have its own list: that's what made
+        // them drift apart.
         assert!(MOBILE_HTML.contains(r#"src="/agents.js""#));
         for agent in bento_review::agents::AGENTS {
             assert!(

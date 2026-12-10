@@ -1,6 +1,6 @@
-//! La orquestación de "preparar un devcontainer aislado": elegir el
-//! `.devcontainer`, reescribir su compose, aplicar la receta del proyecto y
-//! publicar los puertos. Sin UI: la usan el desktop, el daemon y el CLI.
+//! The orchestration of "prepare an isolated devcontainer": pick the
+//! `.devcontainer`, rewrite its compose, apply the project recipe and
+//! publish the ports. No UI: used by the desktop, the daemon and the CLI.
 
 use crate::*;
 use crate::compose_yaml::{first_subnet_prefix, isolate_compose_yaml};
@@ -15,8 +15,8 @@ use super::recipe::{
 };
 use super::{find_devcontainer_dirs, skip_worktree, RecipeApplyResult};
 
-/// Elige el `.devcontainer` sobre el que operar. Sin selección explícita solo
-/// vale cuando hay exactamente uno: preparar el equivocado reescribe ficheros.
+/// Picks the `.devcontainer` to operate on. Without an explicit selection it only
+/// works when there is exactly one: preparing the wrong one rewrites files.
 pub fn resolve_devcontainer_dir(
     worktree_path: &str,
     requested: Option<String>,
@@ -31,10 +31,10 @@ pub fn resolve_devcontainer_dir(
     }
 }
 
-/// Deja el worktree listo para el "Reopen in Container" de VS Code con un stack
-/// aislado, y luego calca encima la receta opcional del proyecto. El
-/// devcontainer puede estar a cualquier profundidad; sin directorio de recetas
-/// se hace igualmente el aislamiento genérico del compose.
+/// Leaves the worktree ready for VS Code's "Reopen in Container" with an isolated
+/// stack, then copies the project's optional recipe on top. The
+/// devcontainer can be at any depth; without a recipes directory the generic
+/// compose isolation is done anyway.
 pub fn isolate_devcontainer(
     worktree_path: &str,
     recipes_dir: Option<&str>,
@@ -61,8 +61,8 @@ pub fn isolate_devcontainer(
 
     let content = std::fs::read_to_string(&compose_path).map_err(|error| error.to_string())?;
     let result_subnet = if already_isolated(&content, &worktree_dir) {
-        // Idempotente: si este worktree ya estaba aislado no se vuelven a
-        // desplazar subred ni puertos, solo se informa del estado actual.
+        // Idempotent: if this worktree was already isolated, neither subnet nor
+        // ports are shifted again; only the current state is reported.
         first_subnet_prefix(&content)
             .map(|prefix| format!("{prefix}.0/24"))
             .unwrap_or_default()
@@ -72,8 +72,8 @@ pub fn isolate_devcontainer(
         subnet
     };
 
-    // La receta va a propósito después del aislamiento: es una capa genérica de
-    // ficheros, no una segunda fuente de los ficheros del proyecto.
+    // The recipe goes after the isolation on purpose: it's a generic layer of
+    // files, not a second source of the project's files.
     let mut recipe = recipes_dir
         .filter(|directory| !directory.trim().is_empty())
         .map(|directory| {
@@ -113,7 +113,7 @@ pub fn isolate_devcontainer(
     })
 }
 
-/// El estado de la última receta aplicada sobre un devcontainer del worktree.
+/// The state of the last recipe applied over a devcontainer of the worktree.
 pub fn devcontainer_recipe_status(
     worktree_path: &str,
     devcontainer_dir: Option<String>,
@@ -122,9 +122,9 @@ pub fn devcontainer_recipe_status(
     Ok(read_recipe_state(worktree_path, &selected))
 }
 
-/// Lee el mapa de puertos de `.devcontainer/.env` (lo escribe
-/// `isolate_devcontainer`) y devuelve URLs navegables. Barato y de solo
-/// lectura: sirve para volver a enseñar las URLs de una tarea ya preparada.
+/// Reads the port map from `.devcontainer/.env` (written by
+/// `isolate_devcontainer`) and returns browsable URLs. Cheap and
+/// read-only: used to show the URLs of an already prepared task again.
 pub fn devcontainer_urls(
     worktree_path: &str,
     devcontainer_dir: Option<String>,
@@ -161,16 +161,16 @@ fn already_isolated(content: &str, worktree_dir: &str) -> bool {
         .any(|line| line.starts_with("name:") && line.trim_end() == target)
 }
 
-/// Reescribe el compose del devcontainer con nombre, subred y puertos propios.
-/// Devuelve la subred asignada (vacía si Docker la asigna él solo).
+/// Rewrites the devcontainer's compose with its own name, subnet and ports.
+/// Returns the assigned subnet (empty if Docker assigns it by itself).
 fn rewrite_compose(
     worktree_path: &str,
     compose_path: &Path,
     content: &str,
     worktree_dir: &str,
 ) -> Result<String, String> {
-    // Solo se remapea la subred cuando es explícita; si no, Docker asigna una
-    // red por defecto sin solapes y basta con aislar nombre y puertos.
+    // The subnet is only remapped when it's explicit; otherwise Docker assigns a
+    // non-overlapping default network and isolating name and ports is enough.
     let (subnet_remap, port_offset, subnet) = match first_subnet_prefix(content) {
         Some(old_prefix) => {
             let new_prefix = find_free_subnet_prefix(&old_prefix, worktree_path)
@@ -202,8 +202,8 @@ fn third_octet(prefix: &str) -> u16 {
     prefix.rsplit('.').next().unwrap_or("0").parse().unwrap_or(0)
 }
 
-/// El `.git` de un worktree apunta fuera de su propio directorio, así que hay
-/// que montar el gitdir del repo principal dentro del contenedor.
+/// A worktree's `.git` points outside its own directory, so the main repo's
+/// gitdir has to be mounted inside the container.
 fn main_repo_gitdir(worktree_path: &str) -> Option<String> {
     let content = std::fs::read_to_string(Path::new(worktree_path).join(".git")).ok()?;
     let gitdir = content
@@ -216,7 +216,7 @@ fn main_repo_gitdir(worktree_path: &str) -> Option<String> {
         .map(String::from)
 }
 
-/// Los ficheros de la receta que de verdad están calcados en el worktree.
+/// The recipe files that are actually copied into the worktree.
 fn recipe_files_present(
     worktree_path: &str,
     recipes_dir: Option<&str>,
@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(devcontainer_urls(path, None).unwrap(), first.urls);
         assert!(!first.urls.is_empty());
 
-        // Segunda pasada: ni el compose ni los puertos se mueven.
+        // Second pass: neither the compose nor the ports move.
         let second = isolate_devcontainer(path, None, "project", None, false).unwrap();
         assert_eq!(
             compose,

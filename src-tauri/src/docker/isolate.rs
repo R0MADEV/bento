@@ -1,6 +1,6 @@
-//! El comando que aísla la tarea. Todo lo que decide (subred, override de
-//! compose, puertos) vive en `bento_docker::isolate`, compartido con el daemon
-//! y el CLI.
+//! The command that isolates the task. Everything it decides (subnet, compose
+//! override, ports) lives in `bento_docker::isolate`, shared with the daemon
+//! and the CLI.
 
 pub use bento_docker::isolate::IsolateResult;
 

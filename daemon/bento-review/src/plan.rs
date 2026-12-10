@@ -1,7 +1,7 @@
-//! Qué se le manda a cada agente: cuántas etapas tiene una review, quién
-//! analiza y quién verifica. Sin IO ni async, para poder decidirlo en un test
-//! sin arrancar nada. Salió de `engine`, que se pasaba del presupuesto de
-//! tamaño con la orquestación dentro.
+//! What gets sent to each agent: how many stages a review has, who
+//! analyses and who verifies. No IO or async, so it can be decided in a test
+//! without starting anything. Split out of `engine`, which went over the size
+//! budget with the orchestration inside.
 
 use crate::diff::{batch_file_diffs, split_diff_into_file_diffs};
 

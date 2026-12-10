@@ -6,9 +6,9 @@ import { GLOBAL_CHAT_CONVERSATION, serializeChatHistory, type ChatHistoryState }
 import { setActiveProjectPath } from '../state/activeProject'
 import type { AiChatDom } from './dom'
 
-// Las conversaciones guardadas: cómo se llaman, cuál está activa, cuándo se
-// escriben a disco y qué pasa al cambiar de una a otra (que incluye adoptar su
-// proyecto y su agente, porque una review está atada a los suyos).
+// Saved conversations: what they're called, which one is active, when they're
+// written to disk and what happens when switching between them (which includes
+// adopting their project and agent, because a review is tied to its own).
 
 const MAX_HISTORY = 200
 
@@ -23,7 +23,7 @@ export interface ConversationsState {
   setConfig: (config: AiConfig) => void
   renderThread: () => void
   applyConfigToUi: () => void
-  /// Cambiar de conversación deja la sesión del agente atrás: la nueva tiene la suya.
+  /// Switching conversation leaves the agent's session behind: the new one has its own.
   resetSession: () => void
 }
 

@@ -203,9 +203,9 @@ describe('renderFiles', () => {
   })
 
   it('does not build the diff of a file nobody has opened', () => {
-    // Con sesenta y seis ficheros se pintan todos cerrados y aun así se
-    // construía el cuerpo de cada uno: decenas de miles de nodos que nadie ve,
-    // y la rama tardaba un segundo en abrirse.
+    // With sixty-six files they are all drawn closed, and still the body of
+    // each one was built: tens of thousands of nodes nobody sees, and the
+    // branch took a second to open.
     setup()
     const many = Array.from({ length: 40 }, (_, n) => makeFile({ file: `src/f${n}.ts` }))
     const h = makeHarness({ lastFiles: many })
@@ -239,10 +239,10 @@ describe('renderFiles', () => {
   })
 
   it('does build the ones that carry comments, closed or not', async () => {
-    // Ir al comentario siguiente los busca en el DOM: sin armar su fichero,
-    // los comentarios de un PR desaparecerían del panel.
+    // Jumping to the next comment looks them up in the DOM: without building
+    // their file, a PR's comments would vanish from the panel.
     setup()
-    // Más de cinco, que es cuando el panel los pinta cerrados.
+    // More than five, which is when the panel draws them closed.
     const files = Array.from({ length: 8 }, (_, n) => makeFile({ file: `src/f${n}.ts` }))
     const h = makeHarness({
       lastFiles: files,
@@ -260,8 +260,8 @@ describe('renderFiles', () => {
   })
 
   it('keeps the indentation of the code it shows', async () => {
-    // Sin declararlo, el navegador junta los espacios seguidos y el código
-    // sale todo pegado al margen: un diff así no se puede leer.
+    // Without declaring it, the browser collapses consecutive spaces and the
+    // code ends up flush against the margin: a diff like that is unreadable.
     setup()
     const chunk = ['diff --git a/x.rs b/x.rs', '--- a/x.rs', '+++ b/x.rs', '@@ -1,1 +1,2 @@',
       '+    if !ok { return; }'].join('\n')
@@ -276,9 +276,9 @@ describe('renderFiles', () => {
   })
 
   it('declares the whitespace rule that keeps that indentation on screen', () => {
-    // El texto llega bien al DOM, pero sin decírselo al navegador junta los
-    // espacios seguidos y el código se ve pegado al margen. Es CSS, así que
-    // sólo se puede comprobar en la hoja.
+    // The text reaches the DOM fine, but unless the browser is told, it collapses
+    // consecutive spaces and the code looks flush against the margin. It is CSS,
+    // so it can only be checked in the stylesheet.
     const css = readFileSync(resolve(__dirname, '../../../src/styles.css'), 'utf8')
     const rule = css.split('\n').find(l => l.startsWith('.tasks-diff-code-line '))
 
@@ -286,11 +286,11 @@ describe('renderFiles', () => {
   })
 
   it('leaves the off-screen files and lines for the browser to skip', () => {
-    // Con mil seiscientos ficheros son veinte mil nodos, y cada fichero
-    // abierto de mil líneas otros siete mil. `content-visibility` le dice al
-    // navegador que no calcule ni pinte lo que está fuera de la ventana, y
-    // `contain-intrinsic-size` le da la altura que tendría para que la barra
-    // de desplazamiento no dé saltos.
+    // With sixteen hundred files that is twenty thousand nodes, and each open
+    // file of a thousand lines adds another seven thousand. `content-visibility`
+    // tells the browser not to lay out or paint what is outside the viewport,
+    // and `contain-intrinsic-size` gives it the height it would have so the
+    // scrollbar does not jump.
     const css = readFileSync(resolve(__dirname, '../../../src/styles.css'), 'utf8')
     const rules = css.split('\n')
     const detail = rules.find(l => l.startsWith('.review-file-detail {'))
@@ -303,16 +303,16 @@ describe('renderFiles', () => {
   })
 
   it('shows comments that arrive after the list was drawn', () => {
-    // El cuerpo de un fichero se arma al abrirlo, y los comentarios del PR
-    // llegan por su cuenta, después: si el fichero no está armado no hay
-    // dónde ponerlos y el comentario no se ve en ninguna parte.
+    // A file's body is built when it is opened, and the PR comments arrive on
+    // their own, later: if the file is not built there is nowhere to put them
+    // and the comment shows up nowhere.
     setup()
     const files = Array.from({ length: 8 }, (_, n) => makeFile({ file: `src/f${n}.ts` }))
     const h = makeHarness({ lastFiles: files })
     const view = buildReviewDiffView(h.dom, h.state)
     view.renderFiles()
 
-    // Ahora llegan, como cuando contesta GitHub.
+    // Now they arrive, as when GitHub answers.
     h.data.existingComments = [
       { id: 1, path: 'src/f7.ts', line: 1, body: 'esto sobra', user: { login: 'x' } } as unknown as GhComment,
     ]

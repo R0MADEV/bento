@@ -150,9 +150,9 @@ export function createSessionManager(panels: PanelRegistry, stateRepo: Workspace
         id: `profile-${p.id}`,
         label: `Terminal: ${p.name}`,
         keywords: ['terminal', 'perfil', 'profile', p.shell, p.theme],
-        // El encargo va por delante: la terminal que nace lo recoge. Abrir sin
-        // pedirlo era lo que hacía este comando hasta ahora, así que elegir un
-        // perfil no cambiaba nada.
+        // The request goes first: the terminal being born picks it up. Opening
+        // without asking was what this command did until now, so picking a
+        // profile changed nothing.
         run: () => { requestProfile(p.id); ensureView().addPanel('terminal') },
       })),
       { id: 'new-tv', label: appT('newTv'), keywords: ['tv', 'canal'], run: () => ensureView().addPanel('tv') },
@@ -211,8 +211,8 @@ export function createSessionManager(panels: PanelRegistry, stateRepo: Workspace
       setActiveProjectPath(projectPath)
       if (savedLayout !== undefined) ensureView()
     }
-    // Los perfiles salen del almacén compartido con el daemon; el paleta los
-    // lista, así que se traen antes de construirla.
+    // Profiles come from the store shared with the daemon; the palette
+    // lists them, so they're fetched before building it.
     void loadProfilesFromStore()
     root.appendChild(createCommandPalette(buildCommands))
     render()

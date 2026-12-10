@@ -13,7 +13,7 @@ describe('clampToViewport', () => {
   })
 
   it('keeps a sliver on screen when dragged off the left', () => {
-    // -16 y no 0: se permite asomar un poco, pero nunca perderlo del todo.
+    // -16 and not 0: peeking out a little is allowed, but never losing it entirely.
     expect(clampToViewport({ x: -9000, y: 0 }, { width: 460, height: 320 }, viewport).x).toBe(-16)
   })
 
@@ -22,8 +22,9 @@ describe('clampToViewport', () => {
   })
 
   it('still returns something usable when the window is taller than the viewport', () => {
-    // Con una ventana más alta que la pantalla el margen inferior es negativo:
-    // el mínimo tiene que ganar al máximo, no al revés, o saldría fuera.
+    // With a window taller than the screen the bottom bound is negative:
+    // the minimum has to win over the maximum, not the other way round, or it
+    // would go off-screen.
     const pos = clampToViewport({ x: 0, y: 0 }, { width: 460, height: 900 }, viewport)
     expect(pos.y).toBeLessThanOrEqual(16)
   })

@@ -8,10 +8,10 @@ use super::{Focus, InputPurpose, ReviewState, SidebarTab};
 use crate::i18n::{t, tf};
 
 impl ReviewState {
-    /// Abre el buscador con lo que ya hubiera escrito, para poder afinarlo.
-    /// Abre el filtro de donde estés: el raíl filtra ramas, la derecha filtra
-    /// ficheros y líneas. Dos cosas distintas, como los dos campos del panel
-    /// del escritorio.
+    /// Opens the search with whatever was already typed, so it can be refined.
+    /// Opens the filter for where you are: the rail filters branches, the right
+    /// side filters files and lines. Two different things, like the two fields of
+    /// the desktop panel.
     fn start_search(&mut self) {
         let on_files = !matches!(self.focus, Focus::Sidebar);
         self.input_purpose = Some(match on_files {
@@ -72,18 +72,18 @@ impl ReviewState {
                 false
             }
             KeyCode::F(5) => { self.request_refresh(); false }
-            // F3 además de `/`: en un teclado español la barra es Shift+7 y en
-            // algunas distribuciones no llega, así que la búsqueda se quedaba
-            // sin tecla. F3 es la misma que busca en la pestaña de terminales.
+            // F3 as well as `/`: on a Spanish keyboard the slash is Shift+7 and in
+            // some layouts it doesn't come through, so search was left without a
+            // key. F3 is the same key that searches in the terminals tab.
             KeyCode::F(3) | KeyCode::Char('/') => { self.start_search(); false }
             KeyCode::Char('x') => { self.compare = !self.compare; false }
             KeyCode::Char('w') => { self.toggle_drawer(); false }
-            // Al comentario siguiente y al anterior, como las flechas del
-            // escritorio: en un PR grande no se encuentran a mano.
+            // To the next and previous comment, like the desktop's arrows:
+            // in a large PR you can't find them by hand.
             KeyCode::Char('.') => { self.jump_to_comment(true).await; false }
             KeyCode::Char(',') => { self.jump_to_comment(false).await; false }
-            // Las acciones del PR, donde se lee el PR. Sólo con uno abierto:
-            // sin él, `a` sigue siendo preguntarle a la review.
+            // The PR actions, where the PR is read. Only with one open:
+            // without it, `a` is still asking the review.
             KeyCode::Char('y') if self.current_pr.is_some() => {
                 self.input_purpose = Some(InputPurpose::PrReview("APPROVE"));
                 self.input.clear();
@@ -102,22 +102,22 @@ impl ReviewState {
             // `a` acts on what the drawer shows: a review shown over the PR is
             // asked (below), the PR shown is commented on.
             KeyCode::Char('a') if self.current_pr.is_some() && !self.asks_review() => { self.start_pr_comment(); false }
-            // Dos columnas: lo que había y lo que hay, una al lado de la otra.
-            // Al portapapeles, como los dos botones del escritorio. En
-            // mayúscula: `c` es el contexto y `r` corre la review.
+            // Two columns: what was there and what is there, side by side.
+            // To the clipboard, like the desktop's two buttons. Upper
+            // case: `c` is the context and `r` runs the review.
             KeyCode::Char('C') => { self.copy_from_file(super::Copy::Diff); false }
-            // En el editor, como el botón del escritorio.
+            // In the editor, like the desktop's button.
             KeyCode::Char('E') => { self.open_in_editor(); false }
-            // Comentario al fichero entero, el otro botón de su cabecera.
+            // Comment on the whole file, the other button in its header.
             KeyCode::Char('A') => { self.start_file_comment(); false }
             KeyCode::Char('R') => { self.copy_from_file(super::Copy::Path); false }
-            // Releer sola, como el ojo del escritorio.
+            // Reread alone, like the desktop's eye.
             KeyCode::Char('u') => {
                 self.auto_refresh = !self.auto_refresh;
                 self.last_refresh = None;
                 false
             }
-            // Agrupados por carpeta, como el botón de árbol del escritorio.
+            // Grouped by folder, like the desktop's tree button.
             KeyCode::Char('l') => {
                 self.tree = !self.tree;
                 self.files_selected = 0;
@@ -126,8 +126,8 @@ impl ReviewState {
             }
             KeyCode::Char('2') => {
                 self.split = !self.split;
-                // Partida, una sustitución es una fila y no dos: el cursor se
-                // quedaba apuntando más abajo del final de la lista.
+                // Split, a replacement is one row and not two: the cursor was
+                // left pointing below the end of the list.
                 self.select_file_by(0);
                 false
             }
@@ -141,8 +141,8 @@ impl ReviewState {
             // the report is in the drawer now, so the key lives here.
             KeyCode::Char('a') if !self.running && !self.output.is_empty() => { self.start_asking(); false }
             KeyCode::Char('c') if self.running => { self.cancel_run(); false }
-            // Sobre una línea del diff, `c` la comenta; el contexto de la
-            // review se sigue escribiendo con `c` desde cualquier otro sitio.
+            // Over a diff line, `c` comments on it; the review context is
+            // still written with `c` from anywhere else.
             KeyCode::Char('c') if matches!(self.focus, Focus::Files) && self.selected_diff_line().is_some() => {
                 self.start_inline_comment();
                 false
@@ -195,8 +195,8 @@ impl ReviewState {
     }
 
     async fn handle_sidebar_key(&mut self, code: KeyCode) -> bool {
-        // Una página son diez filas en cualquiera de las tres pestañas: con
-        // cuarenta y cinco ramas, ir de una en una no es forma de llegar.
+        // A page is ten rows in any of the three tabs: with
+        // forty-five branches, going one by one is no way to get there.
         if matches!(code, KeyCode::PageUp | KeyCode::PageDown) {
             self.select_sidebar_by(if code == KeyCode::PageUp { -10 } else { 10 });
             return false;
@@ -208,8 +208,8 @@ impl ReviewState {
                     if self.projects_selected + 1 < self.browse_dirs.len() { self.projects_selected += 1; }
                     false
                 }
-                // Enter entra en la carpeta; espacio se queda con la que estás
-                // mirando. Es el mismo gesto que el navegador del móvil.
+                // Enter goes into the folder; space keeps the one you're
+                // looking at. Same gesture as the phone's browser.
                 KeyCode::Enter => {
                     if let Some(name) = self.browse_dirs.get(self.projects_selected).cloned() {
                         self.browse_path = match name.as_str() {
@@ -220,9 +220,9 @@ impl ReviewState {
                     }
                     false
                 }
-                // Espacio elige la carpeta marcada, que es lo que hace un
-                // selector: entrar en ella para luego elegirla era un paso de
-                // más, y no se adivina.
+                // Space picks the marked folder, which is what a picker
+                // does: going into it to then pick it was an extra step,
+                // and not one you'd guess.
                 KeyCode::Char(' ') => {
                     let chosen = match self.browse_dirs.get(self.projects_selected).map(String::as_str) {
                         Some("..") => self.browse_path.parent().map(std::path::Path::to_path_buf),
@@ -230,8 +230,8 @@ impl ReviewState {
                         None => Some(self.browse_path.clone()),
                     };
                     let Some(chosen) = chosen else { return false };
-                    // Sin repositorio no hay nada que revisar, y git contestaría
-                    // con su propio error pegado en el panel.
+                    // Without a repository there's nothing to review, and git would
+                    // answer with its own error pasted into the panel.
                     if !bento_review::branches::has_git_folder(&chosen) {
                         self.status = tf("{folder} no es un repositorio git", &[("folder", &chosen.display())]);
                         return false;
@@ -244,16 +244,16 @@ impl ReviewState {
             SidebarTab::Branches => match code {
                 KeyCode::Up => { self.branches_selected = self.branches_selected.saturating_sub(1); false }
                 KeyCode::Down => {
-                    // Contra las que se ven: con filtro, bajar más allá dejaba
-                    // el cursor fuera de la lista.
+                    // Against the visible ones: with a filter, going further down left
+                    // the cursor outside the list.
                     if self.branches_selected + 1 < self.visible_branches().len() {
                         self.branches_selected += 1;
                     }
                     false
                 }
-                // Enter revisa esa rama contra la base, que es lo que hace la
-                // lista del escritorio. Antes la ponía como base, así que la
-                // misma fila hacía cosas distintas en cada cliente.
+                // Enter reviews that branch against the base, which is what the
+                // desktop list does. It used to set it as base, so the
+                // same row did different things in each client.
                 KeyCode::Enter => {
                     if let Some(b) = self.selected_branch() {
                         self.branch = Some(b);
@@ -262,8 +262,8 @@ impl ReviewState {
                     }
                     false
                 }
-                // Y espacio la usa de base, que es el otro gesto que hace falta
-                // y en el escritorio es el campo de arriba.
+                // And space uses it as base, which is the other gesture needed
+                // and on the desktop is the field at the top.
                 KeyCode::Char(' ') => {
                     if let Some(b) = self.selected_branch() {
                         self.base = b;
@@ -273,8 +273,8 @@ impl ReviewState {
                     false
                 }
                 KeyCode::Char('v') => {
-                    // Volver al árbol de trabajo: sin rama, la lista son tus
-                    // cambios sin commitear contra la base.
+                    // Back to the working tree: with no branch, the list is your
+                    // uncommitted changes against the base.
                     if let Some(b) = self.selected_branch() {
                         self.branch = if self.branch.as_deref() == Some(b.as_str()) { None } else { Some(b) };
                         self.request_files();
@@ -291,13 +291,13 @@ impl ReviewState {
                 }
                 KeyCode::Enter => {
                     let Some(entry) = self.prs.get(self.prs_selected).cloned() else { return false };
-                    // Abrir un PR deja la review puesta en su rama y en su
-                    // base, como en el escritorio: si no, mirabas el PR y la
-                    // lista de ficheros seguía siendo la de antes.
+                    // Opening a PR sets the review on its branch and its
+                    // base, as on the desktop: otherwise you looked at the PR and
+                    // the file list was still the old one.
                     //
-                    // Por su rama de git, no por el nombre que trae el PR: esa
-                    // es la de quien lo abrió y en tu copia no existe, así que
-                    // el diff salía sin un solo fichero.
+                    // By its git branch, not by the name the PR carries: that
+                    // one is the opener's and doesn't exist in your copy, so
+                    // the diff came out without a single file.
                     let field = |key: &str| entry.get(key).and_then(Value::as_str).map(String::from);
                     if let Some(base) = field("baseRefName") {
                         self.base = self.pr_branch(&base);
@@ -317,17 +317,17 @@ impl ReviewState {
     }
 
     async fn handle_files_key(&mut self, code: KeyCode) -> bool {
-        // Se navega por una sola lista: los ficheros y, bajo cada uno abierto,
-        // las líneas de su diff.
+        // Navigation is over a single list: the files and, under each open one,
+        // the lines of its diff.
         match code {
-            // Por el mismo sitio que la rueda: moverse retira el ancla del
-            // arrastre, que si no se va marcando lo que queda en medio.
+            // Same path as the wheel: moving drops the drag anchor,
+            // otherwise what's in between keeps getting marked.
             KeyCode::Up => { self.select_file_by(-1); false }
             KeyCode::Down => { self.select_file_by(1); false }
             KeyCode::PageUp => { self.select_file_by(-10); false }
             KeyCode::PageDown => { self.select_file_by(10); false }
             KeyCode::Char(' ') => {
-                // Sobre un comentario, el mismo gesto lo da por resuelto.
+                // Over a comment, the same gesture marks it resolved.
                 if let Some(id) = self.selected_comment() {
                     self.toggle_resolved(id).await;
                     return false;
@@ -341,21 +341,21 @@ impl ReviewState {
             KeyCode::Char('f') => {
                 self.file_filter = self.next_file_filter();
                 self.files_selected = 0;
-                // Otro filtro son otras filas: el bloque señalado deja de ser
-                // el que era.
+                // Another filter means other rows: the marked block is no longer
+                // the one it was.
                 self.drag_anchor = None;
                 false
             }
-            // Colapsar todo de una: con varios diffs abiertos, la lista de
-            // ficheros se pierde de vista. El escritorio tiene sus dos botones
-            // de expandir y colapsar todo.
+            // Collapse everything at once: with several diffs open, the file
+            // list gets lost from view. The desktop has its two buttons
+            // to expand and collapse all.
             KeyCode::Char('z') => {
                 self.toggle_all_files().await;
                 false
             }
             KeyCode::Enter => {
-                // Sobre un comentario, Enter lo contesta; sobre un fichero,
-                // abre su diff.
+                // Over a comment, Enter replies to it; over a file, it
+                // opens its diff.
                 if let Some(id) = self.selected_comment() {
                     self.input_purpose = Some(InputPurpose::CommentReply(id));
                     self.input.clear();
@@ -378,17 +378,17 @@ impl ReviewState {
         }
     }
 
-    /// Cierra todos los diffs abiertos, o abre los de los ficheros que se
-    /// ven si no había ninguno.
+    /// Closes every open diff, or opens those of the visible files
+    /// if none was open.
     async fn toggle_all_files(&mut self) {
         if !self.expanded.is_empty() {
             self.expanded.clear();
             self.files_selected = 0;
             return;
         }
-        // Cada fichero es una petición al daemon, así que hay un tope: con mil
-        // seiscientos, esto se quedaba veinte segundos pidiendo diffs que no
-        // caben en la pantalla ni se van a leer de una sentada.
+        // Each file is a request to the daemon, so there's a cap: with sixteen
+        // hundred, this sat for twenty seconds requesting diffs that don't
+        // fit on screen and won't be read in one sitting.
         const AT_MOST: usize = 100;
         let all = super::format::paths(self.visible_files());
         let total = all.len();
@@ -401,13 +401,13 @@ impl ReviewState {
         };
     }
 
-    /// Abre el diff de un fichero bajo su fila, o lo cierra si ya lo estaba.
-    /// El escritorio deja tener varios abiertos a la vez; por eso es un mapa y
-    /// no un fichero "actual".
+    /// Opens a file's diff under its row, or closes it if already open.
+    /// The desktop lets several be open at once; that's why it's a map and
+    /// not a "current" file.
     pub(super) async fn toggle_file(&mut self, path: String) {
-        // Desplegar o cerrar mueve todas las filas de sitio, así que un bloque
-        // señalado deja de ser el que era: quedaba una selección de otro
-        // fichero, con sus números, sobre el que acabas de abrir.
+        // Expanding or closing moves every row, so a marked block is
+        // no longer the one it was: a selection from another file
+        // was left, with its numbers, over the one you just opened.
         self.drag_anchor = None;
         if self.expanded.remove(&path).is_some() {
             return;
@@ -415,8 +415,8 @@ impl ReviewState {
         let mut body = json!({
             "id": "1", "cmd": "review.file", "cwd": self.cwd, "base": self.base, "path": path,
         });
-        // Con rama elegida, el diff es el suyo; sin ella, el del árbol de
-        // trabajo. Sin mandarla se abría el segundo.
+        // With a branch picked, the diff is its own; without it, the working
+        // tree's. Without sending it the latter was opened.
         if let Some(branch) = &self.branch {
             body["branch"] = json!(branch);
         }

@@ -1,4 +1,4 @@
-//! Cómo se pinta cada fila del panel de archivos: la del fichero, y las del
+//! How each row of the files panel is drawn: the file's, and the ones of
 
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
@@ -13,7 +13,7 @@ use crate::i18n::{t, tf};
 
 const DIM: Style = Style::new().fg(Color::Indexed(8));
 
-/// Pinta una fila: un fichero, o una línea del diff del que tenga abierto.
+/// Draws a row: a file, or a line of the diff of the one it has open.
 pub(super) fn pane_row_item<'a>(
     review: &ReviewState,
     row: &'a PaneRow<'a>,
@@ -27,17 +27,17 @@ pub(super) fn pane_row_item<'a>(
         PaneRow::Diff { row, path } => ListItem::new(prefixed(marker, unified_line(row, path, 0))),
         PaneRow::Split { row, path } => ListItem::new(prefixed(marker, split_line(row, width, path, 0))),
         PaneRow::Comment(comment) => ListItem::new(comment_line(review, comment)),
-        // La carpeta, tenue y con su barra: es un rótulo, no algo que se abra.
+        // The folder, dim and with its slash: it's a label, not something you open.
         PaneRow::Dir(dir) => ListItem::new(Line::from(Span::styled(format!("{dir}/"), DIM))),
     }
 }
 
-/// Un comentario ya puesto: quién y qué, bajo su línea. El cuerpo va en una
-/// sola línea —los saltos se comen la lista— y recortado, que un comentario
-/// largo taparía el diff que explica.
+/// A comment already posted: who and what, under its line. The body goes on a
+/// single line —line breaks swallow the list— and clipped, since a long
+/// comment would cover the diff it explains.
 fn comment_line(review: &ReviewState, comment: &Value) -> Line<'static> {
-    // Resuelto: la marca de siempre y todo en gris, como un fichero ya
-    // revisado. Sigue estando, que un hilo cerrado también se relee.
+    // Resolved: the usual mark and everything grey, like an already reviewed
+    // file. It stays, since a closed thread gets reread too.
     let settled = comment
         .get("id")
         .and_then(Value::as_u64)
@@ -52,8 +52,8 @@ fn comment_line(review: &ReviewState, comment: &Value) -> Line<'static> {
         true => ("    ✓ ", DIM),
         false => ("    💬 ", Style::new().fg(Color::Indexed(4))),
     };
-    // Cuándo se dijo: uno de hace un mes no pesa lo mismo que el de esta
-    // mañana. Con el mismo formato corto que el historial de reviews.
+    // When it was said: one from a month ago doesn't weigh the same as this
+    // morning's. Same short format as the review history.
     let when = comment
         .get("created_at")
         .and_then(Value::as_str)
@@ -67,8 +67,8 @@ fn comment_line(review: &ReviewState, comment: &Value) -> Line<'static> {
     ])
 }
 
-/// La fila con su marca de comentar delante, sin descolocar el resto: el hueco
-/// está siempre, con signo o sin él.
+/// The row with its comment marker in front, without shifting the rest: the
+/// gap is always there, with or without the sign.
 fn prefixed(marker: &'static str, line: Line<'static>) -> Line<'static> {
     let mut spans = vec![Span::styled(marker, Style::new().fg(Color::Indexed(4)))];
     spans.extend(line.spans);
@@ -78,7 +78,7 @@ fn prefixed(marker: &'static str, line: Line<'static>) -> Line<'static> {
 fn file_item<'a>(review: &ReviewState, file: &'a Value) -> ListItem<'a> {
     let status = file.get("status").and_then(Value::as_str).unwrap_or("?");
     let full = file.get("path").and_then(Value::as_str).unwrap_or("");
-    // Con el árbol puesto, sin repetir la carpeta que ya está en su cabecera.
+    // With the tree on, without repeating the folder already in its header.
     let path = match review.tree {
         true => leaf(full),
         false => full,
@@ -86,15 +86,15 @@ fn file_item<'a>(review: &ReviewState, file: &'a Value) -> ListItem<'a> {
     let added = file.get("added").and_then(Value::as_i64).unwrap_or(0);
     let deleted = file.get("deleted").and_then(Value::as_i64).unwrap_or(0);
     let checkbox = if review.reviewed.contains(full) { "[x]" } else { "[ ]" };
-    // El triángulo dice si el diff está desplegado, que es lo único que
-    // distingue una fila abierta de una cerrada cuando el diff queda fuera de
-    // pantalla.
+    // The triangle says whether the diff is expanded, which is the only thing
+    // that tells an open row from a closed one when the diff is off
+    // screen.
     let caret = if review.is_expanded(full) { "▾" } else { "▸" };
     let indent = if review.tree { "  " } else { "" };
     ListItem::new(format!("{indent}{caret} {checkbox} {status}  {path}  +{added}/-{deleted}"))
 }
 
-/// Las filas del diff de un fichero ya partido, en el modo que esté puesto.
+/// The diff rows of an already split file, in whatever mode is set.
 pub(super) fn pane_rows_of(state: &ReviewState, path: &str, rows: &[DiffRow]) -> Vec<PaneRow<'static>> {
     let rows = rows.to_vec();
     match state.split {
@@ -109,9 +109,9 @@ pub(super) fn pane_rows_of(state: &ReviewState, path: &str, rows: &[DiffRow]) ->
     }
 }
 
-/// La barra de encima de la lista: la búsqueda y los cuatro filtros con su
-/// recuento, como el escritorio. `f` cambiaba de filtro sin decir cuántos
-/// ficheros había de cada tipo ni si quedaba una búsqueda puesta.
+/// The bar above the list: the search and the four filters with their
+/// counts, like the desktop. `f` used to switch filters without saying how many
+/// files there were of each kind or whether a search was still set.
 pub(super) fn filter_bar(review: &ReviewState) -> Line<'static> {
     let mut spans = vec![Span::styled(t("Buscar (F3): "), DIM)];
     match review.file_search.is_empty() {
@@ -127,16 +127,16 @@ pub(super) fn filter_bar(review: &ReviewState) -> Line<'static> {
     Line::from(spans)
 }
 
-/// Dónde empieza y acaba cada chip en la barra, midiendo lo mismo que se
-/// pinta: llevan el recuento dentro, así que su ancho cambia y una tabla de
-/// posiciones fijas señalaría al de al lado.
+/// Where each chip starts and ends in the bar, measuring the same thing that is
+/// drawn: they carry the count inside, so their width changes and a table of
+/// fixed positions would point at the neighbouring one.
 pub(super) fn chip_ranges(review: &ReviewState) -> Vec<(u16, u16)> {
     let search = match review.file_search.is_empty() {
         true => "todos".to_string(),
         false => review.file_search.clone(),
     };
-    // En caracteres, no en bytes: el `·` de la barra ocupa dos, y contarlo
-    // como dos columnas señalaba al chip de al lado.
+    // In characters, not bytes: the bar's `·` takes two, and counting it
+    // as two columns pointed at the next chip.
     let prefix = t("Buscar (F3): ").chars().count() + "  ·  ".chars().count();
     let mut left = (prefix + search.chars().count()) as u16;
     let mut ranges = Vec::new();
@@ -158,8 +158,8 @@ fn chip_text(filter: FileFilter, count: usize) -> String {
     }
 }
 
-/// Un filtro con su recuento. El puesto va en vídeo inverso: en un terminal
-/// sin ratón es lo único que dice cuál de los cuatro está actuando.
+/// A filter with its count. The active one goes in reverse video: in a terminal
+/// without a mouse it's the only thing that says which of the four is acting.
 fn chip(filter: FileFilter, count: usize, active: bool) -> Span<'static> {
     let text = chip_text(filter, count);
     let style = match active {
@@ -169,8 +169,8 @@ fn chip(filter: FileFilter, count: usize, active: bool) -> Span<'static> {
     Span::styled(text, style)
 }
 
-/// Los tres botones del PR, con su tecla y su color: los mismos que el
-/// escritorio pone bajo la caja de comentario.
+/// The three PR buttons, with their key and color: the same ones the
+/// desktop puts under the comment box.
 pub(super) fn pr_buttons() -> Vec<(&'static str, char, Color)> {
     vec![
         (t("Enviar comentario"), 'a', Color::Indexed(4)),
@@ -179,7 +179,7 @@ pub(super) fn pr_buttons() -> Vec<(&'static str, char, Color)> {
     ]
 }
 
-/// Dónde empieza y acaba cada uno, y qué tecla pide.
+/// Where each one starts and ends, and which key it asks for.
 pub(super) fn button_ranges() -> Vec<(u16, u16, char)> {
     let mut left = 0u16;
     let mut ranges = Vec::new();
@@ -200,9 +200,9 @@ pub(super) fn buttons_line() -> Line<'static> {
     Line::from(spans)
 }
 
-/// Las filas que abre un comentario en curso, bajo la línea que comenta. En el
-/// escritorio la caja sale ahí mismo: abajo del todo no se ve sobre qué línea
-/// estás escribiendo, que es lo que hay que tener delante al escribirlo.
+/// The rows an in-progress comment opens, under the line it comments on. On
+/// the desktop the box appears right there: at the very bottom you can't see
+/// which line you're writing about, which is what you need in front of you.
 pub(super) fn comment_box(review: &ReviewState) -> Vec<ListItem<'static>> {
     let Some(InputPurpose::InlineComment(line)) = review.input_purpose else {
         return Vec::new();
@@ -221,18 +221,18 @@ pub(super) fn comment_box(review: &ReviewState) -> Vec<ListItem<'static>> {
     ]
 }
 
-/// El `+` del escritorio: dice que esa línea admite comentario. Sólo con un PR
-/// abierto, que es cuando hay dónde mandarlo.
-/// Se calcula con lo que el dibujo ya tiene delante —la línea de esta fila y
-/// el rango del frame— y no preguntándoselo otra vez al panel: cada pregunta
-/// reconstruye las filas, y eso es reparsear todos los diffs abiertos por cada
-/// línea que se pinta.
+/// The desktop's `+`: says that line accepts a comment. Only with a PR
+/// open, which is when there's somewhere to send it.
+/// Computed from what the drawing already has at hand —this row's line and
+/// the frame's range— rather than asking the panel again: each question
+/// rebuilds the rows, and that means reparsing every open diff for each
+/// line drawn.
 pub(super) fn comment_marker(marks: Marks, line: Option<u64>, selected: bool) -> &'static str {
     if !marks.has_pr {
         return "  ";
     }
-    // Una franja para el bloque arrastrado, como el resaltado de GitHub: sin
-    // ella no se ve hasta dónde llega lo que vas a comentar.
+    // A band for the dragged block, like GitHub's highlight: without it
+    // you can't see how far what you're about to comment on reaches.
     if let (Some((first, last)), Some(line)) = (marks.range, line) {
         if line >= first && line <= last {
             return "┃ ";
@@ -244,7 +244,7 @@ pub(super) fn comment_marker(marks: Marks, line: Option<u64>, selected: bool) ->
     }
 }
 
-/// Lo que hace falta para marcar las filas, calculado una vez por frame.
+/// What's needed to mark the rows, computed once per frame.
 #[derive(Clone, Copy)]
 pub(super) struct Marks {
     pub(super) has_pr: bool,
@@ -262,9 +262,9 @@ impl Marks {
     }
 }
 
-/// Una fila de la lista agrupada: la carpeta, o un fichero suyo. Con sesenta
-/// ficheros, una lista plana de rutas largas no dice de qué parte del proyecto
-/// es cada cambio.
+/// A row of the grouped list: the folder, or one of its files. With sixty
+/// files, a flat list of long paths doesn't say which part of the project
+/// each change belongs to.
 pub(super) enum TreeRow<'a> {
     Dir(String),
     File(&'a Value),
@@ -287,7 +287,7 @@ pub(super) fn grouped<'a>(files: &[&'a Value]) -> Vec<TreeRow<'a>> {
     rows
 }
 
-/// El nombre de un fichero sin la carpeta, que ya está en su cabecera.
+/// A file's name without the folder, which is already in its header.
 pub(super) fn leaf(path: &str) -> &str {
     path.rsplit_once('/').map(|(_, name)| name).unwrap_or(path)
 }

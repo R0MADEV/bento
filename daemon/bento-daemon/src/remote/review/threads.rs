@@ -1,8 +1,8 @@
-//! Lo que el teléfono necesita de las conversaciones de un PR: los
-//! comentarios de línea, si su hilo está resuelto y poder resolverlo.
+//! What the phone needs from a PR's conversations: the
+//! line comments, whether their thread is resolved, and being able to resolve it.
 //!
-//! Aparte del resto porque `mod.rs` ya no cabe, y porque esto es una cosa:
-//! leer una conversación y darla por zanjada.
+//! Separate from the rest because `mod.rs` no longer fits, and because this is one thing:
+//! reading a conversation and settling it.
 
 use std::sync::Arc;
 
@@ -15,15 +15,15 @@ use serde::Deserialize;
 use super::super::{Auth, RemoteState, authorized};
 use super::PrQuery;
 
-/// Lo que hace falta para resolver: el comentario que se ve y hacia dónde.
+/// What resolving needs: the comment being viewed and which way.
 #[derive(Deserialize)]
 pub struct ResolveBody {
     pub comment_id: u64,
     pub resolved: bool,
 }
 
-/// Los comentarios de línea del PR, para leerlos bajo la línea de la que
-/// hablan en vez de en una lista aparte.
+/// The PR's line comments, to read them under the line they
+/// talk about instead of in a separate list.
 pub async fn review_pr_line_comments_handler(
     State(state): State<Arc<RemoteState>>,
     Query(q): Query<PrQuery>,
@@ -37,7 +37,7 @@ pub async fn review_pr_line_comments_handler(
     }
 }
 
-/// Las conversaciones con su marca de resuelto, la de GitHub.
+/// The conversations with their resolved mark, GitHub's.
 pub async fn review_pr_threads_handler(
     State(state): State<Arc<RemoteState>>,
     Query(q): Query<PrQuery>,
@@ -67,9 +67,9 @@ pub async fn review_pr_resolved_handler(
     }
 }
 
-/// Resuelve la conversación de un comentario, o la reabre. Va por el
-/// comentario porque es lo que el teléfono tiene a mano: GitHub resuelve
-/// hilos, no comentarios sueltos.
+/// Resolves a comment's conversation, or reopens it. It goes by the
+/// comment because that's what the phone has at hand: GitHub resolves
+/// threads, not individual comments.
 pub async fn review_pr_resolve_handler(
     State(state): State<Arc<RemoteState>>,
     Query(q): Query<PrQuery>,
@@ -91,7 +91,7 @@ pub async fn review_pr_resolve_handler(
     }
 }
 
-/// Contesta al comentario marcado, dentro de su hilo.
+/// Replies to the marked comment, inside its thread.
 pub async fn review_pr_reply_handler(
     State(state): State<Arc<RemoteState>>,
     Query(q): Query<PrQuery>,
@@ -112,8 +112,8 @@ pub struct ReplyBody {
     pub body: String,
 }
 
-/// El token y los datos que toda petición necesita, en un sitio: sin el
-/// proyecto y el PR no hay nada que mirar.
+/// The token and the data every request needs, in one place: without the
+/// project and the PR there's nothing to look at.
 fn checked(state: &Arc<RemoteState>, q: PrQuery) -> Option<(String, u64)> {
     if !authorized(state, &Auth { token: q.token }) {
         return None;

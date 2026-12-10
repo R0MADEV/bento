@@ -1,7 +1,7 @@
-//! Lo que se ve de cada lista: qué pasa el filtro y cuál está marcada.
+//! What each list shows: what passes the filter and which one is marked.
 //!
-//! Aparte porque son las respuestas a "¿qué estoy mirando?" y "¿sobre qué voy a
-//! actuar?", y confundirlas fue justo el fallo: con un filtro puesto, la fila
+//! Kept apart because these are the answers to "what am I looking at?" and "what am
+//! I about to act on?", and mixing them up was exactly the bug: with a filter on, the row
 
 use serde_json::Value;
 
@@ -10,8 +10,8 @@ use bento_review::file_filter;
 use super::{FileFilter, ReviewState, SidebarTab};
 
 impl ReviewState {
-    /// Lo que va en la lista: los ficheros, y con el árbol puesto la cabecera
-    /// de cada carpeta antes de los suyos.
+    /// What goes in the list: the files, and with the tree on the header
+    /// of each folder before its own.
     pub(super) fn listed_files(&self) -> Vec<super::rows::TreeRow<'_>> {
         let files = self.visible_files();
         match self.tree {
@@ -20,10 +20,10 @@ impl ReviewState {
         }
     }
 
-    /// Los ficheros que pasan el filtro de estado (`f`) y la búsqueda (`/`).
-    /// El escritorio tiene su "Buscar archivos…" encima de la lista; aquí `/`
-    /// filtraba ramas y texto pero no esto, así que con noventa ficheros no
-    /// había forma de llegar a uno por su nombre.
+    /// The files that pass the status filter (`f`) and the search (`/`).
+    /// The desktop has its "Search files…" above the list; here `/`
+    /// filtered branches and text but not this, so with ninety files there
+    /// was no way to reach one by its name.
     pub(super) fn visible_files(&self) -> Vec<&Value> {
         let searched = self.searched_files();
         let filtered = file_filter::filter(&self.filter_input(&searched), self.file_filter);
@@ -54,7 +54,7 @@ impl ReviewState {
         super::format::next_filter(self.file_filter, &offered)
     }
 
-    /// Los que pasan la búsqueda, sea cual sea su estado.
+    /// The ones that pass the search, whatever their status.
     fn searched_files(&self) -> Vec<&Value> {
         let needle = self.file_search.to_lowercase();
         let mut searched = Vec::new();
@@ -69,9 +69,9 @@ impl ReviewState {
         searched
     }
 
-    /// Cuántos ficheros hay de cada tipo, para los cuatro filtros que el
-    /// escritorio tiene siempre a la vista sobre la lista. Cuenta sobre lo que
-    /// pasa la búsqueda: si no, los números no cuadran con la lista de debajo.
+    /// How many files there are of each kind, for the four filters the
+    /// desktop always shows above the list. Counts over what passes the
+    /// search: otherwise the numbers don't match the list below.
     pub(super) fn filter_counts(&self) -> Vec<(FileFilter, usize)> {
         let counts = file_filter::counts(&self.filter_input(&self.searched_files()));
         let count = |filter: FileFilter| match filter {
@@ -85,33 +85,33 @@ impl ReviewState {
     }
 }
 
-/// Una fila de lo que se ve en el panel: un fichero, o una línea del diff de
-/// uno desplegado. El escritorio despliega el diff bajo su fichero y lo navegas
-/// todo junto; esta es esa misma lista.
+/// A row of what the panel shows: a file, or a diff line of an
+/// expanded one. The desktop expands the diff under its file and you navigate
+/// it all together; this is that same list.
 pub(super) enum PaneRow<'a> {
     File(&'a Value),
-    /// La cabecera de una carpeta, con el árbol puesto.
+    /// A folder header, with the tree on.
     Dir(String),
     Diff { path: String, row: super::format::DiffRow },
     Split { path: String, row: super::format::SplitRow },
-    /// Un comentario ya puesto, bajo la línea de la que habla.
+    /// A comment already posted, under the line it talks about.
     Comment(&'a Value),
 }
 
 impl ReviewState {
-    /// Los ficheros que se ven, con el diff de los abiertos bajo cada uno.
+    /// The visible files, with the diff of the open ones under each.
     pub(super) fn pane_rows(&self) -> Vec<PaneRow<'_>> {
         self.pane_rows_window(0, usize::MAX)
     }
 
-    /// Sólo las filas que caben en pantalla. Armarlas copia cada línea de cada
-    /// diff abierto, y con veintiocho ficheros de mil líneas eran veintiocho
-    /// mil copias por frame para enseñar cuarenta: el desplazamiento se
-    /// arrastraba, y tanto más cuanto menos filtrada estaba la lista.
+    /// Only the rows that fit on screen. Building them copies every line of every
+    /// open diff, and with twenty-eight files of a thousand lines that was twenty-eight
+    /// thousand copies per frame to show forty: scrolling
+    /// dragged, and the more so the less filtered the list was.
     ///
-    /// Los ficheros que quedan fuera de la ventana sólo se cuentan; el que la
-    /// cruza se arma entero, que es lo que cuesta menos de razonar y ya deja
-    /// el trabajo en un fichero en vez de en todos.
+    /// Files outside the window are only counted; the one that
+    /// crosses it is built whole, which is the easiest to reason about and already
+    /// leaves the work on one file instead of all of them.
     pub(super) fn pane_rows_window(&self, first: usize, count: usize) -> Vec<PaneRow<'_>> {
         self.reparse_if_needed();
         let parsed = self.parsed.borrow();
@@ -121,7 +121,7 @@ impl ReviewState {
             if out.len() >= count {
                 break;
             }
-            // La cabecera de una carpeta es una fila más, y no despliega nada.
+            // A folder header is one more row, and expands nothing.
             let file = match row {
                 super::rows::TreeRow::Dir(dir) => {
                     if at >= first && out.len() < count {
@@ -135,7 +135,7 @@ impl ReviewState {
             let path = file.get("path").and_then(Value::as_str).unwrap_or("");
             let diff = parsed.rows.get(path);
             let block = 1 + diff.map(|rows| self.rows_of(path, rows)).unwrap_or(0);
-            // Fuera de la ventana: basta con saber cuánto ocupa.
+            // Outside the window: knowing how much it takes is enough.
             if at + block <= first {
                 at += block;
                 continue;
@@ -145,7 +145,7 @@ impl ReviewState {
                 for row in super::rows::pane_rows_of(self, path, diff) {
                     let line = row_line(&row);
                     rows.push(row);
-                    // Los de esa línea van justo debajo, que es donde se leen.
+                    // That line's ones go right below, which is where they're read.
                     for comment in self.comments_on(path, line) {
                         rows.push(PaneRow::Comment(comment));
                     }
@@ -161,20 +161,20 @@ impl ReviewState {
         out
     }
 
-    /// Cuántas filas aporta el diff de un fichero, con sus comentarios.
+    /// How many rows a file's diff contributes, with its comments.
     fn rows_of(&self, path: &str, diff: &[super::format::DiffRow]) -> usize {
         let lines = match self.split {
-            // Partido, un borrado y el añadido que lo sustituye son una fila.
+            // Split, a deletion and the addition that replaces it are one row.
             true => super::format::split_rows(diff.to_vec()).len(),
             false => diff.len(),
         };
         lines + self.comments_in(path, diff)
     }
 
-    /// Cuántos comentarios caen dentro de este diff. Se preguntaba por cada
-    /// línea, o sea todas las líneas por todos los comentarios: veintiocho mil
-    /// por siete para contar unas filas. Casi ningún fichero tiene
-    /// comentarios, así que primero se mira eso.
+    /// How many comments fall inside this diff. It used to be asked per
+    /// line, i.e. every line times every comment: twenty-eight thousand
+    /// times seven to count a few rows. Almost no file has
+    /// comments, so that's checked first.
     fn comments_in(&self, path: &str, diff: &[super::format::DiffRow]) -> usize {
         let mut mine: Vec<&Value> = Vec::new();
         for comment in &self.inline_comments {
@@ -201,9 +201,9 @@ impl ReviewState {
         count
     }
 
-    /// Cuántas filas hay, sin armarlas. Armarlas copia cada línea de cada
-    /// diff abierto, y moverse por la lista sólo necesita el número: con un
-    /// gesto de trackpad eran treinta copias de todo para bajar quince filas.
+    /// How many rows there are, without building them. Building them copies every line
+    /// of every open diff, and moving through the list only needs the number: with a
+    /// trackpad gesture it was thirty copies of everything to go down fifteen rows.
     pub(in crate::tui) fn pane_rows_len(&self) -> usize {
         self.reparse_if_needed();
         if let Some(len) = self.parsed.borrow().len {
@@ -227,16 +227,16 @@ impl ReviewState {
         total
     }
 
-    /// Vuelve a partir los diffs sólo si cambió lo que se ve. Partirlos es lo
-    /// caro —tres cuartas partes de lo que cuesta pintar— y entre un frame y
-    /// el siguiente casi nunca cambia nada.
+    /// Splits the diffs again only if what's visible changed. Splitting them is the
+    /// expensive part —three quarters of the drawing cost— and between one frame and
+    /// the next almost nothing ever changes.
     fn reparse_if_needed(&self) {
         let mark = self.parse_mark();
         if self.parsed.borrow().mark == mark {
             return;
         }
         let mut parsed = self.parsed.borrow_mut();
-        // El total se cuenta con esto, así que caduca con esto.
+        // The total is counted with this, so it expires with this.
         parsed.len = None;
         parsed.rows = self
             .expanded
@@ -247,8 +247,8 @@ impl ReviewState {
         parsed.mark = mark;
     }
 
-    /// La seña de lo guardado: qué ficheros están desplegados, con qué diff, y
-    /// con qué búsqueda se partieron.
+    /// The fingerprint of what's cached: which files are expanded, with which diff,
+    /// and with which search they were split.
     fn parse_mark(&self) -> String {
         let mut open: Vec<String> = self
             .expanded
@@ -256,9 +256,9 @@ impl ReviewState {
             .map(|(path, diff)| format!("{path}:{}", diff.len()))
             .collect();
         open.sort();
-        // El filtro, las dos columnas y los comentarios no cambian cómo se
-        // parte un diff, pero sí cuántas filas salen, y el total se guarda con
-        // esto mismo.
+        // The filter, the two columns and the comments don't change how a
+        // diff is split, but they do change how many rows come out, and the total is
+        // cached with this too.
         format!(
             "{}|{}|{:?}|{}|{}|{}",
             open.join(","),
@@ -270,18 +270,18 @@ impl ReviewState {
         )
     }
 
-    /// Cuántas veces se han partido los diffs, para las pruebas.
+    /// How many times the diffs have been split, for the tests.
     #[cfg(test)]
     pub(in crate::tui::review) fn diffs_parsed(&self) -> usize {
         self.parsed.borrow().parses
     }
 
-    /// La rueda mueve lo que haya bajo el puntero: el informe si está sobre
-    /// el cajón, y si no la lista de esa zona. La TUI captura el ratón, así
-    /// que la rueda no la atiende el terminal — sin esto no hace nada.
+    /// The wheel moves whatever is under the pointer: the report if it's over
+    /// the drawer, otherwise that zone's list. The TUI captures the mouse, so
+    /// the terminal doesn't handle the wheel — without this it does nothing.
     pub(in crate::tui) fn scroll_wheel(&mut self, column: u16, sidebar_width: u16, total: u16, step: i16) {
-        // Cerrado no ocupa nada: mirando el ancho configurado, la rueda sobre
-        // la derecha del panel movía un informe que no está en pantalla.
+        // Closed it takes nothing: going by the configured width, the wheel over
+        // the right of the panel moved a report that isn't on screen.
         let drawer = match self.drawer_open {
             true => self.drawer_width,
             false => 0,
@@ -293,23 +293,23 @@ impl ReviewState {
         }
         match column < sidebar_width {
             true => self.select_sidebar_by(step),
-            // Desplazarse se lleva la fila marcada: es la que se comenta y
-            // la que dice por dónde vas. La vista la sigue centrándola.
+            // Scrolling carries the marked row along: it's the one that gets commented
+            // and the one that says where you are. The view follows it, centring it.
             false => self.select_file_by(step),
         }
     }
 
-    /// Mueve el cursor del panel de archivos sin salirse de la lista.
+    /// Moves the files panel cursor without leaving the list.
     pub(in crate::tui) fn select_file_by(&mut self, delta: i16) {
         let last = self.pane_rows_len().saturating_sub(1);
         self.files_selected = self.files_selected.saturating_add_signed(delta as isize).min(last);
-        // Moverse no es seleccionar: el ancla del arrastre se quedaba puesta
-        // desde el clic anterior y desplazarse iba marcando todo lo que
-        // quedaba en medio, como si estuvieras eligiendo líneas que comentar.
+        // Moving isn't selecting: the drag anchor stayed set
+        // from the previous click and scrolling kept marking everything
+        // in between, as if you were picking lines to comment on.
         self.drag_anchor = None;
     }
 
-    /// Lo mismo para la lista del raíl, sea cual sea la pestaña abierta.
+    /// Same for the rail list, whichever tab is open.
     pub(in crate::tui) fn select_sidebar_by(&mut self, delta: i16) {
         let current = match self.sidebar_tab {
             SidebarTab::Projects => self.projects_selected,
@@ -320,9 +320,9 @@ impl ReviewState {
         self.select_sidebar(current.saturating_add_signed(delta as isize).min(last));
     }
 
-    /// Las filas que llevan un comentario, en orden. Es lo que hace falta
-    /// para ir al siguiente sin bajar línea a línea: en un PR de sesenta
-    /// ficheros, encontrarlos a mano no es encontrarlos.
+    /// The rows that carry a comment, in order. It's what's needed
+    /// to go to the next one without going down line by line: in a sixty-file
+    /// PR, finding them by hand isn't finding them.
     pub(in crate::tui) fn comment_rows(&self) -> Vec<usize> {
         let mut rows = Vec::new();
         for (index, row) in self.pane_rows().iter().enumerate() {
@@ -334,12 +334,12 @@ impl ReviewState {
         rows
     }
 
-    /// Si el diff de un fichero está desplegado bajo su fila.
+    /// Whether a file's diff is expanded under its row.
     pub(super) fn is_expanded(&self, path: &str) -> bool {
         self.expanded.contains_key(path)
     }
 
-    /// Los comentarios puestos en una línea de un fichero.
+    /// The comments posted on a line of a file.
     fn comments_on(&self, path: &str, line: Option<u64>) -> Vec<&Value> {
         let mut found = Vec::new();
         if line.is_none() {
@@ -347,8 +347,8 @@ impl ReviewState {
         }
         for comment in &self.inline_comments {
             let same_file = comment.get("path").and_then(Value::as_str) == Some(path);
-            // `line` viene a null cuando la línea ya no está en la versión
-            // nueva; GitHub guarda entonces la que tenía al comentarse.
+            // `line` comes as null when the line is no longer in the new
+            // version; GitHub then keeps the one it had when commented.
             let is_on_the_line = same_file && bento_review::pr::comment_line(comment) == line;
             if !is_on_the_line {
                 continue;
@@ -358,23 +358,23 @@ impl ReviewState {
         found
     }
 
-    /// Si el hilo de un comentario está resuelto en GitHub.
+    /// Whether a comment's thread is resolved on GitHub.
     pub(super) fn is_resolved(&self, id: u64) -> bool {
         bento_review::threads::resolved_comment_ids(&self.threads).contains(&id)
     }
 
-    /// El comentario de la fila marcada, para contestarlo o retirarlo.
+    /// The marked row's comment, to reply to or withdraw it.
     pub(in crate::tui) fn selected_comment(&self) -> Option<u64> {
         comment_id_at(&self.row_at(self.files_selected), 0)
     }
 
-    /// Una fila suelta, sin armar las de arriba: lo que necesitan las
-    /// preguntas de "¿sobre qué estoy?".
+    /// A single row, without building the ones above: what the
+    /// "what am I on?" questions need.
     pub(super) fn row_at(&self, index: usize) -> Vec<PaneRow<'_>> {
         self.pane_rows_window(index, 1)
     }
 
-    /// El fichero de la fila marcada, esté marcada su fila o una de su diff.
+    /// The marked row's file, whether its own row or one of its diff is marked.
     pub(super) fn selected_path(&self) -> Option<String> {
         match self.row_at(self.files_selected).first()? {
             PaneRow::File(file) => file.get("path").and_then(Value::as_str).map(String::from),
@@ -384,9 +384,9 @@ impl ReviewState {
         }
     }
 
-    /// Las líneas que abarca la selección, si abarca más de una. GitHub las
-    /// quiere en orden —la primera antes que la última—, y arrastrar hacia
-    /// arriba las da al revés.
+    /// The lines the selection spans, if it spans more than one. GitHub
+    /// wants them in order —first before last—, and dragging
+    /// upwards gives them reversed.
     pub(in crate::tui) fn comment_range(&self) -> Option<(u64, u64)> {
         let anchor = self.drag_anchor?;
         let from = row_line(self.row_at(anchor).first()?)?;
@@ -400,12 +400,12 @@ impl ReviewState {
 
 
 
-    /// La línea del fichero nuevo bajo el cursor, si está sobre una del diff.
+    /// The new file's line under the cursor, if it's over a diff line.
     pub(super) fn selected_diff_line(&self) -> Option<u64> {
         row_line(self.row_at(self.files_selected).first()?)
     }
 
-    /// Fire-and-forget: guarda la lista de revisados para este proyecto+base.
+    /// Fire-and-forget: saves the reviewed list for this project+base.
     pub(in crate::tui) fn header_lines(&self) -> u16 {
         // The width only affects how the project path is shortened, never how
         // many lines there are.
@@ -447,14 +447,14 @@ impl ReviewState {
         }
     }
 
-    /// La rama marcada: la de la lista que se está viendo, no la de la lista
-    /// entera. Con un filtro puesto, la fila 0 de lo que ves no es la fila 0 de
-    /// todas — se elegía otra rama, y los ficheros eran los de esa otra.
+    /// The marked branch: from the list being shown, not the whole
+    /// list. With a filter on, row 0 of what you see isn't row 0 of
+    /// all of them — another branch got picked, and the files were that other one's.
     pub(super) fn selected_branch(&self) -> Option<String> {
         self.visible_branches().get(self.branches_selected).map(|b| (*b).clone())
     }
 
-    /// Las ramas que pasan el filtro escrito con `/`.
+    /// The branches that pass the filter typed with `/`.
     pub(super) fn visible_branches(&self) -> Vec<&String> {
         let needle = self.search.to_lowercase();
         let mut visible = Vec::new();
@@ -468,8 +468,8 @@ impl ReviewState {
         visible
     }
 
-    /// El texto con solo las líneas que contienen la búsqueda. Se aplica al
-    /// diff de un archivo, al de un PR y a la salida de la review.
+    /// The text with only the lines that contain the search. Applied to a
+    /// file's diff, a PR's, and the review output.
     pub(super) fn filtered(&self, text: &str) -> String {
         if self.file_search.is_empty() {
             return text.to_string();
@@ -486,8 +486,8 @@ impl ReviewState {
     }
 }
 
-/// La línea del fichero nuevo de una fila, que en la vista partida es la de la
-/// columna derecha: es a la que GitHub ancla los comentarios.
+/// A row's new-file line, which in the split view is the right
+/// column's: it's the one GitHub anchors comments to.
 pub(super) fn row_line(row: &PaneRow<'_>) -> Option<u64> {
     match row {
         PaneRow::Diff { row, .. } => row.new_no,
@@ -496,7 +496,7 @@ pub(super) fn row_line(row: &PaneRow<'_>) -> Option<u64> {
     }
 }
 
-/// El id del comentario de una fila, si esa fila es un comentario.
+/// A row's comment id, if that row is a comment.
 pub(super) fn comment_id_at(rows: &[PaneRow<'_>], index: usize) -> Option<u64> {
     match rows.get(index)? {
         PaneRow::Comment(c) => c.get("id").and_then(Value::as_u64),
@@ -505,9 +505,9 @@ pub(super) fn comment_id_at(rows: &[PaneRow<'_>], index: usize) -> Option<u64> {
 }
 
 impl ReviewState {
-    /// Vuelve a pedir lo que se ve ahora mismo: los archivos y la pestaña
-    /// activa del sidebar. Sin esto, un commit o un `git add` hechos en otra
-    /// terminal no aparecían hasta salir y volver a entrar.
+    /// Fetches again what's visible right now: the files and the sidebar's
+    /// active tab. Without this, a commit or a `git add` made in another
+    /// terminal didn't show up until leaving and coming back in.
     pub(in crate::tui) fn request_refresh(&mut self) {
         self.request_files();
         let tab = std::mem::replace(&mut self.sidebar_tab, super::SidebarTab::Branches);

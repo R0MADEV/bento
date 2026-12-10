@@ -1,9 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { AgentSlot } from './AgentsPanel'
 
-// Renombrar un agente en el sitio: cambia el nombre por un input, y confirma
-// con Enter o al perder el foco. Aparte porque mientras dura hay que dejar de
-// repintar la lista, y eso es fácil de olvidar.
+// Rename an agent in place: swaps the name for an input, and confirms
+// with Enter or on blur. Kept apart because while it lasts the list must stop
+// repainting, and that's easy to forget.
 
 export interface AgentRenameDeps {
   setEditing: (editing: boolean) => void

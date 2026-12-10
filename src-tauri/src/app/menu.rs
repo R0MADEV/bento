@@ -1,4 +1,4 @@
-//! El menú nativo de la aplicación.
+//! The application's native menu.
 
 
 // macOS binds Cmd+Z to the native Edit > Undo menu item, whose undo is broken in

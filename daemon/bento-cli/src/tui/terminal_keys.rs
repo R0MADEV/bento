@@ -11,9 +11,9 @@ pub(super) fn is_new_agent_key(key: KeyEvent) -> bool {
     key.kind == KeyEventKind::Press && key.code == KeyCode::F(5)
 }
 
-/// Cuántas líneas mover la vista, si esta tecla es de mirar hacia atrás.
-/// Con Shift, porque RePág y AvPág a secas son del programa de dentro — un
-/// `less` o un `htop` las quieren.
+/// How many lines to move the view, if this is a look-back key.
+/// With Shift, because bare PgUp and PgDn belong to the program inside — a
+/// `less` or an `htop` wants them.
 pub(super) fn scrollback_keys(key: KeyEvent) -> Option<i32> {
     if key.kind != KeyEventKind::Press || !key.modifiers.contains(KeyModifiers::SHIFT) {
         return None;
@@ -25,8 +25,8 @@ pub(super) fn scrollback_keys(key: KeyEvent) -> Option<i32> {
     }
 }
 
-/// F3 abre el buscador y, con uno escrito, salta a la siguiente aparición.
-/// Una tecla de función porque cualquier letra es del programa de dentro.
+/// F3 opens the search and, with a query typed, jumps to the next match.
+/// A function key because any letter belongs to the program inside.
 pub(super) fn is_search_key(key: KeyEvent) -> bool {
     key.kind == KeyEventKind::Press && key.code == KeyCode::F(3)
 }

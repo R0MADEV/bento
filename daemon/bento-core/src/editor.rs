@@ -1,8 +1,8 @@
-//! Abrir un fichero en el editor del usuario.
+//! Opening a file in the user's editor.
 //!
-//! Lo tenía sólo el escritorio; la CLI hace lo mismo desde el panel de review,
-//! así que la decisión —qué editor y en qué orden— vive aquí y no repetida en
-//! cada cliente.
+//! Only the desktop had it; the CLI does the same from the review panel,
+//! so the decision —which editor and in what order— lives here and not repeated in
+//! each client.
 
 use std::process::Command;
 
@@ -28,8 +28,8 @@ fn first_set(values: [Option<String>; 2]) -> Option<String> {
     None
 }
 
-/// Abre el fichero en el primer editor que encuentre, y si no hay ninguno, con
-/// lo que el sistema use para ese tipo de fichero.
+/// Opens the file in the first editor it finds, and if there is none, with
+/// whatever the system uses for that file type.
 pub fn open(path: &str) -> Result<(), String> {
     for editor in ["cursor", "code"] {
         let Some(found) = which(editor) else { continue };
@@ -61,7 +61,7 @@ fn spawn_reaped(command: &mut Command) -> std::io::Result<u32> {
     Ok(pid)
 }
 
-/// Con qué abre el sistema lo que no sabe abrir de otra forma.
+/// What the system opens things with when it doesn't know another way.
 fn fallback() -> &'static str {
     match std::env::consts::OS {
         "macos" => "open",
@@ -70,9 +70,9 @@ fn fallback() -> &'static str {
     }
 }
 
-/// Dónde está un ejecutable, preguntándoselo a una shell de login: los
-/// editores se instalan en rutas que sólo están en el PATH del usuario, no en
-/// el de una aplicación lanzada desde el Finder.
+/// Where an executable is, asking a login shell: editors are
+/// installed in paths that are only in the user's PATH, not in
+/// that of an app launched from the Finder.
 fn which(binary: &str) -> Option<String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let out = Command::new(shell).arg("-lc").arg(format!("command -v {binary}")).output().ok()?;
@@ -103,8 +103,8 @@ mod tests {
 
     #[test]
     fn every_system_has_something_to_open_with() {
-        // Sin editor instalado se abre con lo del sistema; quedarse sin nada
-        // que ejecutar sería no abrir nada y no decirlo.
+        // With no editor installed it opens with the system's handler; ending up with
+        // nothing to run would mean opening nothing and not saying so.
         assert!(!super::fallback().is_empty());
     }
 

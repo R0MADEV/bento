@@ -1,5 +1,5 @@
-//! Docker Compose: levantar y parar un proyecto, y leer del fichero lo que
-//! hace falta para hablar de él.
+//! Docker Compose: bringing a project up and down, and reading from the file what
+//! is needed to talk about it.
 
 use std::process::Command;
 

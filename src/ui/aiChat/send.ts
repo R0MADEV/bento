@@ -6,8 +6,8 @@ import { vaultStatus } from '../../adapters/aiKeys'
 import type { AiConfig, ChatMessage } from '../../core/ai/config'
 import type { AiTool } from '../askAi'
 
-// Mandar un mensaje al modelo por HTTP: memoria del proyecto como contexto de
-// sistema, herramientas si el panel las ofrece, y streaming si no.
+// Send a message to the model over HTTP: project memory as system
+// context, tools if the panel offers them, and streaming otherwise.
 
 export interface SendDeps {
   input: HTMLTextAreaElement

@@ -67,8 +67,8 @@ describe('ReviewPanel', () => {
       { base: 'main', saved_at: '2026-08-27T09:00:00Z', branch: 'feat/x', about: 'feat/x', run_id: 'run-1', resumable: true },
       { base: 'main', saved_at: '2026-08-27T10:00:00Z', branch: 'feat/y', about: 'feat/y', run_id: 'run-2', resumable: false },
     ]
-    // Los demás comandos del panel devuelven listas: el panel arranca cargando
-    // ramas en cuanto tiene repo.
+    // The panel's other commands return lists: the panel starts loading
+    // branches as soon as it has a repo.
     mocks.invoke.mockImplementation(async (cmd: string) => (cmd === 'review_checkpoints_list' ? metas : []))
     const { element } = createReviewPanel('/repo')
 
@@ -136,8 +136,8 @@ describe('ReviewPanel', () => {
   })
 
   it('describes merged branches without the generic no-changes copy', () => {
-    // Comprueba la copia en inglés, así que fija el idioma en vez de heredar el
-    // que dejara el test anterior.
+    // It checks the English copy, so it pins the language instead of inheriting
+    // whatever the previous test left.
     setup()
     expect(describeReviewNoBranchChanges('MERGED', 'origin/main')).toBe('Merged PR has no remaining changes vs origin/main')
   })

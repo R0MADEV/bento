@@ -16,16 +16,16 @@ use crate::i18n::tf;
 const MIN_ROWS: u16 = 2;
 const MIN_COLS: u16 = 2;
 
-/// Cuántas líneas se guardan de lo que ya salió de la pantalla. Las mismas que
-/// el móvil; el escritorio guarda otras tantas. Sin esto, lo que subía se
-/// perdía y esta era la única de las tres que no podía volver a leerlo.
+/// How many lines of what already left the screen are kept. The same as
+/// the phone; the desktop keeps as many. Without this, what scrolled up was
+/// lost and this was the only one of the three that couldn't read it again.
 const SCROLLBACK: usize = 2_000;
 
 pub(crate) struct Screen {
     parser: vt100::Parser,
     wants_mouse: bool,
-    /// A cuántas líneas del fondo se está mirando. Cero es el fondo, que es
-    /// donde hay que estar para ver lo que va llegando.
+    /// How many lines up from the bottom we're looking. Zero is the bottom, which is
+    /// where you need to be to see what's arriving.
     scrollback_offset: usize,
 }
 
@@ -45,20 +45,20 @@ impl Screen {
         self.parser.process(bytes);
     }
 
-    /// Sube `lines` líneas por lo que ya salió de la pantalla; en negativo,
-    /// baja. Se para en los dos extremos en vez de irse de rango.
+    /// Scrolls up `lines` lines through what already left the screen; negative
+    /// scrolls down. Stops at both ends instead of going out of range.
     pub(crate) fn scroll_back(&mut self, lines: i32) {
         let moved = self.scrollback_offset as i64 + i64::from(lines);
         self.scrollback_offset = moved.clamp(0, SCROLLBACK as i64) as usize;
         self.parser.screen_mut().set_scrollback(self.scrollback_offset);
     }
 
-    /// Busca `term` hacia arriba desde donde se esté mirando y deja la vista
-    /// donde aparezca. Devuelve si lo encontró; si no, no se mueve — saltar al
-    /// principio del buffer porque no hay nada es peor que quedarse quieto.
+    /// Searches `term` upwards from where we're looking and leaves the view
+    /// where it appears. Returns whether it was found; if not, it doesn't move — jumping
+    /// to the start of the buffer because there's nothing is worse than staying put.
     ///
-    /// Va pantalla a pantalla porque es lo que `vt100` sabe dar: el texto de lo
-    /// que se ve con un desplazamiento dado.
+    /// Goes screen by screen because that's what `vt100` can give: the text of what
+    /// is visible at a given offset.
     pub(crate) fn find_back(&mut self, term: &str) -> bool {
         if term.is_empty() {
             return false;
@@ -75,8 +75,8 @@ impl Screen {
         false
     }
 
-    /// Si se está mirando hacia atrás. Lo que llega mientras tanto no debe
-    /// arrastrar la vista al fondo sin avisar.
+    /// Whether we're looking back. What arrives meanwhile mustn't
+    /// drag the view to the bottom without warning.
     pub(crate) fn is_scrolled_back(&self) -> bool {
         self.scrollback_offset > 0
     }
@@ -140,9 +140,9 @@ impl Screen {
     }
 }
 
-/// Lo que una tecla le hace al buscador abierto sobre el buffer: escribirlo,
-/// buscar hacia atrás o cerrarlo. Devuelve el término que queda —`None` si se
-/// cerró— y el aviso que hay que enseñar.
+/// What a key does to the search open over the buffer: type it,
+/// search backwards or close it. Returns the remaining term —`None` if it
+/// was closed— and the notice to show.
 pub(crate) fn search_key(
     screen: &mut Screen,
     term: String,
@@ -154,8 +154,8 @@ pub(crate) fn search_key(
         KeyCode::Esc => (None, String::new()),
         KeyCode::Enter => match screen.find_back(&term) {
             true => (Some(term), String::new()),
-            // Decirlo y no moverse: saltar al principio del buffer porque no
-            // queda nada es peor que quedarse quieto.
+            // Say so and don't move: jumping to the start of the buffer because
+            // nothing is left is worse than staying put.
             false => { let aviso = tf("sin más «{term}» hacia atrás", &[("term", &term)]); (Some(term), aviso) }
         },
         KeyCode::Backspace => { term.pop(); (Some(term), String::new()) }
@@ -393,8 +393,8 @@ mod tests {
 
     #[test]
     fn what_scrolled_past_can_be_read_again() {
-        // Sin scrollback, lo que salía de la pantalla se perdía: el escritorio
-        // guarda 2000 líneas y el móvil otras tantas, y esta ninguna.
+        // Without scrollback, what left the screen was lost: the desktop
+        // keeps 2000 lines and the phone as many, and this one none.
         let mut screen = Screen::new(4, 20);
         for n in 1..=20 {
             screen.feed(format!("linea {n}\r\n").as_bytes());
@@ -421,7 +421,7 @@ mod tests {
         screen.scroll_back(-50);
         screen.scroll_back(50);
 
-        // Ni se va a negativo ni se pierde por encima del principio.
+        // It neither goes negative nor gets lost above the start.
         assert!(render_into(&screen, Rect::new(0, 0, 20, 4), 20, 4).join("\n").contains("una linea"));
     }
 
@@ -448,8 +448,8 @@ mod tests {
         }
 
         assert!(!screen.find_back("no existe"));
-        // Saltar al principio del buffer porque no hay nada es peor que no
-        // moverse.
+        // Jumping to the start of the buffer because there's nothing is worse than not
+        // moving.
         assert!(render_into(&screen, Rect::new(0, 0, 20, 4), 20, 4).join("\n").contains("linea 30"));
     }
 }

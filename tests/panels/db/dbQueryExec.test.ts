@@ -20,16 +20,16 @@ const server = (over: Partial<DbServer> = {}): DbServer =>
 const runner = (over: { s?: DbServer; names?: string[]; rels?: ForeignKey[] } = {}) =>
   createQueryRunner(over.s ?? server(), 'app', over.names ?? ['users'], Promise.resolve(over.rels ?? []))
 
-// Las llamadas que ejecutan SQL, sin contar las que solo lo construyen.
+// The calls that run SQL, not counting the ones that only build it.
 const sqlOf = (call: number): string =>
   (mocks.invoke.mock.calls.filter(([cmd]) => String(cmd).startsWith('db_docker_'))[call][1] as { sql: string }).sql
 
 const rows = (over: Partial<TableData> = {}): TableData =>
   ({ columns: ['id', 'name'], rows: [['1', 'ana']], ...over })
 
-// Las respuestas de los comandos que ejecutan de verdad, en orden (la última se
-// repite). Un `Error` en la cola es un fallo del backend. Los `db_sql_*` van
-// aparte: los atiende el doble compartido.
+// The responses of the commands that actually run, in order (the last one
+// repeats). An `Error` in the queue is a backend failure. The `db_sql_*` ones
+// are separate: the shared double handles them.
 const respond = (...queue: unknown[]): void => {
   let next = 0
   mocks.invoke.mockImplementation(async (cmd: string, args?: unknown) => {
@@ -65,9 +65,9 @@ describe('executeQuery dispatch', () => {
 })
 
 describe('executeQuery for SQL', () => {
-  // El LIMIT, las comillas de Postgres y el prefijo de MySQL los pone
-  // `bento_db::query`; aquí lo que importa es que se le pida y se mande lo que
-  // devuelva, sin retocarlo por el camino.
+  // The LIMIT, Postgres quoting and the MySQL prefix are added by
+  // `bento_db::query`; what matters here is that it is asked for and that
+  // whatever it returns is sent untouched along the way.
   it('has the backend prepare the query and runs exactly what it returns', async () => {
     await runner().executeQuery('SELECT * FROM users')
     expectSqlBuilt(mocks.invoke, 'db_sql_prepare', { kind: 'mysql', sql: 'SELECT * FROM users', names: ['users'] })

@@ -1,9 +1,9 @@
-//! El rebase interactivo: validar el plan, respaldarlo antes de tocar nada,
-//! ejecutarlo sin abrir un editor, y saber en qué punto se ha quedado si para.
+//! The interactive rebase: validate the plan, back it up before touching anything,
+//! run it without opening an editor, and know where it stopped if it pauses.
 //!
-//! Lo delicado es el plan: cada línea acaba dentro del todo de git, así que se
-//! comprueba acción por acción y commit por commit contra los que existen de
-//! verdad en el rango. Sin eso, el "plan" es un canal para meter lo que sea.
+//! The delicate part is the plan: every line ends up inside git's todo, so it's
+//! checked action by action and commit by commit against the ones that really
+//! exist in the range. Without that, the "plan" is a channel to inject anything.
 
 use std::fs;
 use std::path::Path;
@@ -73,8 +73,8 @@ fn sequence_editor_command(path: &Path, windows: bool) -> String {
 }
 
 
-/// Comprueba el plan del rebase contra los commits que existen en el rango.
-/// Devuelve el porqué del rechazo, que es lo que verá quien lo escribió.
+/// Checks the rebase plan against the commits that exist in the range.
+/// Returns the reason for rejecting it, which is what its author will see.
 pub fn check_todo(todo_lines: &[String], allowed_hashes: &str) -> Result<(), String> {
     if todo_lines.is_empty() {
         return Err("nothing to rebase".into());
@@ -97,9 +97,9 @@ pub fn check_todo(todo_lines: &[String], allowed_hashes: &str) -> Result<(), Str
     Ok(())
 }
 
-/// Arranca el rebase interactivo sobre `origin/<base>` con el plan dado.
-/// Si git se para en un `edit` o en un conflicto devuelve Ok: hay que mirar
-/// `status` después.
+/// Starts the interactive rebase onto `origin/<base>` with the given plan.
+/// If git stops at an `edit` or a conflict it returns Ok: `status` has to be
+/// checked afterwards.
 pub fn start(cwd: &str, base: &str, todo_lines: &[String]) -> Result<(), String> {
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));
@@ -127,8 +127,8 @@ pub fn start(cwd: &str, base: &str, todo_lines: &[String]) -> Result<(), String>
     let _ = fs::remove_file(&todo_path);
     let _ = fs::remove_file(&script_path);
 
-    // Mirar el directorio antes que el código de salida: git sale 0 o no-0 de
-    // forma inconsistente cuando se queda pausado.
+    // Look at the directory before the exit code: git exits 0 or non-0
+    // inconsistently when it stays paused.
     if resolve_git_dir(cwd).join("rebase-merge").exists() {
         return Ok(());
     }
@@ -138,8 +138,8 @@ pub fn start(cwd: &str, base: &str, todo_lines: &[String]) -> Result<(), String>
     Ok(())
 }
 
-/// Rebase conservando la topología de merges. No lleva plan: git decide, y
-/// nosotros solo respaldamos antes.
+/// Rebase preserving the merge topology. Takes no plan: git decides, and
+/// we only back up first.
 pub fn preserve_merges(cwd: &str, base: &str) -> Result<String, String> {
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));
@@ -163,8 +163,8 @@ pub fn preserve_merges(cwd: &str, base: &str) -> Result<String, String> {
     Ok("completed".into())
 }
 
-/// Todos los commits del rango como un plan de solo `pick`: rebasar sin
-/// reordenar nada, que es el 90% de las veces.
+/// Every commit in the range as a `pick`-only plan: rebasing without
+/// reordering anything, which is 90% of the time.
 pub fn plain_todo(cwd: &str, base: &str) -> Result<Vec<String>, String> {
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));
@@ -181,7 +181,7 @@ pub fn plain_todo(cwd: &str, base: &str) -> Result<Vec<String>, String> {
     Ok(picks)
 }
 
-/// Sigue tras resolver. Devuelve "paused" si git vuelve a parar.
+/// Continues after resolving. Returns "paused" if git stops again.
 pub fn continue_rebase(cwd: &str) -> Result<String, String> {
     let bin = git_bin()?;
     let out = Command::new(&bin)
@@ -209,8 +209,8 @@ pub fn abort(cwd: &str) -> Result<(), String> {
     git_cmd(cwd, &["rebase", "--abort"]).map(|_| ())
 }
 
-/// Convierte el commit pausado en un `edit` en cambios sin commitear, para
-/// poder partirlo en dos o más.
+/// Turns the commit paused at an `edit` into uncommitted changes, so it
+/// can be split into two or more.
 pub fn split(cwd: &str) -> Result<(), String> {
     let rebase_dir = resolve_git_dir(cwd).join("rebase-merge");
     if !rebase_dir.exists() {
@@ -225,8 +225,8 @@ pub fn split(cwd: &str) -> Result<(), String> {
     git_cmd(cwd, &["reset", "--mixed", "HEAD^"]).map(|_| ())
 }
 
-/// En qué punto está el rebase: qué commit, cuántos van, y qué archivos están
-/// en conflicto si se ha parado por eso.
+/// Where the rebase is: which commit, how many are done, and which files are
+/// in conflict if that's why it stopped.
 pub fn status(cwd: &str) -> Result<RebaseStatus, String> {
     let rebase_dir = resolve_git_dir(cwd).join("rebase-merge");
     if !rebase_dir.exists() {
@@ -271,8 +271,8 @@ pub fn status(cwd: &str) -> Result<RebaseStatus, String> {
     let subject = full_msg.lines().next().unwrap_or("").to_string();
     let body = full_msg.lines().skip(2).collect::<Vec<_>>().join("\n");
 
-    // Qué códigos del porcelain son un conflicto lo dice `status`, que es donde
-    // también lo pregunta el panel.
+    // Which porcelain codes are a conflict is decided by `status`, which is
+    // also where the panel asks.
     let conflicts = crate::status::conflicted_files(cwd).unwrap_or_default();
 
     Ok(RebaseStatus {
@@ -307,8 +307,8 @@ mod tests {
 
     #[test]
     fn an_unknown_action_is_rejected() {
-        // `exec` ejecuta un comando arbitrario: es justo lo que no queremos
-        // que se cuele desde fuera.
+        // `exec` runs an arbitrary command: exactly what we don't want
+        // slipping in from outside.
         let todo = vec!["exec rm -rf /".to_string()];
         assert!(check_todo(&todo, HASHES).is_err());
     }
@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn a_newline_inside_an_instruction_is_rejected() {
-        // Sin esto, una sola línea puede escribir varias en el todo de git.
+        // Without this, a single line can write several into git's todo.
         let todo = vec!["pick abc1234def\nexec touch /tmp/pwned".to_string()];
         assert!(check_todo(&todo, HASHES).is_err());
     }
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn the_sequence_editor_is_quoted_for_a_posix_shell() {
-        // Git ejecuta GIT_SEQUENCE_EDITOR con un shell, también en Windows.
+        // Git runs GIT_SEQUENCE_EDITOR through a shell, on Windows too.
         let quoted = sequence_editor_command(Path::new("/tmp/con espacio/editor.sh"), false);
         assert_eq!(quoted, "'/tmp/con espacio/editor.sh'");
     }

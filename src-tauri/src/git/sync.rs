@@ -1,5 +1,5 @@
-//! Comandos de sincronización con origin. La lógica vive en
-//! `bento_review::sync`, compartida con el daemon y el CLI.
+//! Commands to sync with origin. The logic lives in
+//! `bento_review::sync`, shared with the daemon and the CLI.
 
 pub use bento_review::sync::{FetchInfo, UpstreamStatus};
 

@@ -198,26 +198,26 @@ export function buildReviewDiffView(dom: ReviewDiffDom, state: ReviewDiffState):
     const sum = document.createElement('summary')
     sum.className = 'review-file-summary'
     sum.append(viewedCb, stateTag, nameEl, commentBadge, editorBtn, fileCommentBtn, statsEl)
-    // El cuerpo se arma la primera vez que se abre el fichero, no al pintar la
-    // lista. Con sesenta y seis ficheros —que se pintan todos cerrados— eran
-    // decenas de miles de nodos que nadie llega a ver, y la rama tardaba un
-    // segundo en abrirse.
+    // The body is built the first time the file is opened, not when the list
+    // is painted. With sixty-six files —all painted collapsed— that was
+    // tens of thousands of nodes nobody ever sees, and the branch took a
+    // second to open.
     const buildBody = (): void => {
       details.append(state.getSplitView() ? buildFileDiffSideBySide(f.chunk, f.file) : buildFileDiff(f.chunk, f.file))
     }
     details.append(sum)
-    // Los que llevan comentarios se arman aunque estén cerrados: ir al
-    // comentario siguiente los busca en el DOM, y si no están, los comentarios
-    // de un PR desaparecen del panel.
+    // Files with comments are built even when collapsed: jumping to the
+    // next comment looks for them in the DOM, and if they aren't there, a
+    // PR's comments vanish from the panel.
     if (details.open || fileCommentCount > 0) buildBody()
     const ensureBody = (): void => {
-      // Una vez: al cerrar se queda armado, que reabrirlo es lo normal y
-      // rehacerlo perdería los comentarios a medio escribir.
+      // Once: closing leaves it built, since reopening is the norm and
+      // rebuilding it would lose half-written comments.
       if (details.childElementCount === 1) buildBody()
     }
     details.addEventListener('toggle', () => { if (details.open) ensureBody() })
-    // Los comentarios del PR llegan por su cuenta, después de pintar la lista:
-    // sin cuerpo no hay dónde ponerlos y no se ven en ninguna parte.
+    // PR comments arrive on their own, after the list is painted:
+    // without a body there's nowhere to put them and they show up nowhere.
     details.addEventListener('bento:ensure-body', ensureBody)
     return details
   }
@@ -343,9 +343,9 @@ export function buildReviewDiffView(dom: ReviewDiffDom, state: ReviewDiffState):
   const injectExistingComments = (): void => {
     diffView.querySelectorAll('.review-existing-comment').forEach(el => el.remove())
     diffView.querySelectorAll('.review-comment-orphans').forEach(el => el.remove())
-    // Armar los ficheros que tengan comentarios: llegan después de pintar la
-    // lista, cuando la mayoría está sin armar, y sin cuerpo no hay dónde
-    // ponerlos.
+    // Build the files that have comments: they arrive after the list is
+    // painted, when most are still unbuilt, and without a body there's nowhere
+    // to put them.
     const commented = new Set(state.getExistingComments().map(c => c.path))
     for (const detail of diffView.querySelectorAll<HTMLElement>('.review-file-detail')) {
       if (commented.has(detail.dataset.filename ?? '')) {

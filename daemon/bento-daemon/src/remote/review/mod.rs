@@ -45,9 +45,9 @@ pub(crate) use bento_review::pr::{
 // The PR's thread as every client shows it (`bento_review::pr_discussion`).
 pub(crate) use bento_review::pr_discussion::conversation as pr_comments;
 pub(crate) use bento_review::threads::{review_threads, set_thread_resolved, thread_of};
-// Las mismas que enseña el escritorio: locales y remotas, sin cortar a 20. La
-// otra (`vcs::list_branches`) es "las 20 más recientes", que para elegir base
-// se queda corta — `origin/main` ni aparecía.
+// The same ones the desktop shows: local and remote, not cut at 20. The
+// other one (`vcs::list_branches`) is "the 20 most recent", which falls short
+// for picking a base — `origin/main` didn't even show up.
 pub(crate) use bento_review::branches::review_branches as list_branches;
 
 // ── Query param structs ───────────────────────────────────────────────────────
@@ -68,7 +68,7 @@ pub struct ReviewFileQuery {
     pub cwd: Option<String>,
     pub base: Option<String>,
     pub path: Option<String>,
-    /// La rama que se revisa, si se revisa una. Sin ella, el árbol de trabajo.
+    /// The branch being reviewed, if one is. Without it, the working tree.
     pub branch: Option<String>,
 }
 
@@ -82,9 +82,9 @@ pub struct PrQuery {
 #[derive(Deserialize)]
 pub struct PrCommentBody {
     pub body: String,
-    /// Con fichero y línea el comentario se ancla ahí, como en el escritorio y
-    /// la TUI; sin ellos va al PR entero. Los dos campos llevaban aquí desde
-    /// el principio sin que nadie los leyera.
+    /// With file and line the comment is anchored there, as on the desktop and
+    /// the TUI; without them it goes to the whole PR. Both fields had been here since
+    /// the start without anyone reading them.
     pub file: Option<String>,
     pub line: Option<u64>,
 }

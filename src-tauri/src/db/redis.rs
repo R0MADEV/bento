@@ -1,4 +1,4 @@
-//! Los comandos Redis. La lógica está en `bento_db::redis`.
+//! The Redis commands. The logic is in `bento_db::redis`.
 
 use bento_db::redis::RedisValue;
 

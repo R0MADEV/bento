@@ -5,8 +5,8 @@ const mocks = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }))
 vi.mock('@tauri-apps/plugin-shell', () => ({ open: mocks.openUrl }))
 
 import { showIssueDetail } from '../../../src/panels/jira/jiraIssueDrawer'
-// El panel pinta en el idioma activo: buscar un botón por su texto en español
-// solo funcionaba mientras el panel estaba sin traducir.
+// The panel draws in the active language: looking up a button by its Spanish text
+// only worked while the panel was untranslated.
 import { t as i18nT } from '../../../src/i18n'
 import type { IssueDetail, JiraClient, JiraIssue } from '../../../src/panels/jira/jiraClient'
 

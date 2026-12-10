@@ -1,6 +1,6 @@
-//! Lo que los agentes dejan escrito: el scrollback de cada panel y el historial
-//! del chat. Van a ficheros bajo ~/.config/bento/ y no a localStorage, que tiene
-//! 5-10 MB para todo y esto los llenaría solo.
+//! What the agents leave written: each panel's scrollback and the chat
+//! history. They go to files under ~/.config/bento/ and not to localStorage, which has
+//! 5-10 MB for everything and this alone would fill it.
 
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
@@ -23,10 +23,10 @@ fn history_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Un nombre de fichero legible y sin colisiones para un ámbito. El ámbito
-/// puede llevar barras o dos puntos (rutas de worktree), así que se pasa a
-/// ASCII y se le pega un hash estable (`DefaultHasher` usa claves fijas) para
-/// que dos ámbitos distintos no acaben en el mismo fichero.
+/// A readable, collision-free file name for a scope. The scope
+/// may carry slashes or colons (worktree paths), so it's turned into
+/// ASCII and a stable hash is appended (`DefaultHasher` uses fixed keys) so
+/// two different scopes don't end up in the same file.
 fn scope_filename(scope: &str) -> String {
     let mut hasher = DefaultHasher::new();
     scope.hash(&mut hasher);
@@ -40,7 +40,7 @@ fn scope_filename(scope: &str) -> String {
         }
         safe.push(c);
     }
-    let start = safe.len().saturating_sub(48); // safe es ASCII → el índice cae en un límite de carácter
+    let start = safe.len().saturating_sub(48); // safe is ASCII → the index lands on a char boundary
     format!("{}-{hash:016x}.json", &safe[start..])
 }
 
@@ -73,14 +73,14 @@ pub fn chat_save(content: &str) -> Result<(), String> {
     save(&chat_path()?, content, true)
 }
 
-/// Payload malformado se rechaza antes de tocar el disco.
+/// A malformed payload is rejected before touching the disk.
 fn check_json(content: &str, what: &str) -> Result<(), String> {
     serde_json::from_str::<serde_json::Value>(content)
         .map(|_| ())
         .map_err(|error| format!("invalid {what}: {error}"))
 }
 
-/// Lo que haya, o `[]`: un fichero roto no debe dejar el panel sin arrancar.
+/// Whatever is there, or `[]`: a broken file must not keep the panel from starting.
 fn load(path: &Path, fallbacks: &[PathBuf]) -> Result<String, String> {
     let mut candidates: Vec<&Path> = vec![path];
     for fallback in fallbacks {
@@ -96,9 +96,9 @@ fn load(path: &Path, fallbacks: &[PathBuf]) -> Result<String, String> {
     Ok("[]".to_string())
 }
 
-/// Escritura atómica: fichero temporal y rename, para que una caída a mitad no
-/// deje el historial corrupto. Con `keep_backup` se guarda además la copia
-/// anterior, que es de donde tira `chat_load` si la buena se rompe.
+/// Atomic write: temp file and rename, so a crash halfway doesn't leave
+/// the history corrupt. With `keep_backup` the previous copy is kept too,
+/// which is what `chat_load` falls back to if the good one breaks.
 pub(crate) fn save(path: &Path, content: &str, keep_backup: bool) -> Result<(), String> {
     let temporary = path.with_extension("json.tmp");
     let mut file = fs::File::create(&temporary).map_err(|error| error.to_string())?;

@@ -1,10 +1,10 @@
-//! Los perfiles de terminal: cómo se llama cada uno y con qué shell abre.
+//! Terminal profiles: what each one is called and which shell it opens with.
 //!
-//! Vivían solo en el navegador del escritorio, así que desde el móvil no había
-//! forma de abrir una terminal con tu shell. Aquí quedan en `~/.bento`, junto
-//! al resto de lo que comparten los tres clientes. Los campos de aspecto
-//! (tema, tamaño de letra) viajan con el perfil pero solo los mira quien pinta
-//! con ellos: la TUI hereda los del terminal que la hospeda.
+//! They lived only in the desktop's browser, so from the phone there was no
+//! way to open a terminal with your shell. Here they sit in `~/.bento`, next
+//! to everything else the three clients share. The appearance fields
+//! (theme, font size) travel with the profile but are only looked at by whoever
+//! paints with them: the TUI inherits those of the terminal hosting it.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -27,11 +27,11 @@ fn profiles_path() -> Option<PathBuf> {
     Some(PathBuf::from(home).join(".bento").join("terminal-profiles.json"))
 }
 
-/// Los perfiles de un fichero. Uno ilegible o corrupto es "no hay ninguno": el
-/// coste de equivocarse es abrir con el shell por defecto.
+/// The profiles in a file. An unreadable or corrupt one is "there are none": the
+/// cost of getting it wrong is opening with the default shell.
 ///
-/// La ruta va por parámetro para que un test no tenga que mover `HOME`, que es
-/// global y los pone a competir entre ellos.
+/// The path is a parameter so a test doesn't have to move `HOME`, which is
+/// global and makes tests race each other.
 pub fn list_in(path: &std::path::Path) -> Vec<Profile> {
     std::fs::read_to_string(path)
         .ok()
@@ -39,7 +39,7 @@ pub fn list_in(path: &std::path::Path) -> Vec<Profile> {
         .unwrap_or_default()
 }
 
-/// Reemplaza la lista entera, que es como la edita quien la edita.
+/// Replaces the whole list, which is how whoever edits it edits it.
 pub fn save_in(path: &std::path::Path, profiles: &[Profile]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -57,8 +57,8 @@ pub fn save(profiles: &[Profile]) -> Result<(), String> {
     save_in(&path, profiles)
 }
 
-/// El shell de un perfil. Que el cliente mande el id y no el shell es lo que
-/// evita que por HTTP se pueda pedir la ejecución de cualquier cosa.
+/// A profile's shell. The client sending the id and not the shell is what
+/// prevents asking over HTTP to run anything at all.
 pub fn shell_of(id: &str) -> Option<String> {
     list()
         .into_iter()

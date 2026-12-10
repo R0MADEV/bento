@@ -1,6 +1,6 @@
-//! El worktree aislado de una review vive ahora en `bento-review`, compartido
-//! con el daemon y el CLI. Este módulo solo reexporta lo que usan los comandos
-//! y lo poco que sigue siendo del lado de la app.
+//! A review's isolated worktree now lives in `bento-review`, shared with the
+//! daemon and the CLI. This module only re-exports what the commands use and
+//! the little that is still on the app's side.
 
 pub(crate) use bento_review::worktree::{
     is_managed_review_worktree, prepare_branch_context, release_managed_context_path,

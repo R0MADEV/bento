@@ -1,5 +1,5 @@
-//! Comandos de worktrees. La lógica vive en `bento_review::{worktrees, tasks}`,
-//! compartida con el daemon y el CLI.
+//! Worktree commands. The logic lives in `bento_review::{worktrees, tasks}`,
+//! shared with the daemon and the CLI.
 
 pub use bento_review::worktrees::WorktreeInfo;
 

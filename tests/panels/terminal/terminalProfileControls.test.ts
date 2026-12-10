@@ -18,7 +18,7 @@ describe('terminal profile controls', () => {
     mocks.invoke.mockImplementation(async () => [])
   })
 
-  it('guarda los ajustes de ahora como un perfil nuevo', async () => {
+  it('saves the current settings as a new profile', async () => {
     await loadProfilesFromStore()
     const getSettings = vi.fn(() => ({ shell: '/bin/sh', theme: 'dark', fontSize: 13 }))
     vi.stubGlobal('prompt', () => 'Work')
@@ -30,9 +30,9 @@ describe('terminal profile controls', () => {
     expect(controls.element.querySelector('.term-profile-name')?.textContent).toBe('Work')
   })
 
-  it('aplica el perfil que pulsas, venga de donde venga', async () => {
-    // Los perfiles salen del almacén compartido: uno creado desde otro sitio
-    // aparece aquí igual.
+  it('applies the profile you click, wherever it comes from', async () => {
+    // Profiles come from the shared store: one created from elsewhere
+    // shows up here just the same.
     const profile = { id: 'profile-1', name: 'Saved', shell: '/bin/bash', theme: 'light', fontSize: 14 }
     mocks.invoke.mockImplementation(async () => [profile])
     await loadProfilesFromStore()

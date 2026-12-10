@@ -1,13 +1,13 @@
 import { beforeEach, vi } from 'vitest'
 import { makeLocalStorage } from './helpers/localStorage'
 
-// Cada fichero de test corre en el mismo worker que otros, y varios cambian el
-// `localStorage` global. Sin esto, el idioma con el que se pinta un panel
-// dependía de qué fichero hubiera corrido antes: en local salía español y en CI
-// inglés, y los tests que buscan un botón por su texto fallaban solo allí.
+// Each test file runs in the same worker as others, and several change the
+// global `localStorage`. Without this, the language a panel was drawn in
+// depended on which file had run before: locally it came out Spanish and in CI
+// English, and tests that look up a button by its text failed only there.
 //
-// El idioma se fija antes de cada test. Un test que necesite otro solo tiene que
-// escribirlo encima, como ya hacen los que comprueban la traducción.
+// The language is set before each test. A test that needs another only has to
+// write it on top, as the ones checking the translation already do.
 beforeEach(() => {
   vi.stubGlobal('localStorage', makeLocalStorage())
   localStorage.setItem('bento.locale', 'es')

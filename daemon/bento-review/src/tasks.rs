@@ -1,16 +1,16 @@
-//! Las tareas: cada una es un worktree con su rama, lo que lleva sin commitear
-//! y cuánto se ha alejado de su upstream. Y las cuatro operaciones que se hacen
-//! sobre ellas — crear, borrar, commitear y sincronizar.
+//! Tasks: each one is a worktree with its branch, what it has uncommitted
+//! and how far it has drifted from its upstream. Plus the four operations done
+//! on them — create, delete, commit and sync.
 //!
-//! Es la lógica del panel de tareas del escritorio, sin nada de interfaz, para
-//! que el CLI pueda hacer lo mismo sin reimplementarla.
+//! It's the desktop task panel's logic, with no UI at all, so the CLI can
+//! do the same without reimplementing it.
 
 use serde::Serialize;
 
 use crate::vcs::{current_branch, git_cmd, is_safe_branch};
 use crate::worktrees::{self, WorktreeInfo};
 
-/// Lo que hay sin commitear en un worktree.
+/// What a worktree has uncommitted.
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct TaskStatus {
     pub staged: u32,
@@ -19,7 +19,7 @@ pub struct TaskStatus {
     pub total: u32,
 }
 
-/// Cuánto se ha separado la rama de su upstream, y en qué dirección.
+/// How far the branch has drifted from its upstream, and in which direction.
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct Upstream {
     pub name: Option<String>,
@@ -39,9 +39,9 @@ pub struct Task {
     pub upstream: Upstream,
 }
 
-/// Cuenta los cambios de `git status --porcelain`. Un archivo a la vez en el
-/// índice y modificado cuenta en las dos columnas: es un archivo, pero son dos
-/// cosas que hacer con él.
+/// Counts the changes in `git status --porcelain`. A file that is both in the
+/// index and modified counts in both columns: it's one file, but two
+/// things to do with it.
 pub fn parse_status(raw: &str) -> TaskStatus {
     let mut status = TaskStatus::default();
     for line in raw.lines() {
@@ -75,7 +75,7 @@ pub fn ahead_behind_of(cwd: &str, base: Option<&str>) -> Result<(u32, u32), Stri
     Ok(parse_ahead_behind(&raw))
 }
 
-/// `rev-list --left-right --count @{u}...HEAD` imprime "detrás<TAB>delante".
+/// `rev-list --left-right --count @{u}...HEAD` prints "behind<TAB>ahead".
 pub fn parse_ahead_behind(raw: &str) -> (u32, u32) {
     let mut parts = raw.split_whitespace();
     let behind = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -83,7 +83,7 @@ pub fn parse_ahead_behind(raw: &str) -> (u32, u32) {
     (ahead, behind)
 }
 
-/// El nombre de lo que te toca hacer: publicar, traer, o resolver las dos.
+/// The name of what you have to do: publish, pull, or sort out both.
 pub fn sync_state(ahead: u32, behind: u32) -> &'static str {
     match (ahead, behind) {
         (0, 0) => "synced",
@@ -100,8 +100,8 @@ fn check_message(message: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// El nombre de una tarea acaba siendo una rama y una carpeta, así que vale lo
-/// mismo que para una rama: nada de flags ni de salirse del directorio.
+/// A task's name ends up as a branch and a folder, so the same rules as for a
+/// branch apply: no flags and no escaping the directory.
 fn check_task_name(name: &str) -> Result<(), String> {
     if !is_safe_branch(name) {
         return Err(format!("nombre de tarea inválido: {name}"));
@@ -122,7 +122,7 @@ fn status_of(cwd: &str) -> TaskStatus {
     parse_status(&git_cmd(cwd, &["status", "--porcelain"]).unwrap_or_default())
 }
 
-/// Las tareas del repo, cada una con lo que lleva pendiente.
+/// The repo's tasks, each with what it has pending.
 pub fn list(cwd: &str) -> Vec<Task> {
     worktrees::list(cwd)
         .into_iter()
@@ -137,8 +137,8 @@ pub fn list(cwd: &str) -> Vec<Task> {
         .collect()
 }
 
-/// Crea una tarea: una rama nueva desde `base` en su propio worktree, al lado
-/// del repo. Devuelve dónde ha quedado.
+/// Creates a task: a new branch from `base` in its own worktree, next to the
+/// repo. Returns where it ended up.
 pub fn create(repo: &str, name: &str, base: &str) -> Result<String, String> {
     check_task_name(name)?;
     let parent = std::path::Path::new(repo)
@@ -152,8 +152,8 @@ pub fn create(repo: &str, name: &str, base: &str) -> Result<String, String> {
     Ok(path_text)
 }
 
-/// Crea una tarea en una ruta concreta: la del panel, que la elige quien la
-/// crea en vez de derivarla del nombre.
+/// Creates a task at a specific path: the panel's, chosen by whoever
+/// creates it instead of derived from the name.
 pub fn create_at(repo: &str, path: &str, branch: &str, base: &str) -> Result<(), String> {
     if !crate::branches::is_git_repo(repo) {
         return Err("not a git repository".into());
@@ -168,12 +168,12 @@ pub fn create_at(repo: &str, path: &str, branch: &str, base: &str) -> Result<(),
     git_cmd(repo, &["worktree", "add", path, "-b", branch, base]).map(|_| ())
 }
 
-/// Quita una tarea. Sin `force` git se niega si hay trabajo sin guardar, que
-/// es exactamente lo que queremos: aquí no hay deshacer.
+/// Removes a task. Without `force` git refuses if there's unsaved work, which
+/// is exactly what we want: there's no undo here.
 ///
-/// Si el `.git` de dentro del worktree se ha roto o se ha ido, git dice "not a
-/// working tree" y se planta: entonces se repara el enlace y se reintenta, o
-/// la carpeta se queda ahí para siempre.
+/// If the `.git` inside the worktree is broken or gone, git says "not a
+/// working tree" and stops: then the link is repaired and retried, or
+/// the folder stays there forever.
 pub fn remove(repo: &str, path: &str, force: bool) -> Result<(), String> {
     let attempt = |force: bool| {
         let mut args = vec!["worktree", "remove"];
@@ -192,15 +192,15 @@ pub fn remove(repo: &str, path: &str, force: bool) -> Result<(), String> {
     }
 }
 
-/// Git se niega por dos motivos muy distintos: porque el enlace del worktree
-/// está roto, o porque hay trabajo sin guardar. Solo el primero se repara y se
-/// reintenta; el segundo es la protección que queremos conservar.
+/// Git refuses for two very different reasons: the worktree's link is
+/// broken, or there's unsaved work. Only the first is repaired and
+/// retried; the second is the protection we want to keep.
 fn is_broken_link(error: &str) -> bool {
     error.contains("not a working tree") || error.contains("validation failed")
 }
 
-/// Quita la tarea y, si se pide, borra también su rama: quitar el worktree no
-/// la toca, y si nadie la borra se queda ahí para siempre.
+/// Removes the task and, if asked, also deletes its branch: removing the
+/// worktree doesn't touch it, and if nobody deletes it it stays there forever.
 pub fn remove_with_branch(
     repo: &str,
     path: &str,
@@ -222,7 +222,7 @@ pub fn delete(repo: &str, path: &str, force: bool) -> Result<(), String> {
     remove_with_branch(repo, path, force, branch.as_deref())
 }
 
-/// Commitea todo lo que hay en la tarea.
+/// Commits everything in the task.
 pub fn commit(cwd: &str, message: &str, amend: bool) -> Result<(), String> {
     check_message(message)?;
     git_cmd(cwd, &["add", "-A"])?;
@@ -233,16 +233,16 @@ pub fn commit(cwd: &str, message: &str, amend: bool) -> Result<(), String> {
     git_cmd(cwd, &args).map(|_| ())
 }
 
-/// Trae lo del upstream y pone encima lo tuyo. Rebase, no merge: la rama de una
-/// tarea es para un PR, y ahí un merge de vuelta solo añade ruido.
+/// Pulls the upstream and puts yours on top. Rebase, not merge: a task's
+/// branch is for a PR, and there a merge back only adds noise.
 pub fn sync(cwd: &str) -> Result<String, String> {
     git_cmd(cwd, &["fetch", "--prune"])?;
     git_cmd(cwd, &["rebase", "--autostash", "@{u}"])
 }
 
-/// Publica la rama. `--force-with-lease` nunca pisa lo que no hayas visto.
-/// La primera vez se publica con el nombre de la rama, no con HEAD, para que
-/// el upstream quede apuntando a algo con nombre.
+/// Publishes the branch. `--force-with-lease` never overwrites what you haven't seen.
+/// The first time it's published under the branch name, not HEAD, so the
+/// upstream ends up pointing at something with a name.
 pub fn push(cwd: &str, force: bool) -> Result<String, String> {
     let branch = current_branch(cwd).map_err(|_| "cannot push: detached HEAD".to_string())?;
     let mut args = vec!["push"];
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn a_file_both_staged_and_modified_counts_in_both() {
-        // Es un archivo, pero son dos cosas que hacer con él.
+        // It's one file, but two things to do with it.
         let status = parse_status("MM ambos.rs\n");
         assert_eq!(status.staged, 1);
         assert_eq!(status.unstaged, 1);
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn ahead_behind_reads_the_two_counts_in_order() {
-        // `rev-list --left-right --count @{u}...HEAD` da "detrás   delante".
+        // `rev-list --left-right --count @{u}...HEAD` gives "behind   ahead".
         assert_eq!(parse_ahead_behind("2\t5"), (5, 2));
     }
 
@@ -329,7 +329,7 @@ mod tests {
         assert!(create_at(root, task_path, "tarea", "../evil").is_err());
         create_at(root, task_path, "tarea", &base).unwrap();
         assert!(task.join(".git").exists());
-        // La segunda vez la ruta ya está ocupada.
+        // The second time the path is already taken.
         assert!(create_at(root, task_path, "otra", &base).is_err());
 
         remove_with_branch(root, task_path, true, Some("tarea")).unwrap();
@@ -360,7 +360,7 @@ mod tests {
         let root = repo.0.to_str().unwrap();
         let task = repo.0.parent().unwrap().join(format!("{}-task", repo.0.file_name().unwrap().to_string_lossy()));
         run(&repo.0, &["worktree", "add", "-b", "tarea", task.to_str().unwrap()]);
-        // Se rompe el enlace: git dirá "not a working tree".
+        // The link is broken: git will say "not a working tree".
         std::fs::remove_file(task.join(".git")).unwrap();
         remove(root, task.to_str().unwrap(), false).unwrap();
         assert!(!task.exists());

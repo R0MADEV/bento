@@ -1,7 +1,7 @@
-//! Los comandos git del panel de tareas. La lógica vive en `bento_review`,
-//! compartida con el daemon y el CLI; aquí solo quedan los envoltorios y lo
-//! que es del escritorio (resolver el PATH a mano, porque una app de GUI en
-//! macOS no hereda el del shell).
+//! The Tasks panel's git commands. The logic lives in `bento_review`, shared
+//! with the daemon and the CLI; only the wrappers and what belongs to the
+//! desktop stay here (resolving PATH by hand, because a GUI app on macOS
+//! does not inherit the shell's).
 
 
 pub(crate) mod worktree;
@@ -16,8 +16,8 @@ pub(crate) mod rebase;
 pub(crate) mod recommend;
 pub(crate) mod edit;
 
-/// Una app de GUI en macOS no hereda el PATH del shell, así que para encontrar
-/// un binario hay que preguntarle a un shell de login.
+/// A GUI app on macOS does not inherit the shell's PATH, so finding a binary
+/// means asking a login shell.
 
 #[tauri::command]
 pub async fn git_current_branch(path: String) -> Result<String, String> {

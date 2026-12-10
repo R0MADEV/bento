@@ -1,4 +1,4 @@
-//! Los comandos MySQL/MariaDB. La lógica está en `bento_db::mysql`.
+//! The MySQL/MariaDB commands. The logic is in `bento_db::mysql`.
 
 use bento_db::{ForeignKey, TableData};
 

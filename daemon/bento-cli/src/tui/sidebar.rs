@@ -370,10 +370,10 @@ pub(crate) fn width_after_drag(column: u16, total_width: u16) -> u16 {
     (column + 1).clamp(MIN_WIDTH, max)
 }
 
-/// El ancho del raíl tras mover `delta` columnas con el teclado, dentro de los
-/// mismos límites que respeta el ratón. Con teclado se puede pedir cualquier
-/// cosa —mantener pulsada una flecha— así que los topes son parte de la regla,
-/// no del gesto.
+/// The rail's width after moving `delta` columns with the keyboard, within the
+/// same limits the mouse respects. With the keyboard you can ask for anything
+/// —holding an arrow down— so the limits are part of the rule,
+/// not of the gesture.
 pub(crate) fn width_after_nudge(current: u16, delta: i16, total_width: u16) -> u16 {
     let max = (total_width * MAX_WIDTH_PERCENT / 100).max(MIN_WIDTH);
     let moved = i32::from(current) + i32::from(delta);
@@ -732,7 +732,7 @@ mod tests {
 
     #[test]
     fn nudging_stops_at_the_ends_instead_of_running_off() {
-        // Con teclado se puede pedir cualquier cosa: dejar la flecha pulsada.
+        // With the keyboard you can ask for anything: holding the arrow down.
         assert_eq!(width_after_nudge(MIN_WIDTH, -50, 100), MIN_WIDTH);
         assert_eq!(width_after_nudge(24, 500, 100), 100 * MAX_WIDTH_PERCENT / 100);
     }

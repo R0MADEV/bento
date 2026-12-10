@@ -1,6 +1,6 @@
-//! Los comandos de notas. El almacén y las reglas de una nota (sus campos, su
-//! título, el orden y los grupos de la lista, la búsqueda, el nombre de una
-//! nueva) viven en `bento_notes`, que comparten el desktop, el daemon y el CLI.
+//! The notes commands. The store and a note's rules (its fields, its title,
+//! the list's order and groups, search, a new one's name) live in
+//! `bento_notes`, shared by the desktop, the daemon and the CLI.
 
 use bento_notes::note::{self, NamedNote, Note, NoteGroup};
 pub use bento_notes::NoteFile;

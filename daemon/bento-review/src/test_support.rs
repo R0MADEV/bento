@@ -1,5 +1,5 @@
-//! Repos de verdad para los tests que tocan git: crearlos, commitear en ellos
-//! y borrarlos al salir. Vino del lado de la app cuando su lógica se movió aquí.
+//! Real repos for the tests that touch git: creating them, committing in them
+//! and deleting them on exit. Came from the app side when its logic moved here.
 
 
 use std::path::{Path, PathBuf};

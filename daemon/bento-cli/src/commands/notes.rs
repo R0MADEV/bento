@@ -1,4 +1,4 @@
-//! `bento notes …`: los ficheros `.md` de `~/.config/bento/notes`.
+//! `bento notes …`: the `.md` files in `~/.config/bento/notes`.
 
 use serde_json::{json, Value};
 
@@ -28,7 +28,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             }
             None => { eprintln!("{}", crate::i18n::t("uso: bento notes read <nombre.md>")); Ok(()) }
         },
-        // El contenido llega por stdin: una nota es texto largo, no un argumento.
+        // The content arrives on stdin: a note is long text, not an argument.
         Some("write") => match args.get(2) {
             Some(name) => {
                 let mut content = String::new();

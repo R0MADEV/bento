@@ -1,5 +1,5 @@
-//! Comandos de recomendación de commit. La lógica vive en
-//! `bento_review::recommend`, compartida con el daemon y el CLI.
+//! Commit recommendation commands. The logic lives in
+//! `bento_review::recommend`, shared with the daemon and the CLI.
 
 pub use bento_review::recommend::{CommitRecommendation, FixupTarget};
 
@@ -29,9 +29,9 @@ pub async fn git_blame_recommend(
     blocking(move || bento_review::recommend::blame_recommend(&path, &base, &patch)).await
 }
 
-/// A qué commit de la tarea le pega mejor el cambio entrante. Junta las tres
-/// señales de una vez: antes el panel pedía el log, las dos recomendaciones y
-/// los ficheros de cada commit por separado, y los combinaba él.
+/// Which of the task's commits the incoming change fits best. Gathers the three
+/// signals at once: the panel used to ask for the log, both recommendations and
+/// each commit's files separately, and combine them itself.
 #[tauri::command]
 pub async fn git_fixup_targets(
     path: String,

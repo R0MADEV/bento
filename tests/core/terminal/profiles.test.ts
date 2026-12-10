@@ -15,7 +15,7 @@ const makeLocalStorage = () => {
   }
 }
 
-// El almacén compartido con el daemon, como lo ven los comandos.
+// The store shared with the daemon, as the commands see it.
 function fakeStore(initial: unknown[] = []) {
   let saved = [...initial]
   mocks.invoke.mockImplementation(async (cmd: string, args?: unknown) => {
@@ -35,12 +35,12 @@ describe('profiles', () => {
     fakeStore()
   })
 
-  it('sin perfiles guardados no hay ninguno', async () => {
+  it('with no saved profiles there are none', async () => {
     await loadProfilesFromStore()
     expect(loadProfiles()).toEqual([])
   })
 
-  it('lee los que hay en el almacén compartido', async () => {
+  it('reads the ones in the shared store', async () => {
     fakeStore([{ id: 'a', ...dev }])
 
     await loadProfilesFromStore()
@@ -48,7 +48,7 @@ describe('profiles', () => {
     expect(loadProfiles()).toEqual([{ id: 'a', ...dev }])
   })
 
-  it('lo que se añade aquí lo ve el daemon, que es quien abre desde el móvil', async () => {
+  it('what is added here is seen by the daemon, which is what opens from the phone', async () => {
     const saved = fakeStore()
     await loadProfilesFromStore()
 
@@ -58,7 +58,7 @@ describe('profiles', () => {
     expect(saved()).toEqual([added])
   })
 
-  it('borrar quita el que dices y deja el resto', async () => {
+  it('deleting removes the one you name and keeps the rest', async () => {
     const saved = fakeStore()
     await loadProfilesFromStore()
     const a = addProfile(dev)
@@ -70,9 +70,9 @@ describe('profiles', () => {
     expect(saved()).toEqual([b])
   })
 
-  it('se lleva una vez lo que hubiera en el navegador y lo borra de allí', async () => {
-    // Los perfiles de antes de que hubiera almacén no se pierden; y al
-    // borrarlos de aquí no resucitan en el siguiente arranque.
+  it('moves whatever was in the browser once and deletes it there', async () => {
+    // Profiles from before there was a store are not lost; and once they are
+    // deleted from here they do not come back on the next start.
     localStorage.setItem('bento.terminal.profiles', JSON.stringify([{ id: 'viejo', ...dev }]))
     const saved = fakeStore()
 
@@ -83,7 +83,7 @@ describe('profiles', () => {
     expect(localStorage.getItem('bento.terminal.profiles')).toBeNull()
   })
 
-  it('un almacén que no responde son cero perfiles, no un panel roto', async () => {
+  it('a store that does not answer means zero profiles, not a broken panel', async () => {
     mocks.invoke.mockImplementation(async () => { throw new Error('sin daemon') })
 
     await loadProfilesFromStore()
@@ -91,7 +91,7 @@ describe('profiles', () => {
     expect(loadProfiles()).toEqual([])
   })
 
-  it('guardar la lista entera la deja como esté', async () => {
+  it('saving the whole list leaves it as it is', async () => {
     const saved = fakeStore()
     await loadProfilesFromStore()
 
@@ -102,22 +102,22 @@ describe('profiles', () => {
   })
 })
 
-describe('el perfil que pide la paleta', () => {
+describe('the profile the palette asks for', () => {
   beforeEach(() => { fakeStore() })
 
-  it('lo recoge la siguiente terminal que se abre, una sola vez', async () => {
+  it('the next terminal that opens picks it up, only once', async () => {
     fakeStore([{ id: 'a', ...dev }])
     await loadProfilesFromStore()
 
     requestProfile('a')
 
-    // La paleta pide "Terminal: Dev" y la terminal que nace lo aplica; la
-    // siguiente ya no, o abriría con un perfil que nadie pidió.
+    // The palette asks for "Terminal: Dev" and the newborn terminal applies it;
+    // the next one does not, or it would open with a profile nobody asked for.
     expect(takeRequestedProfile()).toEqual({ id: 'a', ...dev })
     expect(takeRequestedProfile()).toBeNull()
   })
 
-  it('un perfil que ya no existe no pide nada', async () => {
+  it('a profile that no longer exists asks for nothing', async () => {
     await loadProfilesFromStore()
 
     requestProfile('borrado')

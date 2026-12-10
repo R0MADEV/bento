@@ -1,5 +1,5 @@
-//! Los comandos de terminal que expone la app. El PTY real vive en el daemon
-//! (`bento-core`); esto solo habla con él a través de `client`.
+//! The terminal commands the app exposes. The real PTY lives in the daemon
+//! (`bento-core`); this only talks to it through `client`.
 
 mod client;
 mod output_batch;

@@ -1,9 +1,9 @@
 import { clampToViewport } from '../helpers/floatingPosition'
 import { getUiZoom, toLayoutPixels } from '../helpers/zoom'
 
-// Arrastrar la ventana flotante del chat y mantenerla dentro de la pantalla.
-// El estado de la posición vive aquí; el chat solo dice dónde empezó y cuándo
-// guardarla.
+// Drag the chat's floating window and keep it inside the screen.
+// The position state lives here; the chat only says where it started and when
+// to save it.
 
 export interface DragDeps {
   root: HTMLElement

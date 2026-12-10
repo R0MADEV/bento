@@ -1,4 +1,4 @@
-//! `bento docker …`: contenedores y entornos de desarrollo aislados.
+//! `bento docker …`: containers and isolated dev environments.
 
 use serde_json::{json, Value};
 
@@ -26,8 +26,8 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             None => { eprintln!("{}", crate::i18n::tf("uso: bento docker {action} <contenedor>", &[("action", &action)])); Ok(()) }
         },
 
-        // Aísla el docker-compose.yml del worktree (subred, nombres y puertos
-        // propios) para que su stack conviva con el del repo principal.
+        // Isolates the worktree's docker-compose.yml (its own subnet, names and
+        // ports) so its stack can coexist with the main repo's.
         Some("isolate") => {
             let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
             let data = request_data(json!({ "id": "1", "cmd": "docker.isolate", "cwd": cwd })).await?;

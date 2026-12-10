@@ -1,5 +1,5 @@
-//! Comandos de estado y diffs. La lógica vive en `bento_review::status`,
-//! compartida con el daemon y el CLI.
+//! Status and diff commands. The logic lives in `bento_review::status`,
+//! shared with the daemon and the CLI.
 
 pub use bento_review::status::{GitStatus, RewritePreflight};
 
@@ -72,8 +72,8 @@ pub async fn git_review_worktree_diff(path: String, base: String) -> Result<Stri
     blocking(move || bento_review::status::review_worktree_diff(&path, &base)).await
 }
 
-/// Los ficheros que quedaron en conflicto. Qué códigos del porcelain cuentan lo
-/// dice `bento_review::status`, que es de donde también sale la lista del rebase.
+/// The files left in conflict. Which porcelain codes count is up to
+/// `bento_review::status`, which is also where the rebase's list comes from.
 #[tauri::command]
 pub async fn git_conflicted_files(path: String) -> Result<Vec<String>, String> {
     blocking(move || bento_review::status::conflicted_files(&path)).await

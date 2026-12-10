@@ -1,4 +1,4 @@
-// Pull requests: diff, comentarios y enviar una review.
+// Pull requests: diff, comments and submitting a review.
 async function loadPRs(){
   const dir=cwd();
   const el=document.getElementById('rv-prs-list');
@@ -27,8 +27,8 @@ async function openPR(number, title){
 
   // reset to Diff tab
   switchPRTab('diff');
-  // Las conversaciones antes del diff: se pintan bajo su línea, así que tienen
-  // que estar cuando se pinta.
+  // Conversations before the diff: they are painted under their line, so they
+  // have to be there when it's painted.
   await loadPRThreads();
   loadPRDiff();
 }
@@ -48,8 +48,8 @@ function switchPRTab(name){
   if(name==='comments') loadPRComments();
 }
 
-// Un toque en una línea comentable la comenta. El cuerpo por `prompt`, como el
-// resto de lo que se escribe desde el teléfono.
+// A tap on a commentable line comments on it. The body via `prompt`, like the
+// rest of what's typed from the phone.
 async function commentOnLine(anchor){
   const body=prompt('Comentario en '+anchor.file+':'+anchor.line);
   if(!body||!body.trim())return;
@@ -64,9 +64,9 @@ async function commentOnLine(anchor){
   }catch(_){}
 }
 
-// Las conversaciones del PR: los comentarios de línea y cuáles están dadas por
-// resueltas. Se leen bajo la línea de la que hablan, no en una lista aparte,
-// que es como se revisa en el escritorio y en la CLI.
+// The PR's conversations: the line comments and which ones are marked
+// resolved. They're read under the line they talk about, not in a separate list,
+// which is how it's reviewed on the desktop and in the CLI.
 let prLineComments=[];
 let prThreads=[];
 
@@ -83,8 +83,8 @@ async function loadPRThreads(){
   }catch(_){prLineComments=[];prThreads=[];prResolved=new Set()}
 }
 
-// Si la conversación de un comentario está resuelta, según GitHub: el daemon
-// lo dice (`bento_review::threads::resolved_comment_ids`), como a todos.
+// Whether a comment's conversation is resolved, according to GitHub: the daemon
+// says so (`bento_review::threads::resolved_comment_ids`), as for everyone.
 let prResolved=new Set();
 function isResolved(id){
   return prResolved.has(id);
@@ -128,17 +128,17 @@ async function toggleResolved(id){
   await loadPRThreads();loadPRDiff();
 }
 
-// El diff que se está viendo, para repintarlo al cambiar de vista sin volver
-// a pedírselo al daemon.
+// The diff being viewed, to repaint it when switching view without asking
+// the daemon for it again.
 let prDiffText=null;
-// Cada pintado tiene su turno: si mientras llegaban las filas se pidió otro
-// (cambiar de vista, otro PR), el que llega tarde no pisa al nuevo.
+// Each paint has its turn: if another one was requested while the rows were arriving
+// (switching view, another PR), the late one doesn't overwrite the new one.
 let prDiffPaint=0;
 
-// Lo comentable se marca aquí y no al pintar el diff, que lo comparten la
-// review y el PR y solo aquí hay un PR al que comentar. Las dos vistas marcan
-// con `data-line` lo que GitHub deja comentar (en dos columnas, la celda de la
-// derecha, que es la del fichero nuevo); los comentarios van bajo su fila.
+// What's commentable is marked here and not when painting the diff, which the
+// review and the PR share and only here is there a PR to comment on. Both views mark
+// with `data-line` what GitHub allows commenting on (in two columns, the right-hand
+// cell, which is the new file's); comments go under their row.
 async function paintPRDiff(text){
   prDiffText=text;
   const turn=++prDiffPaint;
@@ -183,8 +183,8 @@ async function loadPRComments(){
   try{
     const r=await fetch('/api/review/pr/comments'+q+'&cwd='+encodeURIComponent(dir)+'&pr='+currentPR);
     if(!r.ok){el.innerHTML='<div class="empty err-msg">'+esc(await r.text())+'</div>';return}
-    // Qué se enseña y en qué orden lo decide el daemon
-    // (`bento_review::pr_discussion`), igual que para el escritorio y el cli.
+    // What is shown and in what order is decided by the daemon
+    // (`bento_review::pr_discussion`), same as for the desktop and the cli.
     const thread=await r.json();
     if(!thread.length){el.innerHTML='<div class="empty">Sin comentarios aún.</div>';return}
 

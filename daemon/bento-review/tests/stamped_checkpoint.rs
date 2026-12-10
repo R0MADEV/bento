@@ -128,8 +128,8 @@ fn a_review_without_a_commit_is_not_called_stale() {
     sin_sha.run_id = Some("run-sin-sha".into());
     save_checkpoint(&sin_sha).expect("guardar");
 
-    // `save_checkpoint` estampa el sha que falta, así que para probar esto hay
-    // que dejar el fichero sin él a mano.
+    // `save_checkpoint` stamps the missing sha, so to test this the file
+    // has to be left without it by hand.
     let path = bento_review::checkpoints::checkpoint_path(&cwd, "main:run-sin-sha").expect("ruta");
     let raw = std::fs::read_to_string(&path).expect("leer");
     let sin: serde_json::Value = serde_json::from_str(&raw).expect("json");
@@ -140,6 +140,6 @@ fn a_review_without_a_commit_is_not_called_stale() {
     let metas = bento_review::checkpoints::list_checkpoint_metas(&cwd);
     let entry = metas.iter().find(|m| m.run_id.as_deref() == Some("run-sin-sha")).expect("la entrada");
 
-    // No saber contra qué se hizo no es prueba de que algo cambiara.
+    // Not knowing what it was made against is no proof that something changed.
     assert!(!entry.stale);
 }

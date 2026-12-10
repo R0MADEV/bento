@@ -25,9 +25,9 @@ pub fn entry_path(dir: &std::path::Path, cwd: &str, reference: &str) -> PathBuf 
     dir.join(format!("{}.json", fnv1a(&format!("{cwd}:{reference}"))))
 }
 
-/// Una lista guardada por proyecto y referencia. Lo que sea ilegible o esté
-/// corrupto se lee como lista vacía: el coste de equivocarse es volver a
-/// marcar, y un fichero roto no puede tumbar el panel.
+/// A list saved per project and ref. Anything unreadable or
+/// corrupt reads as an empty list: the cost of being wrong is marking
+/// again, and a broken file can't bring down the panel.
 pub fn read_list(path: &std::path::Path) -> Vec<String> {
     std::fs::read_to_string(path)
         .ok()
@@ -35,7 +35,7 @@ pub fn read_list(path: &std::path::Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// La reemplaza. Una lista vacía borra el fichero en vez de dejar un huérfano.
+/// Replaces it. An empty list deletes the file instead of leaving an orphan.
 pub fn write_list(dir: &std::path::Path, path: &std::path::Path, values: &[String]) -> Result<(), String> {
     if values.is_empty() {
         return match std::fs::remove_file(path) {

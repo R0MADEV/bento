@@ -1,6 +1,6 @@
-//! Los perfiles, contra un fichero de verdad. Cada test con el suyo: la ruta
-//! entra por parámetro justo para no tener que mover `HOME`, que es global y
-//! pondría a competir a los tests entre ellos.
+//! Profiles, against a real file. Each test with its own: the path
+//! comes in as a parameter precisely to avoid moving `HOME`, which is global and
+//! would make the tests race each other.
 
 use bento_core::profiles::{list_in, save_in, Profile};
 
@@ -40,8 +40,8 @@ fn no_file_is_no_profiles_rather_than_an_error() {
 
 #[test]
 fn a_corrupt_file_is_no_profiles_either() {
-    // El coste de equivocarse es abrir con el shell por defecto; el de reventar,
-    // no poder abrir nada.
+    // The cost of getting it wrong is opening with the default shell; that of blowing up,
+    // not being able to open anything.
     let file = path("corrupto");
     std::fs::write(&file, "{no es json").unwrap();
 

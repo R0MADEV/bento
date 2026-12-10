@@ -2,8 +2,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { buildContext, type AgentHandle, type AgentParams } from '../core/ai/agentClient'
 
-// Lanzar un agente por Tauri y escuchar sus eventos. Es el adaptador: aquí
-// está el transporte, y en `core/ai/agentClient` lo que se le manda.
+// Launch an agent through Tauri and listen to its events. This is the adapter: here
+// is the transport, and in `core/ai/agentClient` what gets sent to it.
 
 export function startAgent(
   params: AgentParams,

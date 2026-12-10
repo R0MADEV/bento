@@ -1,4 +1,4 @@
-//! Los comandos PostgreSQL. La lógica está en `bento_db::postgres`.
+//! The PostgreSQL commands. The logic is in `bento_db::postgres`.
 
 use bento_db::{ForeignKey, TableData};
 

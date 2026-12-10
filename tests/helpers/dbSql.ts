@@ -1,8 +1,8 @@
 import { expect } from 'vitest'
 
-// El SQL lo construye Rust (`bento_db::query`, con sus propios tests): estos
-// dobles solo devuelven algo reconocible para poder comprobar que el panel pide
-// la sentencia correcta y manda tal cual la que le devuelven.
+// The SQL is built by Rust (`bento_db::query`, with its own tests): these
+// doubles only return something recognisable so we can check that the panel
+// asks for the right statement and sends the one it gets back as is.
 export const SQL_BUILD_COMMANDS = [
   'db_sql_example',
   'db_sql_relations',
@@ -15,11 +15,11 @@ export const SQL_BUILD_COMMANDS = [
 export const builtSql = (cmd: string): string => `SQL(${cmd})`
 
 export interface FakeDbSqlOptions {
-  /** Qué devuelve `db_sql_join`: `null` imita tablas sin relación entre ellas. */
+  /** What `db_sql_join` returns: `null` mimics tables with no relation between them. */
   join?: string | null
 }
 
-/** El doble de un comando `db_sql_*`, o `undefined` si no lo es. */
+/** The double of a `db_sql_*` command, or `undefined` if it is not one. */
 export function fakeDbSql(
   cmd: string,
   args?: Record<string, unknown>,
@@ -33,13 +33,13 @@ export function fakeDbSql(
   return {
     sql: `PREPARED ${base}`,
     base,
-    // Solo hace falta distinguir el caso que cambia lo que hace el panel:
-    // sin LIMIT propio, ofrece paginar.
+    // Only the case that changes what the panel does needs telling apart:
+    // without its own LIMIT, it offers pagination.
     limited: /^(select|with)\b/i.test(base) && !/\blimit\b\s+\d/i.test(base),
   }
 }
 
-/** Comprueba que se pidió esa sentencia con esos argumentos. */
+/** Checks that that statement was requested with those arguments. */
 export function expectSqlBuilt(
   invoke: { mock: { calls: unknown[][] } },
   cmd: string,

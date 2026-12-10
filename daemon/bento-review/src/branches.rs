@@ -1,10 +1,10 @@
-//! Las ramas del repositorio: cuál es la principal, cuáles hay en los remotos y
-//! cuáles se pueden revisar. Sin UI: lo usan el panel, el daemon y el CLI.
+//! The repository's branches: which is the main one, which exist on the remotes and
+//! which can be reviewed. No UI: used by the panel, the daemon and the CLI.
 
 use crate::vcs::{git_cmd, is_safe_branch};
 
-/// Si el directorio es un repositorio de git. Barato y sin efectos: es la
-/// primera comprobación de casi todo lo demás.
+/// Whether the directory is a git repository. Cheap and side-effect free: it's the
+/// first check of almost everything else.
 pub fn is_git_repo(cwd: &str) -> bool {
     git_cmd(cwd, &["rev-parse", "--git-dir"]).is_ok()
 }
@@ -26,8 +26,9 @@ pub fn repo_root(path: &str) -> Option<String> {
     Some(top.trim().to_string()).filter(|top| !top.is_empty())
 }
 
-/// La rama principal del repositorio. Primero `origin/HEAD`; si no lo hay
-/// (clones sin remoto, remotos sin HEAD), se prueba `main` y se cae a `master`.
+/// The repository's main branch. `origin/HEAD` first; if there isn't one
+/// (clones without a remote, remotes without HEAD), `main` is tried, falling
+/// back to `master`.
 pub fn default_branch(cwd: &str) -> String {
     if let Ok(out) = git_cmd(cwd, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) {
         let branch = out.trim().trim_start_matches("origin/").to_string();
@@ -41,8 +42,8 @@ pub fn default_branch(cwd: &str) -> String {
     "master".into()
 }
 
-/// Las ramas de `origin`, sin el prefijo. Es la lista para "¿de dónde sale esta
-/// tarea?", donde el remoto se da por supuesto.
+/// `origin`'s branches, without the prefix. It's the list for "where does this
+/// task come from?", where the remote is taken for granted.
 pub fn remote_branches(cwd: &str) -> Result<Vec<String>, String> {
     let raw = for_each_ref(cwd, "refs/remotes/origin")?;
     let mut branches = Vec::new();
@@ -57,8 +58,8 @@ pub fn remote_branches(cwd: &str) -> Result<Vec<String>, String> {
     Ok(branches)
 }
 
-/// Las ramas de todos los remotos, cualificadas (`daimoxd/feat/foo`), porque
-/// con varios remotos el nombre pelado es ambiguo.
+/// The branches of every remote, qualified (`daimoxd/feat/foo`), because
+/// with several remotes the bare name is ambiguous.
 pub fn all_remote_branches(cwd: &str) -> Result<Vec<String>, String> {
     let raw = for_each_ref(cwd, "refs/remotes")?;
     let mut branches = Vec::new();
@@ -72,10 +73,10 @@ pub fn all_remote_branches(cwd: &str) -> Result<Vec<String>, String> {
     Ok(branches)
 }
 
-/// La rama de git que hay que comparar para ver un PR. La del PR es la de
-/// quien lo abrió y en tu copia normalmente no existe: lo que sí está es su
-/// remota. Pedir el diff contra el nombre a secas no devuelve ningún fichero,
-/// y un PR con sesenta y seis se ve vacío.
+/// The git branch to compare against to see a PR. The PR's branch belongs to
+/// whoever opened it and usually doesn't exist in your copy: what does is its
+/// remote. Asking for the diff against the bare name returns no files,
+/// and a PR with sixty-six shows up empty.
 pub fn branch_for(branches: &[String], head_ref: &str) -> String {
     let remote = format!("origin/{head_ref}");
     branches
@@ -122,8 +123,8 @@ pub fn base_or_review_base(asked: Option<&str>, cwd: &str) -> String {
     }
 }
 
-/// Las ramas que se pueden revisar: primero las locales (las tareas), después
-/// las remotas cualificadas tipo `origin/main`.
+/// The branches that can be reviewed: local ones first (the tasks), then
+/// the qualified remote ones like `origin/main`.
 pub fn review_branches(cwd: &str) -> Result<Vec<String>, String> {
     let local = for_each_ref(cwd, "refs/heads")?;
     let remote = for_each_ref(cwd, "refs/remotes")?;
@@ -192,9 +193,9 @@ mod tests {
 
     #[test]
     fn a_prs_branch_resolves_to_the_remote_one_that_git_has() {
-        // La rama de un PR es la de quien lo abrió: en tu copia no existe,
-        // sólo su remota. Pedir el diff contra el nombre a secas no devuelve
-        // ningún fichero, que es como se ve un PR vacío sin serlo.
+        // A PR's branch belongs to whoever opened it: it doesn't exist in your copy,
+        // only its remote does. Asking for the diff against the bare name returns
+        // no files, which is how a PR looks empty without being so.
         let branches = vec![
             "main".to_string(),
             "origin/main".to_string(),
@@ -216,13 +217,13 @@ mod tests {
 
     #[test]
     fn without_the_branch_listed_it_falls_back_to_origin() {
-        // Recién abierto el PR, un fetch viejo puede no tenerla todavía.
+        // Right after the PR is opened, an old fetch may not have it yet.
         assert_eq!(super::branch_for(&[], "nueva"), "origin/nueva");
     }
 
     #[test]
     fn a_branch_ending_the_same_is_not_the_same_branch() {
-        // "origin/otra-mi-rama" acaba en "mi-rama" pero no es esa rama.
+        // "origin/otra-mi-rama" ends in "mi-rama" but isn't that branch.
         let branches = vec!["origin/otra-mi-rama".to_string()];
 
         assert_eq!(super::branch_for(&branches, "mi-rama"), "origin/mi-rama");

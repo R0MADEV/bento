@@ -1,10 +1,10 @@
-//! Comandos de pull request. La lógica vive en `bento_review::pr`, compartida
-//! con el daemon y el CLI.
+//! Pull request commands. The logic lives in `bento_review::pr`, shared
+//! with the daemon and the CLI.
 
 pub use bento_review::pr::{ChecksReport, PrStatus};
 
-/// Cada llamada a `gh` bloquea, así que todas van al pool de bloqueo. Un
-/// helper en vez del mismo `spawn_blocking` + doble `map_err` en cada una.
+/// Every `gh` call blocks, so they all go to the blocking pool. One helper
+/// instead of the same `spawn_blocking` + double `map_err` in each.
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -24,9 +24,9 @@ pub async fn gh_pr_view_branch(
     blocking(move || bento_review::pr::view_branch(&path, &branch)).await
 }
 
-/// Cómo van los checks de un PR. El criterio vive en `bento_review::pr`, que lo
-/// comparten el panel, el TUI y el daemon: antes había tres distintos y un
-/// mismo PR se veía de tres maneras.
+/// How a PR's checks are going. The rule lives in `bento_review::pr`, shared
+/// by the panel, the TUI and the daemon: there used to be three different ones
+/// and the same PR looked three different ways.
 #[tauri::command]
 pub fn gh_pr_check_report(checks: Vec<bento_review::pr::PrCheck>) -> ChecksReport {
     bento_review::pr::checks_report(&checks)

@@ -236,8 +236,8 @@ pub(super) fn router(state: Arc<RemoteState>) -> Router {
             .route("/api/review/file_filter", post(file_filter_handler))
             .route("/api/review/file_tree", post(file_tree_handler))
             .route("/api/review/pr/comments", get(review_pr_comments_handler))
-            // Las conversaciones: leerlas bajo su línea, contestar y darlas
-            // por zanjadas, como en el escritorio y en la CLI.
+            // Conversations: read them under their line, reply and mark them
+            // as settled, as on the desktop and in the CLI.
             .route("/api/review/pr/line_comments", get(review_pr_line_comments_handler))
             .route("/api/review/pr/threads", get(review_pr_threads_handler))
             .route("/api/review/pr/resolved", get(review_pr_resolved_handler))
