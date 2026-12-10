@@ -30,6 +30,7 @@ pub mod pr;
 pub mod pr_checks;
 pub mod pr_comment;
 pub mod pr_discussion;
+pub mod project_settings;
 pub mod question;
 pub mod plan;
 pub mod prompt;

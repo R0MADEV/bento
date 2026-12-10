@@ -10,7 +10,7 @@ import { diffGit } from '../diff/diffGitClient'
 
 export async function loadTaskData(options: {
   repoPath: string
-  panelStore: { savedBase: () => string | null; setBase: (base: string) => void; selected: () => string | null; setSelected: (path: string) => void }
+  panelStore: { loadSettings: (folder: string) => Promise<void>; savedBase: () => string | null; setBase: (base: string) => void; selected: () => string | null; setSelected: (path: string) => void }
   baseSelect: HTMLSelectElement
   filterInput: HTMLInputElement
   listWrap: HTMLElement
@@ -38,6 +38,7 @@ export async function loadTaskData(options: {
     const [defaultBranch, remoteBranches] = await Promise.all([
       diffGit.defaultBranch(repoPath),
       taskGit.remoteBranches(repoPath).catch(() => [] as string[]),
+      panelStore.loadSettings(repoPath),
     ])
     if (!remoteBranches.includes(defaultBranch)) remoteBranches.unshift(defaultBranch)
     const savedBase = panelStore.savedBase()

@@ -172,3 +172,15 @@ pub fn review_is_retryable(message: String) -> bool {
     bento_review::agents::is_retryable(&message)
 }
 
+
+/// The settings of the project `folder` is in, from the store every client
+/// reads (`bento_review::project_settings`).
+#[tauri::command]
+pub fn project_settings_get(folder: String) -> bento_review::project_settings::ProjectSettings {
+    bento_review::project_settings::load(&folder)
+}
+
+#[tauri::command]
+pub fn project_settings_set(folder: String, settings: bento_review::project_settings::ProjectSettings) -> Result<(), String> {
+    bento_review::project_settings::save(&folder, &settings)
+}

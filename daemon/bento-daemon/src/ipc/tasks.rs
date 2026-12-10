@@ -19,7 +19,10 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         // rail shows, in one answer instead of one request per task.
         "tasks.overview" => match &req.cwd {
             Some(cwd) => {
-                let mut rows = super::task_overview::overview(cwd, &bento_docker::list(), req.base.as_deref());
+                // Counted against the project's own base when none is asked
+                // (`bento_review::project_settings`), as for the phone.
+                let base = bento_review::project_settings::base_with(req.base.as_deref(), &bento_review::project_settings::load(cwd));
+                let mut rows = super::task_overview::overview(cwd, &bento_docker::list(), base.as_deref());
                 crate::task_agents::fill(&mut rows, manager);
                 send(ok(&req.id, json!(rows)))
             }

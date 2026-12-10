@@ -144,6 +144,8 @@ fn main() {
             review::review_follow_up_session,
             review::review_build_overview,
             review::review_is_retryable,
+            review::project_settings_get,
+            review::project_settings_set,
             app::workspace_io::workspace_load,
             app::workspace_io::workspace_save,
             app::workspace_io::workspace_reset,

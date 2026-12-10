@@ -42,6 +42,7 @@ describe('loadTaskData', () => {
     void loadTaskData({
       repoPath: 'C:\\repo',
       panelStore: {
+        loadSettings: async () => {},
         savedBase: () => null,
         setBase: () => {},
         selected: () => null,
@@ -104,6 +105,7 @@ describe('loadTaskData', () => {
     await loadTaskData({
       repoPath: 'C:\\repo',
       panelStore: {
+        loadSettings: async () => {},
         savedBase: () => null,
         setBase: () => {},
         selected: () => selectedPath,
@@ -146,7 +148,7 @@ describe('loadTaskData', () => {
 
     await loadTaskData({
       repoPath: 'C:\\repo',
-      panelStore: { savedBase: () => null, setBase: () => {}, selected: () => null, setSelected: () => {} },
+      panelStore: { loadSettings: async () => {}, savedBase: () => null, setBase: () => {}, selected: () => null, setSelected: () => {} },
       baseSelect: document.createElement('select'),
       filterInput: document.createElement('input'),
       listWrap: document.createElement('div'),
@@ -181,7 +183,7 @@ describe('loadTaskData', () => {
 
     await loadTaskData({
       repoPath: 'C:\\repo',
-      panelStore: { savedBase: () => null, setBase: () => {}, selected: () => null, setSelected: () => {} },
+      panelStore: { loadSettings: async () => {}, savedBase: () => null, setBase: () => {}, selected: () => null, setSelected: () => {} },
       baseSelect: document.createElement('select'),
       filterInput: document.createElement('input'),
       listWrap: document.createElement('div'),

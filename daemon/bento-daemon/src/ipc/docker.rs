@@ -53,7 +53,13 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
         // `path` is the chosen `.devcontainer`; without it, it only works if there's one.
         "docker.devcontainer_isolate" => match &req.cwd {
             Some(worktree) => {
-                let project_key = req.data.clone().unwrap_or_default();
+                // What the request leaves out is the project's own
+                // (`bento_review::project_settings`): `bento docker prepare` then
+                // needs no flags.
+                let saved = bento_review::project_settings::load(worktree);
+                let asked_key = req.data.clone().filter(|key| !key.is_empty());
+                let project_key = asked_key.unwrap_or_else(|| bento_review::project_settings::project_key(&bento_review::project_settings::main_folder(worktree).unwrap_or_default(), &saved));
+                let devcontainer = req.path.clone().or(saved.devcontainer_dir);
                 if !bento_docker::compose_yaml::valid_project_key(&project_key) {
                     return send(fail(&req.id, "invalid project key".into()));
                 }
@@ -61,7 +67,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
                     worktree,
                     req.recipes_dir.as_deref(),
                     &project_key,
-                    req.path.clone(),
+                    devcontainer,
                     req.force.unwrap_or(false),
                 ) {
                     Ok(result) => send(ok(&req.id, json!(result))),
@@ -73,10 +79,8 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
 
         "docker.devcontainer_urls" => match &req.cwd {
             Some(worktree) => {
-                match bento_docker::devcontainer::isolate::devcontainer_urls(
-                    worktree,
-                    req.path.clone(),
-                ) {
+                let devcontainer = req.path.clone().or(bento_review::project_settings::load(worktree).devcontainer_dir);
+                match bento_docker::devcontainer::isolate::devcontainer_urls(worktree, devcontainer) {
                     Ok(urls) => send(ok(&req.id, json!(urls))),
                     Err(e) => send(fail(&req.id, e)),
                 }
