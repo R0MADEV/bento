@@ -38,6 +38,9 @@ class ContractTest {
         assertEquals(listOf("pty-1", "pty-mobile-2"), terminals.map(Terminal::id))
         assertEquals("bento-task · feat/login", terminals[1].place)
         assertEquals("claude", terminals[1].agent)
+        assertEquals("waiting", terminals[1].activity)
+        assertEquals("bell", terminals[1].attention)
+        assertEquals(null, terminals[0].attention)
     }
 
     @Test

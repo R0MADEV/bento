@@ -51,6 +51,10 @@ pub struct PtyInfo {
     pub title: String,
     pub cwd: String,
     pub scope: Option<String>,
+    /// `working`, `waiting` or `idle`, and why it calls for the user
+    /// (`bento_core::activity`, worked out in the daemon for every client).
+    pub activity: String,
+    pub attention: Option<String>,
 }
 
 /// The scope a task's docked terminal carries, from the one function every
@@ -69,6 +73,8 @@ pub async fn pty_list(state: tauri::State<'_, Arc<PtyManager>>) -> Result<Vec<Pt
         title: v.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
         cwd:   v.get("cwd").and_then(Value::as_str).unwrap_or("").to_string(),
         scope: v.get("scope").and_then(Value::as_str).map(str::to_string),
+        activity: v.get("activity").and_then(Value::as_str).unwrap_or("idle").to_string(),
+        attention: v.get("attention").and_then(Value::as_str).map(str::to_string),
     }).collect())
 }
 
@@ -77,6 +83,12 @@ pub async fn pty_list(state: tauri::State<'_, Arc<PtyManager>>) -> Result<Vec<Pt
 #[tauri::command]
 pub async fn pty_agent(id: String, state: tauri::State<'_, Arc<PtyManager>>) -> Result<Value, String> {
     state.request(json!({ "cmd": "terminal.agent", "pty_id": id })).await
+}
+
+/// The user is looking at this terminal: it no longer calls for them, in any client.
+#[tauri::command]
+pub fn pty_seen(id: String, state: tauri::State<Arc<PtyManager>>) -> Result<(), String> {
+    state.send(json!({ "cmd": "terminal.seen", "pty_id": id }).to_string())
 }
 
 #[tauri::command]

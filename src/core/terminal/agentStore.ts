@@ -1,4 +1,4 @@
-import type { AgentStatus } from './agentStatusTracker'
+import type { AgentStatus } from './terminalActivity'
 
 export interface AgentEntry {
   readonly id: string

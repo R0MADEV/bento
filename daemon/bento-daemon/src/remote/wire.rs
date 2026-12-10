@@ -4,6 +4,7 @@
 //! mobile app's tests both check against those same files, so a change on
 //! either side that breaks the other fails a test instead of the phone.
 
+use bento_core::activity::{Activity, Attention};
 use bento_review::task_badges::TaskBadge;
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +17,10 @@ pub(super) struct TerminalSummary {
     pub(super) branch: Option<String>,
     pub(super) agent: Option<String>,
     pub(super) scope: Option<String>,
+    /// Working, waiting or idle, and why it calls for the user, if it does
+    /// (`bento_core::activity`): every client shows the same.
+    pub(super) activity: Activity,
+    pub(super) attention: Option<Attention>,
 }
 
 /// A project of the Tasks panel (one of the repos shared with the app), with
@@ -100,6 +105,8 @@ mod tests {
                 branch: Some("main".into()),
                 agent: None,
                 scope: None,
+                activity: Activity::Idle,
+                attention: None,
             },
             TerminalSummary {
                 id: "pty-mobile-2".into(),
@@ -108,6 +115,8 @@ mod tests {
                 branch: Some("feat/login".into()),
                 agent: Some("claude".into()),
                 scope: Some("task:/Users/ana/code/bento-task".into()),
+                activity: Activity::Waiting,
+                attention: Some(Attention::Bell),
             },
         ];
         assert_eq!(serde_json::to_value(listed).unwrap(), contract("terminals.json"));

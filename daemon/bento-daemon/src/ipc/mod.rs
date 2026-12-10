@@ -220,7 +220,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
         }))),
 
         "terminals.list" => {
-            let list: Vec<Value> = manager.list().iter().map(crate::agents::describe).collect();
+            let list: Vec<Value> = manager.list().iter().map(|info| crate::agents::describe(info, manager)).collect();
             send(ok(&req.id, json!(list)));
         }
 
@@ -285,6 +285,13 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             _ => send(fail(&req.id, "pty_id and title required".into())),
         },
 
+        // A client shows it to the user: it no longer calls for them.
+        "terminal.seen" => {
+            if let Some(id) = &req.pty_id {
+                manager.seen(id);
+            }
+            send(ok(&req.id, Value::Null));
+        }
         "terminal.write" => match (&req.pty_id, &req.data) {
             (Some(id), Some(data)) => match manager.write(id, data) {
                 Ok(()) => send(ok(&req.id, Value::Null)),

@@ -158,6 +158,7 @@ fn main() {
             pty::task_scope,
             pty::pty_agent,
             pty::pty_write,
+            pty::pty_seen,
             pty::pty_ack,
             pty::pty_resize,
             pty::pty_detach,

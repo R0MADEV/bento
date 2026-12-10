@@ -17,7 +17,7 @@ import { splitAtSyncBoundary } from '../../core/terminal/syncOutput'
 import { getThemeName, onThemeChange } from './themePreference'
 import { nextTheme } from '../../core/terminal/nextTheme'
 import { createActivityTracker } from '../../core/terminal/activityTracker'
-import { createAgentStatusTracker } from '../../core/terminal/agentStatusTracker'
+import { followActivity, statusOf } from '../../core/terminal/terminalActivity'
 import type { AgentStore } from '../../core/terminal/agentStore'
 import { parseOsc7Path, toDisplayPath } from '../../core/terminal/osc7'
 import { createSearchBar } from './searchBar'
@@ -61,7 +61,6 @@ export interface TerminalPanelHandle {
   onReady?: (api: PanelApi) => void
   getCwd: () => string | undefined
   sendInput: (text: string) => void
-  onBell: (cb: () => void) => () => void
   getSnapshot: () => string
   writeSnapshot: (data: string) => void
   getPtyId: () => string
@@ -103,13 +102,12 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   let titleCallback: ((title: string) => void) | undefined
   const tracker = createActivityTracker(t => titleCallback?.(t))
   // focusin bubbles from xterm's internal textarea — public API has no onFocus
-  const onRootFocus = () => tracker.onFocus()
+  const onRootFocus = () => {
+    tracker.onFocus()
+    invoke('pty_seen', { id }).catch(() => {})
+  }
   root.addEventListener('focusin', onRootFocus)
 
-  const agentStatus = createAgentStatusTracker()
-  agentStatus.onChange(status => {
-    store?.setStatus(id, status)
-  })
 
   const applyBackground = (background: string): void => {
     // xterm DOM renderer: update the viewport directly (it doesn't wait for activity)
@@ -202,6 +200,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   // A stable id (persisted per agent/panel) lets the daemon reattach to the same
   // terminal after a reload instead of spawning a duplicate.
   const id = stablePtyId || `pty-${++ptyCounter}`
+  // Working, waiting or idle, as the daemon works it out for every client.
+  const stopActivity = followActivity(id, state => store?.setStatus(id, statusOf(state.activity)))
   store?.register(id, projectPath || 'Terminal')
   let disposed = false
   const listeners = createListenerScope()
@@ -250,18 +250,15 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   let firstOutputSeen = false
   setTimeout(markShellReady, 1500)
 
-  // OSC 133 shell integration: A/B = prompt, C = command start, D = command end.
-  // A and B mean "shell is at the prompt" — use them to force idle so the shell
-  // printing its prompt does not appear as working (fallback output-based detection
-  // would otherwise trigger working on every prompt redraw).
+  // OSC 133 shell integration: C = command start, D = command end. Here only to
+  // tell a finished command on a hidden panel; whether the terminal is working
+  // is the core's (`bento_core::activity`), which reads the same markers.
   let commandRunning = false
   term.parser.registerOscHandler(133, data => {
-    if (data.startsWith('A') || data.startsWith('B')) agentStatus.onCommandEnd()
-    if (data.startsWith('C')) { commandRunning = true; agentStatus.onCommandStart() }
+    if (data.startsWith('C')) commandRunning = true
     const isCommandEnd = commandRunning && data.startsWith('D')
     if (isCommandEnd) {
       commandRunning = false
-      agentStatus.onCommandEnd()
       const groupView = root.closest<HTMLElement>('.dv-groupview')
       const isVisible = groupView?.classList.contains('dv-active-group') ?? false
       if (!isVisible) showCommandDoneToast(root)
@@ -286,7 +283,6 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     if (flush) {
       paint(flush)
       tracker.onOutput(root.contains(document.activeElement))
-      agentStatus.onOutput()
     }
     if (safety) clearTimeout(safety)
     // Never hold an unterminated frame indefinitely (spec uses a ~150ms cap).
@@ -310,15 +306,6 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     claimSize()
     invoke('pty_write', { id, data }).catch(() => {})
   })
-
-  // Terminal bell (\a): agents like Claude Code ring it when a turn finishes or
-  // they need input/permission — a precise "this agent wants you" signal.
-  let bellCallback: (() => void) | undefined
-  term.onBell(() => bellCallback?.())
-  const onBell = (cb: () => void): (() => void) => {
-    bellCallback = cb
-    return () => { bellCallback = undefined }
-  }
 
   pasteDroppedPaths(listenTo, root, id)
   copyOnSelect(term, root)
@@ -460,7 +447,7 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     stopZoomPointerFix()
     unsubscribeTheme()
     root.removeEventListener('focusin', onRootFocus)
-    agentStatus.dispose()
+    stopActivity()
     store?.unregister(id)
     invoke(ending, { id }).catch(() => {})
     try { term.dispose() } catch { /* ignore */ }
@@ -497,7 +484,7 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
 
   return {
     element: root, fit, focus: () => term.focus(), dispose: () => teardown('pty_kill'), detach: () => teardown('pty_detach'), onTitleChange,
-    getCwd: () => lastCwd || undefined, sendInput, onBell,
+    getCwd: () => lastCwd || undefined, sendInput,
     getSnapshot: () => { try { return serializeAddon.serialize({ scrollback: 500 }) } catch { return '' } },
     // A malformed/huge restored snapshot must not throw — that would drop the
     // agent from restore. Worst case the scrollback isn't painted; the agent

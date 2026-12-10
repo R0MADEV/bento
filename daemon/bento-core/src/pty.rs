@@ -83,6 +83,8 @@ struct Instance {
     screen: Arc<Mutex<crate::screen_state::ScreenState>>,
     /// Clients that ack what they paint; the reader waits on the slowest.
     flow: Arc<crate::flow::FlowControl>,
+    /// Working, waiting or idle, and whether it calls for the user.
+    activity: Arc<Mutex<crate::activity::ActivityState>>,
     title: String,
     cwd: String,
     scope: Option<String>,
@@ -239,6 +241,7 @@ impl PtyManager {
         let modes = Arc::new(Mutex::new(crate::modes::Modes::default()));
         let screen = Arc::new(Mutex::new(crate::screen_state::ScreenState::new(rows, cols)));
         let flow = Arc::new(crate::flow::FlowControl::default());
+        let activity = Arc::new(Mutex::new(crate::activity::ActivityState::default()));
         let cwd = start_dir.unwrap_or_default();
         let title = default_title(opts.title, &cwd, &id);
 
@@ -263,6 +266,7 @@ impl PtyManager {
                     modes: modes.clone(),
                     screen: screen.clone(),
                     flow: flow.clone(),
+                    activity: activity.clone(),
                     title,
                     cwd,
                     scope: opts.scope,
@@ -287,6 +291,7 @@ impl PtyManager {
                             push_scrollback(&scrollback, text.as_bytes());
                             modes.lock().unwrap().feed(text.as_bytes());
                             screen.lock().unwrap().feed(text.as_bytes());
+                            activity.lock().unwrap().output(&text, std::time::Instant::now());
                             let _ = tx.send(PtyEvent::Output(text));
                             flow.wait_for_clients();
                         }
@@ -316,6 +321,7 @@ impl PtyManager {
     pub fn write(&self, id: &str, data: &str) -> Result<(), String> {
         let mut guard = self.instances.lock().unwrap();
         let instance = guard.get_mut(id).ok_or("pty not found")?;
+        instance.activity.lock().unwrap().attended();
         instance
             .writer
             .write_all(data.as_bytes())
@@ -365,6 +371,23 @@ impl PtyManager {
     pub fn close_scope(&self, scope: &str) -> Vec<String> {
         let ids: Vec<String> = self.list().into_iter().filter(|info| info.scope.as_deref() == Some(scope)).map(|info| info.id).collect();
         ids.into_iter().filter(|id| self.close(id).is_ok()).collect()
+    }
+
+    /// Whether the terminal is working, waiting or idle, and whether it calls
+    /// for the user (`activity`); none when there is no such terminal.
+    pub fn activity(&self, id: &str) -> Option<(crate::activity::Activity, Option<crate::activity::Attention>)> {
+        let guard = self.instances.lock().unwrap();
+        let state = guard.get(id)?.activity.lock().unwrap();
+        let now = std::time::Instant::now();
+        Some((state.activity(now), state.attention(now)))
+    }
+
+    /// A client shows the terminal to the user: it no longer calls for them.
+    pub fn seen(&self, id: &str) {
+        let guard = self.instances.lock().unwrap();
+        if let Some(instance) = guard.get(id) {
+            instance.activity.lock().unwrap().attended();
+        }
     }
 
     pub fn list(&self) -> Vec<PtyInfo> {
@@ -576,6 +599,57 @@ mod tests {
             }
         }
         assert!(got.contains("hello"), "unexpected output: {got:?}");
+    }
+
+    /// What a terminal prints says whether it calls for the user, for every
+    /// client (`activity`); typing into it is attending to it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_terminal_that_rings_calls_for_the_user_until_they_type() {
+        let manager = PtyManager::new();
+        let (id, _) = manager
+            .open(OpenOptions {
+                command: Some(vec!["/bin/sh".into(), "-c".into(), "sleep 0.2; printf 'your turn\\a'; sleep 5".into()]),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut rx = manager.subscribe(&id).expect("subscribe");
+        while let Ok(event) = rx.recv().await {
+            if matches!(&event, PtyEvent::Output(text) if text.contains('\x07')) {
+                break;
+            }
+        }
+
+        let (activity, attention) = manager.activity(&id).expect("an open terminal");
+        assert_eq!(activity, crate::activity::Activity::Working);
+        assert_eq!(attention, Some(crate::activity::Attention::Bell));
+        manager.write(&id, "y").unwrap();
+        assert_eq!(manager.activity(&id).expect("still open").1, None);
+        let _ = manager.close(&id);
+    }
+
+    /// Looking at it in any client is attending to it, as typing is.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_terminal_looked_at_no_longer_calls_for_the_user() {
+        let manager = PtyManager::new();
+        let (id, _) = manager
+            .open(OpenOptions {
+                command: Some(vec!["/bin/sh".into(), "-c".into(), "sleep 0.2; printf 'done\\a'; sleep 5".into()]),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut rx = manager.subscribe(&id).expect("subscribe");
+        while let Ok(event) = rx.recv().await {
+            if matches!(&event, PtyEvent::Output(text) if text.contains('\x07')) {
+                break;
+            }
+        }
+
+        manager.seen(&id);
+
+        assert_eq!(manager.activity(&id).expect("open").1, None);
+        let _ = manager.close(&id);
     }
 
     // Every client draws the terminal at the size the daemon reports, so a

@@ -50,12 +50,17 @@ async function load(){
       const b=document.createElement('button');
       b.className='tb';
       const sub=t.branch?'⎷ '+t.branch+(t.cwd?' · '+t.cwd:''):t.cwd||'';
-      b.innerHTML='<span class="tb-ico">&#11035;</span><div class="tb-info"><div class="tb-name">'+esc(t.title||t.id)+'</div><div class="tb-cwd">'+esc(sub)+'</div></div><span class="tb-arrow">&#8250;</span>';
+      const calling=ATTENTION_WORDS[t.attention]||'';
+      b.innerHTML='<span class="tb-ico">&#11035;</span><div class="tb-info"><div class="tb-name">'+esc(t.title||t.id)+'</div><div class="tb-cwd">'+esc(sub)+'</div></div><span class="tb-activity">'+esc(calling)+'</span><span class="tb-arrow">&#8250;</span>';
       b.onclick=()=>attach(t.id,t.title||t.id);
       el.appendChild(b);
     });
   }catch(e){el.innerHTML='<div class="empty err-msg">No se pudo conectar al daemon.</div>'}
 }
+
+// Why a terminal calls for the user, as the core says (`bento_core::activity`):
+// it rang, or went quiet mid-work. Only worded here.
+const ATTENTION_WORDS={bell:'te llama',waiting:'esperándote'};
 
 // La misma terminal puede estar abierta en la app y en el CLI: tiene UN solo
 // tamaño, el que dice el daemon (`sharedSize`), y todos la pintan a ese para que

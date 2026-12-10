@@ -1,5 +1,10 @@
 package dev.bento.mobile.ui.list
 
+import androidx.compose.ui.graphics.Color
+import org.jetbrains.compose.resources.StringResource
+import dev.bento.mobile.resources.activity_bell
+import dev.bento.mobile.resources.activity_waiting
+import dev.bento.mobile.resources.activity_working
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,10 +79,34 @@ fun TerminalList(model: TerminalListModel, empty: String, onOpen: (Terminal) -> 
                     modifier = Modifier.clickable { onOpen(terminal) },
                     headlineContent = { Text(terminal.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text(terminal.place, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingContent = terminal.agent?.let { agent -> { Text(agent, color = MaterialTheme.colorScheme.primary) } },
+                    trailingContent = { ActivityLabel(terminal) },
                 )
                 HorizontalDivider()
             }
         }
     }
 }
+
+/** The terminal's agent and what it is doing, as the core says (`bento_core::activity`):
+ *  calling for the user first, the thing to see from afar. */
+@Composable
+private fun ActivityLabel(terminal: Terminal) {
+    val doing = doingOf(terminal) ?: return
+    val words = listOfNotNull(terminal.agent, doing.first?.let { stringResource(it) }).joinToString(" · ")
+    if (words.isEmpty()) return
+    Text(words, color = doing.second, maxLines = 1)
+}
+
+/** What to say of the terminal and in which colour; none when there is nothing to say. */
+@Composable
+private fun doingOf(terminal: Terminal): Pair<StringResource?, Color>? {
+    if (terminal.attention == "bell") return Res.string.activity_bell to CALLING
+    if (terminal.attention == "waiting") return Res.string.activity_waiting to WAITING
+    if (terminal.activity == "working") return Res.string.activity_working to WORKING
+    if (terminal.agent == null) return null
+    return null to MaterialTheme.colorScheme.primary
+}
+
+private val CALLING = Color(0xFFF87171)
+private val WAITING = Color(0xFFFB923C)
+private val WORKING = Color(0xFF9ECE6A)

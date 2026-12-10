@@ -14,13 +14,17 @@ pub(super) use super::terminal_keys::{is_detach_key, is_new_agent_key, is_search
 use super::sidebar::{ItemStatus, Sidebar, SidebarItem};
 use crate::i18n::{t, tf};
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct TerminalInfo {
     pub(super) pty_id: String,
     title: String,
     pub(super) cwd: String,
     /// Branch of the folder its agent runs in; none for a plain shell.
     branch: Option<String>,
+    /// Working, waiting or idle, and why it calls for the user, as the core
+    /// works it out for every client (`bento_core::activity`).
+    activity: String,
+    attention: Option<String>,
 }
 
 /// Con qué perfil abrir la siguiente, dando la vuelta a la lista: primero
@@ -94,7 +98,8 @@ fn draw_chrome(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], s
                 false => t.title.clone(),
             },
             detail: location(&t.cwd, t.branch.as_deref(), sidebar_width),
-            status: ItemStatus::Active, badges: Vec::new(),
+            status: if t.activity == "working" { ItemStatus::Active } else { ItemStatus::Idle },
+            badges: activity_badges(t.attention.as_deref()),
         })
         .collect();
     Sidebar {
@@ -196,6 +201,15 @@ fn draw_detail(frame: &mut ratatui::Frame, current: Option<&TerminalInfo>, area:
     match list.preview {
         Some(screen) => screen.render(frame, inner),
         None => frame.render_widget(Paragraph::new(body), inner),
+    }
+}
+
+/// Why the terminal calls for the user, worded: it rang, or went quiet mid-work.
+fn activity_badges(attention: Option<&str>) -> Vec<Span<'static>> {
+    match attention {
+        Some("bell") => vec![super::tasks::chip(t("te llama").into(), super::tasks::RED_CHIP)],
+        Some("waiting") => vec![super::tasks::chip(t("esperándote").into(), super::tasks::ORANGE_CHIP)],
+        _ => Vec::new(),
     }
 }
 
@@ -329,6 +343,8 @@ pub(super) async fn fetch_terminals() -> std::io::Result<Vec<TerminalInfo>> {
             title: v.get("title").and_then(Value::as_str).unwrap_or_default().to_string(),
             cwd: v.get("cwd").and_then(Value::as_str).unwrap_or_default().to_string(),
             branch: v.get("branch").and_then(Value::as_str).map(str::to_string),
+            activity: v.get("activity").and_then(Value::as_str).unwrap_or("idle").to_string(),
+            attention: v.get("attention").and_then(Value::as_str).map(str::to_string),
         })
         .collect();
     Ok(items)
@@ -375,6 +391,15 @@ pub(crate) fn scrolled(selected: usize, rows: usize, step: i16) -> usize {
 
 #[cfg(test)]
 mod tests {
+    /// What the core says of the terminal (`bento_core::activity`), worded on its row.
+    #[test]
+    fn a_terminal_calling_for_the_user_says_so_on_its_row() {
+        let words = |attention: Option<&str>| super::activity_badges(attention).iter().map(|span| span.content.to_string()).collect::<String>();
+        assert_eq!(words(Some("bell")), " te llama ");
+        assert_eq!(words(Some("waiting")), " esperándote ");
+        assert_eq!(words(None), "");
+    }
+
     #[test]
     fn the_wheel_stops_at_both_ends_of_the_list() {
         assert_eq!(super::scrolled(0, 2, 3), 1, "no se pasa del final");
@@ -509,7 +534,7 @@ mod tests {
     fn the_selected_terminal_is_shown_live_while_browsing_the_list() {
         let mut live = super::super::screen::Screen::new(8, 40);
         live.feed(b"pregunta hecha en la app");
-        let items = [TerminalInfo { pty_id: "1".into(), title: "agente".into(), cwd: "/repo".into(), branch: None }];
+        let items = [TerminalInfo { pty_id: "1".into(), title: "agente".into(), cwd: "/repo".into(), branch: None, ..Default::default() }];
 
         let screen = render_list_with(&items, "", Some(&live));
 
@@ -521,7 +546,7 @@ mod tests {
     #[test]
     fn a_preview_too_big_for_the_pane_says_it_is_cropped() {
         let live = super::super::screen::Screen::new(64, 224);
-        let items = [TerminalInfo { pty_id: "1".into(), title: "agente".into(), cwd: "/repo".into(), branch: None }];
+        let items = [TerminalInfo { pty_id: "1".into(), title: "agente".into(), cwd: "/repo".into(), branch: None, ..Default::default() }];
 
         let screen = render_list_with(&items, "", Some(&live));
 
@@ -672,7 +697,7 @@ mod tests {
     }
 
     fn info(cwd: &str) -> TerminalInfo {
-        TerminalInfo { pty_id: "1".into(), title: "t".into(), cwd: cwd.into(), branch: None }
+        TerminalInfo { pty_id: "1".into(), title: "t".into(), cwd: cwd.into(), branch: None, ..Default::default() }
     }
 
     #[test]

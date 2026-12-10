@@ -1,4 +1,4 @@
-import type { AgentStatus } from './agentStatusTracker'
+import type { AgentStatus } from './terminalActivity'
 
 export const AGENT_SESSIONS_KEY = 'bento.agents.sessions'
 export const AGENT_DOCK_EVENT = 'bento:agents-dock'

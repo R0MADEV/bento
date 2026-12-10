@@ -27,9 +27,11 @@ pub fn of(pty_id: &str) -> Option<AgentRecord> {
 
 /// A terminal as every client lists it: with an agent, the folder and branch
 /// are the agent's, not the ones the terminal was born in.
-pub fn describe(info: &PtyInfo) -> serde_json::Value {
+pub fn describe(info: &PtyInfo, manager: &PtyManager) -> serde_json::Value {
     let record = of(&info.id);
     let agent_cwd = record.as_ref().and_then(|record| record.cwd.clone());
+    // Working, waiting or idle, and why it calls for the user (`bento_core::activity`).
+    let (activity, attention) = manager.activity(&info.id).unwrap_or((bento_core::activity::Activity::Idle, None));
     serde_json::json!({
         "pty_id": info.id,
         "title": info.title,
@@ -37,6 +39,8 @@ pub fn describe(info: &PtyInfo) -> serde_json::Value {
         "agent": record.as_ref().map(|record| record.agent.clone()),
         "branch": record.and_then(|record| record.branch),
         "scope": info.scope,
+        "activity": activity,
+        "attention": attention,
     })
 }
 
@@ -133,8 +137,10 @@ mod tests {
     #[test]
     fn a_listed_terminal_says_what_it_belongs_to() {
         let docked = PtyInfo { id: "pty-x".into(), title: "t".into(), cwd: "/r/wt".into(), scope: Some("task:/r/wt".into()) };
-        assert_eq!(describe(&docked)["scope"], "task:/r/wt");
+        let manager = PtyManager::new();
+        assert_eq!(describe(&docked, &manager)["scope"], "task:/r/wt");
+        assert_eq!(describe(&docked, &manager)["activity"], "idle", "a terminal it does not have is idle");
         let general = PtyInfo { scope: None, ..docked };
-        assert!(describe(&general)["scope"].is_null());
+        assert!(describe(&general, &manager)["scope"].is_null());
     }
 }

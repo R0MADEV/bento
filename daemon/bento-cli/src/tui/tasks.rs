@@ -80,12 +80,12 @@ pub(super) fn badge_spans(badges: &[TaskBadge]) -> Vec<Span<'static>> {
 const ORANGE: Color = Color::Indexed(215);
 const PLAIN: Style = Style::new().fg(Color::Indexed(250));
 const GREY_CHIP: Style = Style::new().fg(Color::Indexed(245)).bg(Color::Indexed(237));
-const RED_CHIP: Style = Style::new().fg(Color::Indexed(210)).bg(Color::Indexed(52));
+pub(super) const RED_CHIP: Style = Style::new().fg(Color::Indexed(210)).bg(Color::Indexed(52));
 const GREEN_CHIP: Style = Style::new().fg(Color::Indexed(114)).bg(Color::Indexed(22));
 const PURPLE_CHIP: Style = Style::new().fg(Color::Indexed(183)).bg(Color::Indexed(54));
-const ORANGE_CHIP: Style = Style::new().fg(ORANGE).bg(Color::Indexed(94));
+pub(super) const ORANGE_CHIP: Style = Style::new().fg(ORANGE).bg(Color::Indexed(94));
 
-fn chip(text: String, style: Style) -> Span<'static> {
+pub(super) fn chip(text: String, style: Style) -> Span<'static> {
     Span::styled(format!(" {text} "), style)
 }
 

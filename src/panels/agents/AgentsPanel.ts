@@ -1,4 +1,5 @@
 import { agentSidebarRow } from './agentSidebarRow'
+import { attentionOf, followActivity } from '../../core/terminal/terminalActivity'
 import { dropLegacyHistory, loadHistory, readSavedSessions, saveHistory, writeSavedSessions, type SavedSession } from './agentStorage'
 import { t as i18nT } from '../../i18n'
 import { buildAgentRename } from './agentRename'
@@ -74,13 +75,10 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   // to capture the same session.
   const claimedSessionIds = new Set<string>()
 
-  // Attention flags for background agents that need the user's eyes. Keyed by the
-  // terminal's store id, cleared when the user views that agent.
-  //  'bell'    — the agent rang the terminal bell (precise: turn done / needs
-  //              input). This is the real signal and always wins.
-  //  'blocked' — soft heuristic: no output for 30s (agentStatusTracker). Kept as
-  //              a fallback for agents that never ring the bell; auto-clears if
-  //              the agent resumes output (the silence was a false alarm).
+  // Attention flags for background agents that need the user's eyes, keyed by
+  // the terminal's id. Whether one calls for the user is the core's
+  // (`bento_core::activity`): it rang the bell, or went quiet mid-work. The
+  // agent on screen never shows one, and viewing it tells the daemon so.
   const attention = new Map<string, AgentAttention>()
 
   // An agent shows the folder it was launched from; a plain shell, its title.
@@ -225,18 +223,7 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
 
   // ── Status → soft 'blocked' attention flag ─────────────────────
   // The precise 'bell' flag is set from the terminal bell (see addAgent).
-  store.onChange(entries => {
-    const activeId = slots[activeIndex]?.handle.getPtyId()
-    for (const e of entries) {
-      // The agent the user is looking at never needs an attention flag.
-      if (e.id === activeId) { attention.delete(e.id); continue }
-      const wentQuiet = e.status === 'blocked' && attention.get(e.id) !== 'bell'
-      const resumedOutput = e.status === 'working' && attention.get(e.id) === 'blocked'
-      if (wentQuiet) attention.set(e.id, 'blocked')
-      else if (resumedOutput) attention.delete(e.id)
-    }
-    renderSidebar()
-  })
+  store.onChange(() => renderSidebar())
 
   // ── Activate agent by index ────────────────────────────────────
   // Does NOT call renderSidebar — only patches the CSS active class so that
@@ -255,7 +242,10 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     // Viewing an agent clears its attention flag. activateAgent must not call
     // renderSidebar (it would detach nameEl mid-dblclick), so patch in place.
     const activeId = slots[index]?.handle.getPtyId()
-    if (activeId) attention.delete(activeId)
+    if (activeId) {
+      attention.delete(activeId)
+      invoke('pty_seen', { id: activeId }).catch(() => {})
+    }
     cs.list.querySelectorAll<HTMLElement>('.agents-sidebar-item').forEach((li, i) => {
       const isActive = i === index
       li.classList.toggle('active', isActive)
@@ -335,14 +325,15 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
       persistNow()
       renderSidebar()
     })
-    // Bell from a background agent = it wants the user's eyes → flag immediately.
-    const offBell = handle.onBell(() => {
-      const id = handle.getPtyId()
-      if (slots[activeIndex]?.handle.getPtyId() === id) return
-      attention.set(id, 'bell')
+    const stopAttention = followActivity(ptyId, state => {
+      const isOnScreen = slots[activeIndex]?.handle.getPtyId() === ptyId
+      const wanted = isOnScreen ? undefined : attentionOf(state.attention)
+      if (wanted === attention.get(ptyId)) return
+      attention.delete(ptyId)
+      if (wanted) attention.set(ptyId, wanted)
       renderSidebar()
     })
-    agentSlot.titleCleanup = () => { offTitle(); offBell(); remoteTitle.close() }
+    agentSlot.titleCleanup = () => { offTitle(); stopAttention(); remoteTitle.close() }
 
     if (savedCmd || savedSnapshot) {
       void handle.spawned.then(reattached => {

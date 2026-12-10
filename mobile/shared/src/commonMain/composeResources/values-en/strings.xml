@@ -61,6 +61,9 @@
     <string name="task_tab_agents">Agents</string>
     <string name="agents_empty">No agent left sessions in this task.</string>
     <string name="agents_resume">Resume</string>
+    <string name="activity_working">working</string>
+    <string name="activity_waiting">waiting for you</string>
+    <string name="activity_bell">calling you</string>
     <string name="task_tab_terminals">Terminals</string>
     <string name="task_tab_changes">Changes</string>
     <string name="changes_empty">No changes: the task is clean.</string>

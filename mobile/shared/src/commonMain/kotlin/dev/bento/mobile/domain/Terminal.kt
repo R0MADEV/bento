@@ -11,6 +11,10 @@ data class Terminal(
     val branch: String? = null,
     val agent: String? = null,
     val scope: String? = null,
+    /** `working`, `waiting` or `idle`, as the core works it out (`bento_core::activity`). */
+    val activity: String = "idle",
+    /** Why it calls for the user: `bell` (it rang) or `waiting` (it went quiet mid-work). */
+    val attention: String? = null,
 ) {
     /** Where it is: its folder's name and its branch. */
     val place: String

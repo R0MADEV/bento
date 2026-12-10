@@ -493,5 +493,7 @@
   "✓ Tarea eliminada": "✓ Task deleted",
   "✓ {count} líneas copiadas": "✓ {count} lines copied",
   "✗ CI ({n} fallan)": "✗ CI ({n} failing)",
-  "❯_ Terminales": "❯_ Terminals"
+  "❯_ Terminales": "❯_ Terminals",
+  "te llama": "calling you",
+  "esperándote": "waiting for you"
 }

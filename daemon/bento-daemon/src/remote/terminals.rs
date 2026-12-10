@@ -12,6 +12,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use std::sync::Arc;
 
+use bento_core::activity::Activity;
 use bento_core::{PtyEvent, PtyManager};
 use tokio::sync::broadcast;
 
@@ -56,7 +57,8 @@ fn summaries(manager: &PtyManager, task: Option<&str>) -> Vec<TerminalSummary> {
                 None if cwd.is_empty() => None,
                 None => branch_of(&cwd),
             };
-            TerminalSummary { id: info.id, title: info.title, cwd, branch, agent: agent.map(|agent| agent.agent), scope: info.scope }
+            let (activity, attention) = manager.activity(&info.id).unwrap_or((Activity::Idle, None));
+            TerminalSummary { id: info.id, title: info.title, cwd, branch, agent: agent.map(|agent| agent.agent), scope: info.scope, activity, attention }
         })
         .collect()
 }
@@ -196,6 +198,8 @@ pub(super) async fn ws_handler(
 
 async fn bridge(socket: WebSocket, manager: PtyManager, id: String) {
     let Some(mut rx) = manager.subscribe(&id) else { return };
+    // The phone shows it now: it no longer calls for the user.
+    manager.seen(&id);
     let (mut sender, mut receiver) = socket.split();
 
     // The size first: the replay only makes sense drawn at it.

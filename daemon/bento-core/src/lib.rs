@@ -2,6 +2,7 @@
 //! (later) the Tauri app. No Tauri dependencies: output is delivered over a
 //! broadcast channel instead of window events.
 
+pub mod activity;
 pub mod atomic;
 pub mod daemon_process;
 pub mod editor;

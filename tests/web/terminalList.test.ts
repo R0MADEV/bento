@@ -40,4 +40,21 @@ describe('la lista de terminales del móvil', () => {
     await client.load()
     expect(document.getElementById('list')?.textContent).toContain('No hay terminales abiertos')
   })
+
+  // Lo que hace cada terminal lo dice el core (`bento_core::activity`): la página
+  // solo lo pone en palabras, como el escritorio, la CLI y la app.
+  it('dice qué terminal te llama o te espera', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve([
+        { id: 'pty-1', title: 'claude', cwd: '/r', activity: 'waiting', attention: 'bell' },
+        { id: 'pty-2', title: 'codex', cwd: '/r', activity: 'waiting', attention: 'waiting' },
+        { id: 'pty-3', title: 'zsh', cwd: '/r', activity: 'idle', attention: null },
+      ]),
+    } as Response)))
+    const client = load()
+    await client.load()
+    const said = [...document.querySelectorAll('.tb')].map(row => row.querySelector('.tb-activity')?.textContent ?? '')
+    expect(said).toEqual(['te llama', 'esperándote', ''])
+  })
 })

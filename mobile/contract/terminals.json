@@ -5,7 +5,9 @@
     "cwd": "/Users/ana/code/bento",
     "branch": "main",
     "agent": null,
-    "scope": null
+    "scope": null,
+    "activity": "idle",
+    "attention": null
   },
   {
     "id": "pty-mobile-2",
@@ -13,6 +15,8 @@
     "cwd": "/Users/ana/code/bento-task",
     "branch": "feat/login",
     "agent": "claude",
-    "scope": "task:/Users/ana/code/bento-task"
+    "scope": "task:/Users/ana/code/bento-task",
+    "activity": "waiting",
+    "attention": "bell"
   }
 ]
