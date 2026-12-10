@@ -30,3 +30,11 @@ pub async fn git_review_branches(repo: String) -> Result<Vec<String>, String> {
         .await
         .map_err(|error| error.to_string())?
 }
+
+/// The branch to compare to see a PR's `reference` (its head or its base),
+/// out of the ones listed: the remote one when it is not here
+/// (`bento_review::branches::branch_for`, the CLI's rule too).
+#[tauri::command]
+pub fn review_branch_for(branches: Vec<String>, reference: String) -> String {
+    branches::branch_for(&branches, &reference)
+}

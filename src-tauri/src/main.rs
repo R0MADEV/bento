@@ -291,6 +291,7 @@ fn main() {
             git::branches::git_remote_branches,
             git::branches::git_all_remote_branches,
             git::branches::git_review_branches,
+            git::branches::review_branch_for,
             git::git_current_branch,
             git::log::git_ref_diff,
             git::log::git_rev_parse,

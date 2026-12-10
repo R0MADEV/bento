@@ -2,6 +2,11 @@ import { invoke } from '@tauri-apps/api/core'
 import { reviewT } from './i18n'
 import { renderReviewPrStateBadge, filterReviewPrs, type GhPr, type SidebarMode } from './reviewFormat'
 
+// The branch to compare for a PR's head or base, out of the ones listed: the
+// core's rule (`bento_review::branches::branch_for`), the CLI's too.
+const branchFor = (branches: string[], reference: string): Promise<string> =>
+  invoke<string>('review_branch_for', { branches, reference })
+
 export interface ReviewSidebarRefs {
   branchSearch: HTMLInputElement
   branchList: HTMLElement
@@ -62,6 +67,15 @@ export function buildReviewSidebarLists(refs: ReviewSidebarRefs, state: ReviewSi
   }
 
   // ── Sidebar: PR list ──────────────────────────────────────────────────────
+  // Opening a PR compares its head against its base, both as the core names them.
+  const openPr = async (pr: GhPr): Promise<void> => {
+    const branches = state.allBranches()
+    const [branch, prBase] = await Promise.all([branchFor(branches, pr.headRefName), branchFor(branches, pr.baseRefName)])
+    state.setBaseBranch(prBase)
+    branchInput.value = prBase
+    state.selectBranch(branch)
+  }
+
   const renderPrList = (): void => {
     const openPrsList = state.openPrs()
     const visiblePrs = filterReviewPrs(openPrsList, branchSearch.value)
@@ -83,15 +97,7 @@ export function buildReviewSidebarLists(refs: ReviewSidebarRefs, state: ReviewSi
       )
       const stateBadge = renderReviewPrStateBadge(pr.state, pr.mergedAt, 'review-pr-item-state')
       if (stateBadge) item.append(stateBadge)
-      item.addEventListener('click', () => {
-        const branches = state.allBranches()
-        const branch = branches.find(b => b.endsWith('/' + pr.headRefName)) ?? ('origin/' + pr.headRefName)
-        // Auto-set base branch from PR's base
-        const prBase = branches.find(b => b.endsWith('/' + pr.baseRefName)) ?? ('origin/' + pr.baseRefName)
-        state.setBaseBranch(prBase)
-        branchInput.value = prBase
-        state.selectBranch(branch)
-      })
+      item.addEventListener('click', () => { void openPr(pr) })
       items.push(item)
     }
     prList.replaceChildren(...items)

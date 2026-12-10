@@ -144,14 +144,20 @@ describe('renderPrList', () => {
     expect(items[1].classList.contains('review-pr-item--active')).toBe(true)
   })
 
-  it('selecting a PR resolves head/base branches and updates base branch', () => {
+  it('selecting a PR asks the core which branches it is and updates base branch', async () => {
     setup()
+    // The core's answer (`bento_review::branches::branch_for`).
+    mocks.invoke.mockImplementation(async (...args: unknown[]) => {
+      const [, payload] = args as [string, { reference: string }]
+      return payload.reference === 'main' ? 'main' : `origin/${payload.reference}`
+    })
     const h = makeHarness({ openPrs: prs })
     const lists = buildReviewSidebarLists(h.refs, h.state)
     lists.renderPrList()
     h.refs.prList.querySelectorAll<HTMLElement>('.review-pr-item')[0].click()
-    expect(h.data.baseBranch).toBe('origin/main')
-    expect(h.selectBranch).toHaveBeenCalledWith('origin/feat/login')
+    await vi.waitFor(() => expect(h.selectBranch).toHaveBeenCalledWith('origin/feat/login'))
+    expect(mocks.invoke).toHaveBeenCalledWith('review_branch_for', expect.objectContaining({ reference: 'feat/login' }))
+    expect(h.data.baseBranch).toBe('main')
   })
 })
 
