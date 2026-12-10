@@ -68,6 +68,14 @@ pub fn updated_record(
     })
 }
 
+/// Whether a record's session has to be looked for on disk: OpenCode says no
+/// id of its own (it has no hook), so it is found by when it was created in
+/// the folder (`find_opencode_session`). The others say theirs as they run.
+pub fn needs_session_lookup(record: &AgentRecord) -> bool {
+    let is_opencode = record.agent == "opencode";
+    is_opencode && record.session_id.is_none() && record.cwd.is_some()
+}
+
 pub fn registry_path() -> Result<PathBuf, String> {
     Ok(crate::scrollback::config_dir()?.join("agents.json"))
 }
@@ -229,6 +237,15 @@ mod tests {
             config_dir: None,
             cwd: cwd.map(Into::into),
         }
+    }
+
+    #[test]
+    fn only_an_opencode_run_without_its_session_is_looked_for_on_disk() {
+        assert!(needs_session_lookup(&record("opencode", None)));
+        assert!(!needs_session_lookup(&record("opencode", Some("ses_1"))), "already known");
+        assert!(!needs_session_lookup(&record("claude", None)), "claude says its own");
+        let nowhere = AgentRecord { cwd: None, ..record("opencode", None) };
+        assert!(!needs_session_lookup(&nowhere), "no folder to look in");
     }
 
     fn record(agent: &str, session: Option<&str>) -> AgentRecord {

@@ -114,6 +114,7 @@ fn refresh(manager: &PtyManager) {
         record.scope = pty.scope.clone();
         next.push(record);
     }
+    fill_opencode_sessions(&mut next);
     if next == previous {
         return;
     }
@@ -124,6 +125,40 @@ fn refresh(manager: &PtyManager) {
     }
     if let Ok(mut current) = records().lock() {
         *current = next;
+    }
+}
+
+/// When each terminal was first seen running OpenCode, in ms: its session is
+/// the one created in its folder since then.
+fn first_seen() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> = std::sync::OnceLock::new();
+    SEEN.get_or_init(Default::default)
+}
+
+/// OpenCode says no session id of its own: each record still without one
+/// gets the newest created in its folder since it was first seen, not one
+/// another agent already has (`bento_sessions::needs_session_lookup`), as the
+/// desktop does for its own panels.
+fn fill_opencode_sessions(records: &mut [AgentRecord]) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default();
+    let Ok(mut seen) = first_seen().lock() else { return };
+    // Only the terminals still open are remembered.
+    seen.retain(|pty_id, _| records.iter().any(|record| &record.pty_id == pty_id));
+    let mut claimed = Vec::new();
+    for record in records.iter() {
+        let Some(id) = &record.session_id else { continue };
+        claimed.push(id.clone());
+    }
+    for record in records.iter_mut() {
+        if !bento_sessions::needs_session_lookup(record) {
+            seen.remove(&record.pty_id);
+            continue;
+        }
+        let since = *seen.entry(record.pty_id.clone()).or_insert(now.saturating_sub(PROBE_EVERY.as_millis() as u64));
+        let Some(cwd) = record.cwd.as_deref() else { continue };
+        let Some(found) = bento_sessions::find_opencode_session(cwd, since, &claimed) else { continue };
+        claimed.push(found.clone());
+        record.session_id = Some(found);
     }
 }
 
