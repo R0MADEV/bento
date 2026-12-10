@@ -288,19 +288,13 @@ pub(crate) fn dispatch(
             _ => send(fail(&req.id, "cwd and base required".into())),
         },
 
-        // Comentar una línea concreta del diff, que es lo que el escritorio
-        // sabía hacer y la TUI no. El sha al que se ancla lo resuelve el
-        // daemon desde la rama, igual que hace el panel con `git_rev_parse`.
+        // Comentar una línea concreta del diff, anclada al último commit del
+        // PR como en todos los clientes.
         "review.pr_inline_comment" => match (&req.cwd, req.pr, &req.path, req.line, &req.data) {
             (Some(cwd), Some(pr), Some(path), Some(line), Some(body)) => {
-                let reference = req.branch.clone().unwrap_or_else(|| "HEAD".into());
-                match bento_review::vcs::git_cmd(cwd, &["rev-parse", &reference]) {
-                    Ok(sha) => match crate::remote::review::add_review_comment(
-                        cwd, pr, sha.trim(), path, line, req.start_line, body,
-                    ) {
-                        Ok(url) => send(ok(&req.id, json!(url))),
-                        Err(e) => send(fail(&req.id, e)),
-                    },
+                // Anchored to the PR's own last commit (`bento_review::pr_comment`).
+                match bento_review::pr_comment::add_line_comment(cwd, pr, path, line, req.start_line, body) {
+                    Ok(url) => send(ok(&req.id, json!(url))),
                     Err(e) => send(fail(&req.id, e)),
                 }
             }

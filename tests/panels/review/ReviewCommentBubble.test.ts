@@ -138,7 +138,6 @@ describe('buildReviewLineForm', () => {
   it('sends an inline comment, clears the draft, and reports the link', async () => {
     setup()
     mocks.invoke.mockImplementation(async (cmd: string) => {
-      if (cmd === 'git_rev_parse') return 'commit123'
       if (cmd === 'gh_pr_inline_comment') return 'https://example.com/pr/1'
       return undefined
     })
@@ -150,9 +149,10 @@ describe('buildReviewLineForm', () => {
     form.querySelector<HTMLButtonElement>('.review-comment-btn')!.click()
     await new Promise(r => setTimeout(r, 0))
 
-    expect(mocks.invoke).toHaveBeenCalledWith('git_rev_parse', { path: '/repo', reference: 'feat/x' })
+    // The commit it is anchored to is the core's: the PR's own last one.
+    expect(mocks.invoke).not.toHaveBeenCalledWith('git_rev_parse', expect.anything())
     expect(mocks.invoke).toHaveBeenCalledWith('gh_pr_inline_comment', {
-      path: '/repo', prNumber: 42, commitId: 'commit123', file: 'src/a.ts', line: 5, startLine: 3, body: 'a comment',
+      path: '/repo', prNumber: 42, file: 'src/a.ts', line: 5, startLine: 3, body: 'a comment',
     })
     expect(localStorage.getItem('bento.review.draft./repo.feat/x.src/a.ts.5')).toBeNull()
     expect(actions.showSentLink).toHaveBeenCalledWith(expect.anything(), 'https://example.com/pr/1')

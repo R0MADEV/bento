@@ -38,7 +38,7 @@ use std::sync::Arc;
 use super::{Auth, RemoteState, authorized};
 use bento_review::vcs::is_safe_branch;
 pub(crate) use bento_review::pr::{
-    add_comment, add_review_comment, delete_comment, delete_review_comment, diff as pr_diff,
+    add_comment, delete_comment, delete_review_comment, diff as pr_diff,
     list_open as list_prs, reply_review_comment, submit_review,
     update_comment, update_review_comment,
 };
@@ -360,16 +360,9 @@ pub async fn review_pr_add_comment_handler(
             Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
         };
     };
-    // El commit al que se ancla sale de la rama del PR, que el daemon busca en
-    // el listado: el móvil no tiene por qué acordarse de ella.
-    let head = list_prs(&cwd)
-        .ok()
-        .and_then(|listing| bento_review::pr::head_ref_of(&listing, pr))
-        .and_then(|branch| bento_review::vcs::git_cmd(&cwd, &["rev-parse", &branch]).ok());
-    let Some(sha) = head else {
-        return (StatusCode::BAD_REQUEST, "no se pudo resolver el commit del PR").into_response();
-    };
-    match add_review_comment(&cwd, pr, sha.trim(), file, line, None, &body.body) {
+    // Anchored to the PR's own last commit, as in every client
+    // (`bento_review::pr_comment`): its branch is usually not here.
+    match bento_review::pr_comment::add_line_comment(&cwd, pr, file, line, None, &body.body) {
         Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     }

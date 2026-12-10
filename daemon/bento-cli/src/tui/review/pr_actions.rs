@@ -317,8 +317,8 @@ impl ReviewState {
         };
     }
 
-    /// Manda el comentario a la línea marcada. El sha al que se ancla lo
-    /// resuelve el daemon desde la rama, igual que el panel del escritorio.
+    /// Manda el comentario a la línea marcada, anclado al último commit del PR
+    /// como en todos los clientes (`bento_review::pr_comment`).
     pub(super) async fn submit_inline_comment(&mut self, line: u64) {
         let body = std::mem::take(&mut self.input);
         let (Some(pr), Some(path)) = (self.current_pr, self.current_file.clone()) else {
@@ -329,9 +329,6 @@ impl ReviewState {
             "id": "1", "cmd": "review.pr_inline_comment", "cwd": self.cwd,
             "pr": pr, "path": path, "line": line, "data": body,
         });
-        if let Some(branch) = &self.branch {
-            req["branch"] = json!(branch);
-        }
         // Con varias líneas seleccionadas, el comentario abarca el bloque
         // entero, como el que se deja arrastrando en GitHub.
         let range = self.comment_range();

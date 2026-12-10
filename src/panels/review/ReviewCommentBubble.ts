@@ -176,8 +176,8 @@ export function buildReviewLineForm(filePath: string, line: number, startLine: n
     sendBtn.disabled = true
     try {
       const repoPath = actions.repoPath()
-      const commitId = await invoke<string>('git_rev_parse', { path: repoPath, reference: actions.selectedBranch() })
-      const url = await invoke<string>('gh_pr_inline_comment', { path: repoPath, prNumber, commitId, file: filePath, line, startLine, body })
+      // Anchored to the PR's own last commit, by the core (`pr_comment`).
+      const url = await invoke<string>('gh_pr_inline_comment', { path: repoPath, prNumber, file: filePath, line, startLine, body })
       localStorage.removeItem(draftKey)
       input.value = ''
       actions.showSentLink(status, url)

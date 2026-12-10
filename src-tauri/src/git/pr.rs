@@ -58,16 +58,13 @@ pub async fn gh_pr_comment(path: String, branch: String, body: String) -> Result
 pub async fn gh_pr_inline_comment(
     path: String,
     pr_number: u64,
-    commit_id: String,
     file: String,
     line: u64,
     start_line: Option<u64>,
     body: String,
 ) -> Result<String, String> {
-    blocking(move || {
-        bento_review::pr::add_review_comment(&path, pr_number, &commit_id, &file, line, start_line, &body)
-    })
-    .await
+    // Anchored to the PR's own last commit (`bento_review::pr_comment`).
+    blocking(move || bento_review::pr_comment::add_line_comment(&path, pr_number, &file, line, start_line, &body)).await
 }
 
 // Open pull requests for the repo.
