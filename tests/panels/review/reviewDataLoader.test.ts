@@ -12,6 +12,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({ open: mocks.pickFolder }))
 
 import { buildReviewDataLoader, type ReviewDataLoaderState, type StatusRollupEntry } from '../../../src/panels/review/reviewDataLoader'
 import type { ReviewChangeFile, GhComment, GhPr, SidebarMode, FileTypeFilter } from '../../../src/panels/review/reviewFormat'
+import type { CiChecks } from '../../../src/panels/review/reviewCiPopover'
 
 // A file's state as the core reads it off its patch header.
 function stateOf(chunk: string): string {
@@ -60,7 +61,7 @@ interface Data {
   fileTypeFilter: FileTypeFilter
   totalFiles: number
   lastFiles: ReviewChangeFile[]
-  lastStatusRollup: StatusRollupEntry[]
+  lastChecks: CiChecks | null
   resolvedComments: Set<number>
   discSeq: number
   prInfoSeq: number
@@ -100,7 +101,7 @@ function makeHarness(overrides: Partial<Data> = {}): Harness {
     fileTypeFilter: 'all',
     totalFiles: 0,
     lastFiles: [],
-    lastStatusRollup: [],
+    lastChecks: null,
     resolvedComments: new Set(),
     discSeq: 0,
     prInfoSeq: 0,
@@ -142,7 +143,7 @@ function makeHarness(overrides: Partial<Data> = {}): Harness {
     setTotalFiles: v => { data.totalFiles = v },
     getLastFiles: () => data.lastFiles,
     setLastFiles: v => { data.lastFiles = v },
-    setLastStatusRollup: v => { data.lastStatusRollup = v },
+    setLastChecks: checks => { data.lastChecks = checks },
     setResolvedComments: v => { data.resolvedComments = v },
     loadResolvedComments: async () => {},
     getResolvedComments: () => data.resolvedComments,

@@ -57,24 +57,18 @@ pub(super) fn checks_badge(data: &Value) -> String {
 }
 
 pub(super) fn format_checks(data: &Value) -> String {
-    let checks = data.as_array().map(Vec::as_slice).unwrap_or_default();
+    let checks: Vec<bento_review::pr::PrCheck> = serde_json::from_value(data.clone()).unwrap_or_default();
     if checks.is_empty() {
         return String::new();
     }
+    // What each is called and how it is doing are `bento_review::pr_checks`'s,
+    // the panel's criterion too: here they are only worded.
+    let report = bento_review::pr::checks_report(&checks);
     let mut out = String::from("\n## Checks\n\n");
-    for check in checks {
-        let name = first_text(check, &["name", "workflowName", "context"]).unwrap_or("check");
-        let state = first_text(check, &["conclusion", "state", "status"]).unwrap_or("").to_uppercase();
-        // What counts as a failure or as pending is decided by `bento_review::pr`,
-        // the same criterion the panel uses: there used to be a third, different one here.
-        let verdict = bento_review::pr::check_verdict(&bento_review::pr::PrCheck {
-            name: None,
-            context: None,
-            conclusion: check.get("conclusion").and_then(Value::as_str).map(str::to_string),
-            state: check.get("state").and_then(Value::as_str).map(str::to_string),
-            status: check.get("status").and_then(Value::as_str).map(str::to_string),
-        });
-        let mark = match verdict {
+    for (index, check) in checks.iter().enumerate() {
+        let name = report.names.get(index).filter(|name| !name.is_empty()).map_or("check", String::as_str);
+        let state = bento_review::pr_checks::signal(check).to_uppercase();
+        let mark = match report.verdicts.get(index).copied().unwrap_or_default() {
             bento_review::pr::CheckVerdict::Passed => "✓",
             bento_review::pr::CheckVerdict::Failed => "✗",
             bento_review::pr::CheckVerdict::Pending => "⟳",
@@ -193,15 +187,6 @@ pub(super) fn paths<'a>(values: impl IntoIterator<Item = &'a Value>) -> Vec<Stri
         paths.push(path.to_string());
     }
     paths
-}
-
-/// The first of `keys` that `value` has as a string.
-fn first_text<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
-    for key in keys {
-        let Some(text) = value.get(*key).and_then(Value::as_str) else { continue };
-        return Some(text);
-    }
-    None
 }
 
 /// One saved review, in a line: when it was made, what it is about, and

@@ -27,6 +27,7 @@ pub mod secrets;
 pub mod snapshot;
 pub mod stream;
 pub mod pr;
+pub mod pr_checks;
 pub mod pr_comment;
 pub mod pr_discussion;
 pub mod question;

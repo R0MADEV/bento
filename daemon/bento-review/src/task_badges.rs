@@ -205,7 +205,7 @@ mod tests {
             mergeable: mergeable.map(String::from),
             review_decision: None,
             status_check_rollup: vec![],
-            checks: ChecksReport { verdicts: vec![], failed, pending, total: failed + pending },
+            checks: ChecksReport { failed, pending, total: failed + pending, ..ChecksReport::default() },
         }
     }
 

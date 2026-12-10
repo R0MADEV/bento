@@ -8,8 +8,8 @@ import type { PrCheck } from '../../generated/bindings/PrCheck'
 
 export type { ChecksReport }
 
-/** What this criterion reads from a check; the rest of GitHub's payload is unneeded. */
-export type PrCheckSignals = Partial<Pick<PrCheck, 'conclusion' | 'state' | 'status'>>
+/** What this criterion reads from a check: how it is doing and what it is called. */
+export type PrCheckSignals = Partial<Pick<PrCheck, 'conclusion' | 'state' | 'status' | 'name' | 'workflowName' | 'context'>>
 
 export const prCheckReport = (checks: PrCheckSignals[]): Promise<ChecksReport> =>
   invoke<ChecksReport>('gh_pr_check_report', { checks })

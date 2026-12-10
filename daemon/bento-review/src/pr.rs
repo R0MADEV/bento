@@ -6,6 +6,8 @@
 //! of them under the same name, which is exactly how they drifted apart.
 
 use serde::{Deserialize, Serialize};
+
+pub use crate::pr_checks::{check_verdict, checks_report, CheckVerdict, ChecksReport, PrCheck};
 use serde_json::{json, Value};
 
 use crate::vcs::{current_branch, gh_cmd, git_cmd, is_safe_branch};
@@ -129,21 +131,6 @@ pub(crate) fn explain_gh_error(error: &str, account: Option<&str>) -> String {
     }
 }
 
-/// A CI check as `statusCheckRollup` returns it: GitHub mixes two different
-/// shapes there (checks and commit statuses), hence almost everything being
-/// optional.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
-#[serde(rename_all = "camelCase")]
-pub struct PrCheck {
-    pub name: Option<String>,
-    pub context: Option<String>,
-    pub conclusion: Option<String>,
-    pub state: Option<String>,
-    pub status: Option<String>,
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
@@ -164,92 +151,6 @@ pub struct PrStatus {
     /// in empty when reading the JSON and `status()` fills it in.
     #[serde(default)]
     pub checks: ChecksReport,
-}
-
-/// How a check is doing. GitHub mixes three ways of saying it: a finished
-/// check's result is in `conclusion`, a commit status's in `state` and a
-/// running one's in `status`, so they're read in that order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
-#[serde(rename_all = "lowercase")]
-pub enum CheckVerdict {
-    Failed,
-    Pending,
-    #[default]
-    Passed,
-}
-
-/// What really blocks: a check that failed or asks for action. An
-/// `action_required` isn't a "pass": GitHub won't let you merge with it.
-const FAILED: [&str; 6] = [
-    "FAILURE",
-    "ERROR",
-    "TIMED_OUT",
-    "CANCELLED",
-    "ACTION_REQUIRED",
-    "STARTUP_FAILURE",
-];
-
-const PENDING: [&str; 6] = [
-    "PENDING",
-    "QUEUED",
-    "IN_PROGRESS",
-    "WAITING",
-    "EXPECTED",
-    "REQUESTED",
-];
-
-/// The first non-blank of conclusion, state and status, in that order.
-fn first_signal(check: &PrCheck) -> String {
-    for field in [&check.conclusion, &check.state, &check.status] {
-        let Some(value) = field else { continue };
-        if value.trim().is_empty() {
-            continue;
-        }
-        return value.clone();
-    }
-    String::new()
-}
-
-pub fn check_verdict(check: &PrCheck) -> CheckVerdict {
-    let signal = first_signal(check).to_uppercase();
-    let has_failed = FAILED.iter().any(|needle| signal.contains(needle));
-    if has_failed {
-        return CheckVerdict::Failed;
-    }
-    let is_pending = PENDING.iter().any(|needle| signal.contains(needle));
-    if is_pending {
-        return CheckVerdict::Pending;
-    }
-    // Anything unrecognised (SUCCESS, NEUTRAL, SKIPPED, empty) doesn't block:
-    // better not to show a warning than to make one up.
-    CheckVerdict::Passed
-}
-
-/// How a PR's checks are doing: one by one and overall.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
-pub struct ChecksReport {
-    /// One verdict per check, in the order they arrived.
-    pub verdicts: Vec<CheckVerdict>,
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
-    pub failed: u32,
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
-    pub pending: u32,
-    #[cfg_attr(feature = "ts", ts(type = "number"))]
-    pub total: u32,
-}
-
-pub fn checks_report(checks: &[PrCheck]) -> ChecksReport {
-    let verdicts: Vec<CheckVerdict> = checks.iter().map(check_verdict).collect();
-    ChecksReport {
-        failed: verdicts.iter().filter(|v| **v == CheckVerdict::Failed).count() as u32,
-        pending: verdicts.iter().filter(|v| **v == CheckVerdict::Pending).count() as u32,
-        total: verdicts.len() as u32,
-        verdicts,
-    }
 }
 
 const STATUS_FIELDS: &str =
@@ -668,64 +569,6 @@ mod tests {
         assert!(check_commit_sha("").is_err());
         assert!(check_commit_sha("../../etc/passwd").is_err());
         assert!(check_commit_sha(&"a".repeat(41)).is_err());
-    }
-
-    fn check(conclusion: Option<&str>, state: Option<&str>, status: Option<&str>) -> PrCheck {
-        PrCheck {
-            name: Some("build".into()),
-            context: None,
-            conclusion: conclusion.map(str::to_string),
-            state: state.map(str::to_string),
-            status: status.map(str::to_string),
-        }
-    }
-
-    #[test]
-    fn a_finished_check_is_read_from_its_conclusion() {
-        assert_eq!(check_verdict(&check(Some("SUCCESS"), None, None)), CheckVerdict::Passed);
-        assert_eq!(check_verdict(&check(Some("NEUTRAL"), None, None)), CheckVerdict::Passed);
-        assert_eq!(check_verdict(&check(Some("SKIPPED"), None, None)), CheckVerdict::Passed);
-        assert_eq!(check_verdict(&check(Some("FAILURE"), None, None)), CheckVerdict::Failed);
-        assert_eq!(check_verdict(&check(Some("TIMED_OUT"), None, None)), CheckVerdict::Failed);
-        assert_eq!(check_verdict(&check(Some("startup_failure"), None, None)), CheckVerdict::Failed);
-    }
-
-    #[test]
-    fn one_that_needs_a_person_is_not_passing() {
-        // GitHub won't let you merge with an action_required: counting it as a pass
-        // is exactly what must not happen.
-        assert_eq!(check_verdict(&check(Some("ACTION_REQUIRED"), None, None)), CheckVerdict::Failed);
-    }
-
-    #[test]
-    fn one_still_running_is_read_from_the_state_or_the_status() {
-        assert_eq!(check_verdict(&check(None, Some("PENDING"), None)), CheckVerdict::Pending);
-        assert_eq!(check_verdict(&check(None, Some("EXPECTED"), None)), CheckVerdict::Pending);
-        assert_eq!(check_verdict(&check(None, None, Some("IN_PROGRESS"))), CheckVerdict::Pending);
-        // An empty conclusion doesn't hide a status that does say something.
-        assert_eq!(check_verdict(&check(Some(""), None, Some("QUEUED"))), CheckVerdict::Pending);
-    }
-
-    #[test]
-    fn nothing_recognisable_never_blocks_the_badge() {
-        assert_eq!(check_verdict(&check(None, None, None)), CheckVerdict::Passed);
-        assert_eq!(check_verdict(&check(Some("WHATEVER"), None, None)), CheckVerdict::Passed);
-    }
-
-    #[test]
-    fn the_report_counts_each_kind_and_keeps_the_order() {
-        let report = checks_report(&[
-            check(Some("SUCCESS"), None, None),
-            check(Some("FAILURE"), None, None),
-            check(None, None, Some("IN_PROGRESS")),
-        ]);
-        assert_eq!((report.failed, report.pending, report.total), (1, 1, 3));
-        assert_eq!(
-            report.verdicts,
-            vec![CheckVerdict::Passed, CheckVerdict::Failed, CheckVerdict::Pending]
-        );
-        let empty = checks_report(&[]);
-        assert_eq!((empty.failed, empty.pending, empty.total), (0, 0, 0));
     }
 
     #[test]

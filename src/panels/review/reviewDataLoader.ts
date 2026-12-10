@@ -8,6 +8,7 @@ import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import type { ReviewChangeFile, GhComment, GhPr, SidebarMode, FileTypeFilter } from './reviewFormat'
 import { renderReviewPrStateBadge, describeReviewNoBranchChanges, relativeTime } from './reviewFormat'
 import { prCheckReport } from './prChecks'
+import type { CiChecks } from './reviewCiPopover'
 import type { DiscussionEntry } from '../../generated/bindings/DiscussionEntry'
 
 export type StatusRollupEntry = { name?: string; workflowName?: string; conclusion?: string | null; state?: string; context?: string; targetUrl?: string }
@@ -50,7 +51,8 @@ export interface ReviewDataLoaderState {
   getTotalFiles: () => number
   setTotalFiles: (v: number) => void
   setLastFiles: (v: ReviewChangeFile[]) => void
-  setLastStatusRollup: (v: StatusRollupEntry[]) => void
+  /** The PR's checks with the core's report on them, for the CI popover. */
+  setLastChecks: (checks: CiChecks | null) => void
   setResolvedComments: (v: Set<number>) => void
   nextDiscSeq: () => number
   getDiscSeq: () => number
@@ -174,7 +176,7 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
     prMetaEl.replaceChildren(); prBodyEl.innerHTML = ''; prBodyEl.classList.add('hidden')
     discussionEl.replaceChildren(); discussionEl.classList.add('hidden')
     commentBar.classList.add('hidden')
-    state.setLastStatusRollup([])
+    state.setLastChecks(null)
     try {
       const repoPath = state.getRepoPath()
       const pr = await invoke<{
@@ -189,7 +191,6 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
         state.setCurrentPrBody(pr.body ?? '')
         state.setCurrentPrState(pr.state ?? null)
         const statusRollup = pr.statusCheckRollup ?? []
-        state.setLastStatusRollup(statusRollup)
         const link = Object.assign(document.createElement('a'), { className: 'review-pr-link', textContent: reviewT('prTitle', { number: pr.number, title: pr.title }), href: '#' })
         link.addEventListener('click', e => { e.preventDefault(); openUrl(pr.url).catch(() => {}) })
         prMetaEl.append(link)
@@ -200,6 +201,7 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
         // How the checks are doing is decided by `bento_review::pr`; here we only
         // pick what gets painted with that count.
         const report = await prCheckReport(statusRollup)
+        state.setLastChecks({ checks: statusRollup, report })
         const ci = ciStateOf(report)
         if (ci) {
           const ciEl = Object.assign(document.createElement('span'), {
@@ -331,7 +333,7 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
     if (!picked || typeof picked !== 'string') return
     state.setRepoPath(picked); state.setBaseBranch(''); branchInput.value = ''
     state.setSelectedBranch(''); state.setActiveLocalBranch(''); state.setExistingComments([]); state.setTotalFiles(0)
-    state.setFileTypeFilter('all'); state.setOpenPrs([]); state.setLastFiles([]); state.setLastStatusRollup([])
+    state.setFileTypeFilter('all'); state.setOpenPrs([]); state.setLastFiles([]); state.setLastChecks(null)
     localStorage.setItem(REPO_KEY, picked)
     diffView.replaceChildren(); filterBar.classList.add('hidden')
     diffSearchInput.classList.add('hidden'); prBodyEl.classList.add('hidden')

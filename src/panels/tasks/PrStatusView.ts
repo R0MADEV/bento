@@ -43,7 +43,8 @@ export function buildPrStatusView({ pr, baseBranch, onBack, onOpen }: PrStatusVi
     row.className = `tasks-operation-item tasks-operation-item--${failed ? 'error' : pending ? 'pending' : 'success'}`
     row.append(
       Object.assign(document.createElement('span'), { className: 'tasks-operation-status', textContent: failed ? '!' : pending ? '…' : '✓' }),
-      Object.assign(document.createElement('strong'), { textContent: check.name ?? check.context ?? taskT('check') }),
+      // Named by the core, as the CLI and the review popover name it.
+      Object.assign(document.createElement('strong'), { textContent: pr.checks.names[index] || taskT('check') }),
       Object.assign(document.createElement('span'), { className: 'tasks-log-meta-inline', textContent: state.toLowerCase() }),
     )
     checks.appendChild(row)

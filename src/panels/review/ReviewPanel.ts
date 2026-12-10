@@ -9,7 +9,7 @@ import { buildReviewSidebarLists } from './ReviewSidebarLists'
 import { buildCommentBar, buildEmptyState, buildReviewDrawer } from './ReviewPanelViews'
 import { buildReviewLocalState } from './reviewLocalState'
 import { buildReviewNavigation } from './reviewNavigation'
-import { showReviewCiPopover } from './reviewCiPopover'
+import { showReviewCiPopover, type CiChecks } from './reviewCiPopover'
 import { buildReviewDiffView } from './ReviewDiffView'
 import { buildReviewDataLoader } from './reviewDataLoader'
 import { buildReviewAiRun } from './reviewAiRun'
@@ -53,7 +53,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   let treeView = false
   let splitView = false
   let lastFiles: ReviewChangeFile[] = []
-  let lastStatusRollup: Array<{ name?: string; workflowName?: string; conclusion?: string|null; state?: string; context?: string; targetUrl?: string }> = []
+  let lastChecks: CiChecks | null = null
   let resolvedComments: Set<number> = new Set()
   let discSeq = 0
   let prInfoSeq = 0
@@ -217,7 +217,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   const onKeydown = (e: KeyboardEvent): void => handleKeydown(e, root.isConnected)
   document.addEventListener('keydown', onKeydown)
 
-  const showCiPopover = (anchor: HTMLElement): void => showReviewCiPopover(root, lastStatusRollup, anchor)
+  const showCiPopover = (anchor: HTMLElement): void => { if (lastChecks) showReviewCiPopover(root, lastChecks, anchor) }
 
   // ── Comment bubble (edit/delete/reply) ────────────────────────────────────
   const commentActions = {
@@ -312,7 +312,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
       getTotalFiles: () => totalFiles,
       setTotalFiles: v => { totalFiles = v },
       setLastFiles: v => { lastFiles = v },
-      setLastStatusRollup: v => { lastStatusRollup = v },
+      setLastChecks: checks => { lastChecks = checks },
       setResolvedComments: v => { resolvedComments = v },
       nextDiscSeq: () => ++discSeq,
       getDiscSeq: () => discSeq,

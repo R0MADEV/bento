@@ -1,35 +1,31 @@
 import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { getUiZoom, toLayoutPixels } from '../../ui/helpers/zoom'
 import { esc } from './reviewFormat'
+import type { ChecksReport } from './prChecks'
+import type { CheckVerdict } from '../../generated/bindings/CheckVerdict'
 
-export type StatusCheck = {
-  name?: string
-  workflowName?: string
-  conclusion?: string | null
-  state?: string
-  context?: string
-  targetUrl?: string
+/** A PR's checks, with the core's report on them (`bento_review::pr_checks`). */
+export interface CiChecks {
+  checks: Array<{ targetUrl?: string | null }>
+  report: ChecksReport
 }
 
-// How a check's conclusion is drawn: passed, failed, or still pending.
-function checkLook(conclusion: string): { cls: string; icon: string } {
-  const isOk = conclusion === 'SUCCESS' || conclusion === 'COMPLETED'
-  if (isOk) return { cls: 'ci-ok', icon: '✓' }
-  const isFail = ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED'].includes(conclusion)
-  if (isFail) return { cls: 'ci-fail', icon: '✗' }
-  return { cls: 'ci-pending', icon: '⟳' }
+const LOOK: Record<CheckVerdict, { cls: string; icon: string }> = {
+  passed: { cls: 'ci-ok', icon: '✓' },
+  failed: { cls: 'ci-fail', icon: '✗' },
+  pending: { cls: 'ci-pending', icon: '⟳' },
 }
 
 // The dropdown with the CI checks status, anchored to the badge that
 // opens it. It lives outside the panel because it only needs the rollup and an anchor.
-export function showReviewCiPopover(root: HTMLElement, checks: StatusCheck[], anchor: HTMLElement): void {
+export function showReviewCiPopover(root: HTMLElement, { checks, report }: CiChecks, anchor: HTMLElement): void {
     root.querySelectorAll('.review-ci-popover').forEach(el => el.remove())
     if (!checks.length) return
     const popover = document.createElement('div')
     popover.className = 'review-ci-popover'
-    for (const c of checks) {
-      const name = c.name ?? c.workflowName ?? c.context ?? 'Check'
-      const look = checkLook((c.conclusion ?? c.state ?? '').toUpperCase())
+    for (const [index, c] of checks.entries()) {
+      const name = report.names[index] || 'Check'
+      const look = LOOK[report.verdicts[index] ?? 'passed']
       const item = document.createElement('div')
       item.className = 'review-ci-check'
       item.innerHTML = `<span class="review-ci-check-icon ${look.cls}">${look.icon}</span><span class="review-ci-check-name">${esc(name)}</span>`

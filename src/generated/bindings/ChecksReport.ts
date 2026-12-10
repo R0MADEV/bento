@@ -2,10 +2,15 @@
 import type { CheckVerdict } from "./CheckVerdict";
 
 /**
- * Cómo van los checks de un PR: uno a uno y en total.
+ * How a PR's checks are doing: one by one and overall.
  */
 export type ChecksReport = { 
 /**
- * Un veredicto por check, en el mismo orden que llegaron.
+ * One verdict per check, in the order they arrived.
  */
-verdicts: Array<CheckVerdict>, failed: number, pending: number, total: number, };
+verdicts: Array<CheckVerdict>, 
+/**
+ * What each check is called, in the same order; empty when GitHub
+ * gives it no name.
+ */
+names: Array<string>, failed: number, pending: number, total: number, };
