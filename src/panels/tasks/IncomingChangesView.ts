@@ -1,38 +1,30 @@
 import { taskT } from './i18n'
 import { renderPatchHtml } from './TaskCodeView'
+import type { PatchFile } from '../../core/git/diffStats'
 
-export function buildIncomingChangesView(raw: string, selectedFiles: string[] | undefined, note: (text: string, cls?: string) => HTMLElement): HTMLElement {
+// The changes coming in, file by file, as the core cut and counted them
+// (`bento_review::changes::patch_files`); only the chosen ones when some were.
+export function buildIncomingChangesView(patchFiles: PatchFile[], selectedFiles: string[] | undefined, note: (text: string, cls?: string) => HTMLElement): HTMLElement {
   const section = document.createElement('section')
   section.className = 'tasks-fixup-incoming'
   const selected = selectedFiles ? new Set(selectedFiles) : null
-  const chunks: string[] = []
-  for (const chunk of raw.split(/(?=^diff --git )/m)) {
-    if (!chunk) continue
-    const isUnselected = selected !== null && !selected.has(chunkFileName(chunk))
+  const shown: PatchFile[] = []
+  for (const file of patchFiles) {
+    const isUnselected = selected !== null && !selected.has(file.file)
     if (isUnselected) continue
-    chunks.push(chunk)
+    shown.push(file)
   }
-  section.appendChild(Object.assign(document.createElement('h3'), { className: 'tasks-fixup-incoming-title', textContent: taskT('incomingChanges', { count: chunks.length }) }))
-  chunks.forEach(chunk => {
-    const fileName = chunkFileName(chunk)
-    const lines = chunk.split('\n')
-    const additions = lines.filter(line => line.startsWith('+') && !line.startsWith('+++')).length
-    const deletions = lines.filter(line => line.startsWith('-') && !line.startsWith('---')).length
-    const details = document.createElement('details'); details.className = 'tasks-diff-file'; details.open = chunks.length === 1
+  section.appendChild(Object.assign(document.createElement('h3'), { className: 'tasks-fixup-incoming-title', textContent: taskT('incomingChanges', { count: shown.length }) }))
+  for (const file of shown) {
+    const details = document.createElement('details'); details.className = 'tasks-diff-file'; details.open = shown.length === 1
     const summary = document.createElement('summary'); summary.className = 'tasks-diff-summary'
     const stats = Object.assign(document.createElement('span'), { className: 'tasks-diff-stats' })
-    if (additions) stats.innerHTML += `<span class="tasks-diff-add">+${additions}</span>`
-    if (deletions) stats.innerHTML += `<span class="tasks-diff-del">-${deletions}</span>`
-    summary.append(Object.assign(document.createElement('span'), { className: 'tasks-diff-name', textContent: fileName }), stats)
-    details.append(summary, Object.assign(document.createElement('pre'), { className: 'tasks-diff-body', innerHTML: renderPatchHtml(chunk) }))
+    if (file.additions) stats.innerHTML += `<span class="tasks-diff-add">+${file.additions}</span>`
+    if (file.deletions) stats.innerHTML += `<span class="tasks-diff-del">-${file.deletions}</span>`
+    summary.append(Object.assign(document.createElement('span'), { className: 'tasks-diff-name', textContent: file.file }), stats)
+    details.append(summary, Object.assign(document.createElement('pre'), { className: 'tasks-diff-body', innerHTML: renderPatchHtml(file.chunk) }))
     section.appendChild(details)
-  })
-  if (!chunks.length) section.appendChild(note(taskT('noSelectedTextDiff'), 'db-detail-hint'))
+  }
+  if (!shown.length) section.appendChild(note(taskT('noSelectedTextDiff'), 'db-detail-hint'))
   return section
-}
-
-// The file a `diff --git` chunk is about, or its first line when it has no header.
-function chunkFileName(chunk: string): string {
-  const firstLine = chunk.split('\n')[0] ?? ''
-  return firstLine.match(/^diff --git a\/(.+) b\//)?.[1] ?? firstLine
 }

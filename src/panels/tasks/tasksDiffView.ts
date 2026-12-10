@@ -10,6 +10,7 @@ import { loadWorktreeChanges, type WorktreeChange } from '../../core/git/worktre
 import { loadSplitRows } from '../../core/git/splitDiff'
 import { taskGit } from './taskGitClient'
 import { buildIncomingChangesView } from './IncomingChangesView'
+import { loadPatchFiles } from '../../core/git/diffStats'
 import type { TasksPanelCtx } from './tasksPanelContext'
 import { baseFor, disposeDetail, recordOperation, setDetailLifecycle, stopDiffRefresh } from './tasksPanelContext'
 import { buildSubHead, iconBtn, note, showDetail } from './tasksPanelHelpers'
@@ -258,7 +259,7 @@ export async function showFixupPicker(ctx: TasksPanelCtx, wt: Worktree, files: s
           ? taskT('incomingFiles', { count: files.length })
           : taskT('incomingAll'),
     }))
-    wrap.appendChild(buildIncomingChangesView(incomingDiff, files, note))
+    wrap.appendChild(buildIncomingChangesView(await loadPatchFiles(incomingDiff).catch(() => []), files, note))
 
     const list = document.createElement('div')
     list.className = 'tasks-fixup-list'
