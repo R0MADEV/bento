@@ -1,21 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mapWithConcurrency, previewRebase, type RebasePlanItem, reorderByDrop, swapItems } from '../../../src/core/git/rebaseWorkflow'
-
-const item = (short: string, action: RebasePlanItem['action'] = 'pick'): RebasePlanItem => ({
-  action, hash: short.padEnd(40, '0'), short, subject: `Commit ${short}`,
-})
-
-describe('previewRebase', () => {
-  it('describes dropped, edited and combined commits', () => {
-    const preview = previewRebase([item('aaaaaaa'), item('bbbbbbb', 'fixup'), item('ccccccc', 'reword'), item('ddddddd', 'drop')])
-    expect(preview).toMatchObject({ resultingCommits: 2, combinedCommits: 1, droppedCommits: 1, editedCommits: 1 })
-    expect(preview.lines[1]).toContain('bbbbbbb → aaaaaaa')
-  })
-
-  it('warns when a fixup has no destination', () => {
-    expect(previewRebase([item('aaaaaaa', 'fixup')]).warnings[0]).toContain('no tiene')
-  })
-})
+import { mapWithConcurrency, reorderByDrop, swapItems } from '../../../src/core/git/rebaseWorkflow'
 
 describe('mapWithConcurrency', () => {
   it('preserves order while limiting active workers', async () => {

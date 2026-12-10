@@ -8,6 +8,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
@@ -35,10 +36,12 @@ pub struct RebaseStatus {
 fn write_sequence_editor_script(
     todo_content: &str,
 ) -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
-    let pid = std::process::id();
-    let todo_path = std::env::temp_dir().join(format!("bento-rebase-todo-{pid}.txt"));
+    // Two tasks rebased at once from the same process must not swap plans.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let own = format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let todo_path = std::env::temp_dir().join(format!("bento-rebase-todo-{own}.txt"));
     let extension = if cfg!(windows) { "cmd" } else { "sh" };
-    let script_path = std::env::temp_dir().join(format!("bento-rebase-editor-{pid}.{extension}"));
+    let script_path = std::env::temp_dir().join(format!("bento-rebase-editor-{own}.{extension}"));
 
     fs::write(&todo_path, todo_content).map_err(|e| e.to_string())?;
     #[cfg(windows)]
@@ -79,6 +82,7 @@ pub fn check_todo(todo_lines: &[String], allowed_hashes: &str) -> Result<(), Str
     if todo_lines.is_empty() {
         return Err("nothing to rebase".into());
     }
+    let mut has_target = false;
     for line in todo_lines {
         if line.contains('\n') || line.contains('\r') {
             return Err("invalid rebase instruction".into());
@@ -93,6 +97,13 @@ pub fn check_todo(todo_lines: &[String], allowed_hashes: &str) -> Result<(), Str
         if !known_action || !looks_like_a_hash || !is_task_commit() {
             return Err("rebase instruction contains an invalid action or commit".into());
         }
+        let goes_into_another = matches!(action, "squash" | "fixup");
+        if goes_into_another && !has_target {
+            return Err(format!("{hash} has no earlier commit to go into"));
+        }
+        if action != "drop" {
+            has_target = true;
+        }
     }
     Ok(())
 }
@@ -101,6 +112,12 @@ pub fn check_todo(todo_lines: &[String], allowed_hashes: &str) -> Result<(), Str
 /// If git stops at an `edit` or a conflict it returns Ok: `status` has to be
 /// checked afterwards.
 pub fn start(cwd: &str, base: &str, todo_lines: &[String]) -> Result<(), String> {
+    let target = checked_target(cwd, base, todo_lines)?;
+    run_todo(cwd, &target, todo_lines)
+}
+
+/// The ref the task goes onto, once the plan is known to hold only its commits.
+pub(crate) fn checked_target(cwd: &str, base: &str, todo_lines: &[String]) -> Result<String, String> {
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));
     }
@@ -109,7 +126,12 @@ pub fn start(cwd: &str, base: &str, todo_lines: &[String]) -> Result<(), String>
     let range = format!("{target}..HEAD");
     let allowed_hashes = git_cmd(cwd, &["rev-list", "--no-merges", &range])?;
     check_todo(todo_lines, &allowed_hashes)?;
+    Ok(target)
+}
 
+/// Backs the task up and runs a todo onto `target`. The todo goes to git as it
+/// is: what a client sent has to come through [`checked_target`] first.
+pub(crate) fn run_todo(cwd: &str, target: &str, todo_lines: &[String]) -> Result<(), String> {
     create_history_backup(cwd)?;
     let todo_content = todo_lines.join("\n") + "\n";
     let (todo_path, script_path) = write_sequence_editor_script(&todo_content)?;
@@ -118,7 +140,7 @@ pub fn start(cwd: &str, base: &str, todo_lines: &[String]) -> Result<(), String>
     let out = Command::new(git_bin()?)
         .arg("-C")
         .arg(cwd)
-        .args(["rebase", "-i", "--autostash", &target])
+        .args(["rebase", "-i", "--autostash", target])
         .env("GIT_SEQUENCE_EDITOR", sequence_editor)
         .env("GIT_EDITOR", "true")
         .output()
@@ -311,6 +333,12 @@ mod tests {
         // slipping in from outside.
         let todo = vec!["exec rm -rf /".to_string()];
         assert!(check_todo(&todo, HASHES).is_err());
+    }
+
+    #[test]
+    fn a_fixup_with_nothing_before_it_is_rejected() {
+        assert!(check_todo(&["fixup abc1234def".to_string(), "pick feed9876543".to_string()], HASHES).is_err());
+        assert!(check_todo(&["drop abc1234def".to_string(), "squash feed9876543".to_string()], HASHES).is_err());
     }
 
     #[test]

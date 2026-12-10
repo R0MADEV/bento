@@ -2,14 +2,21 @@
 //! shared with the daemon and the CLI.
 
 pub use bento_review::rebase::RebaseStatus;
+use bento_review::rebase_plan::{PlannedCommit, RebasePreview};
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub async fn git_rebase_start(path: String, base: String, todo_lines: Vec<String>) -> Result<(), String> {
-    blocking(move || bento_review::rebase::start(&path, &base, &todo_lines)).await
+pub async fn git_rebase_start(path: String, base: String, plan: Vec<PlannedCommit>) -> Result<(), String> {
+    blocking(move || bento_review::rebase_plan::start(&path, &base, &plan)).await
+}
+
+/// What comes out of a plan, and why it cannot be run if it cannot.
+#[tauri::command]
+pub fn git_rebase_preview(plan: Vec<PlannedCommit>) -> RebasePreview {
+    bento_review::rebase_plan::preview(&plan)
 }
 
 #[tauri::command]

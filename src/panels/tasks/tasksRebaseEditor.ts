@@ -1,10 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
 import { confirm as askConfirm } from '@tauri-apps/plugin-dialog'
 import type { Worktree } from '../../core/git/worktree'
-import { previewRebase, reorderByDrop, swapItems, type RebaseAction, type RebasePlanItem } from '../../core/git/rebaseWorkflow'
+import { reorderByDrop, swapItems } from '../../core/git/rebaseWorkflow'
 import type { CommitEntry, RebaseStatus, RewritePreflight } from '../../core/git/gitTypes'
+import type { RebaseAction } from '../../generated/bindings/RebaseAction'
+import type { RebasePreview } from '../../generated/bindings/RebasePreview'
 import { taskT } from './i18n'
-import { buildRebasePlanPreview } from './RebasePlanView'
+import { buildRebasePlanPreview, rebaseWarnings, type RebaseRow } from './RebasePlanView'
 import { buildCommitFileList } from './TaskCodeView'
 import { taskGit } from './taskGitClient'
 import type { TasksPanelCtx } from './tasksPanelContext'
@@ -20,8 +22,7 @@ import { load } from './tasksLifecycle'
 // before launching it.
 
 export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: CommitEntry[]): void {
-  type RebaseItem = RebasePlanItem & { action: RebaseAction; newMessage: string }
-  let items: RebaseItem[] = entries.map(e => ({ action: 'pick', hash: e.hash, short: e.short, subject: e.subject, newMessage: '' }))
+  let items: RebaseRow[] = entries.map(e => ({ action: 'pick', hash: e.hash, short: e.short, subject: e.subject, newTitle: null }))
   const ACTIONS: RebaseAction[] = ['pick', 'reword', 'edit', 'squash', 'fixup', 'drop']
   let draggedIndex: number | null = null
   let dragTarget: { index: number; after: boolean } | null = null
@@ -38,8 +39,8 @@ export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: Comm
 
   const previewEl = document.createElement('div')
   previewEl.className = 'tasks-rebase-preview hidden'
-  const renderPreview = (): void => {
-    const content = buildRebasePlanPreview(items)
+  const renderPreview = (preview: RebasePreview): void => {
+    const content = buildRebasePlanPreview(items, preview)
     previewEl.replaceChildren(...content.childNodes)
   }
   wrap.appendChild(previewEl)
@@ -138,10 +139,10 @@ export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: Comm
         const msgIn = Object.assign(document.createElement('input'), {
           className: 'tasks-rebase-reword-input',
           type: 'text',
-          value: item.newMessage || item.subject,
+          value: item.newTitle || item.subject,
           placeholder: taskT('newCommitTitle'),
         })
-        msgIn.addEventListener('input', () => { item.newMessage = msgIn.value })
+        msgIn.addEventListener('input', () => { item.newTitle = msgIn.value })
         msgIn.addEventListener('click', e => e.stopPropagation())
         contentEl.appendChild(msgIn)
       } else {
@@ -211,8 +212,13 @@ export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: Comm
   const statusEl = Object.assign(document.createElement('span'), { className: 'tasks-rebase-status-msg' })
   const previewBtn = Object.assign(document.createElement('button'), { className: 'tasks-amend-btn', textContent: taskT('simulate') })
   previewBtn.dataset.testid = 'tasks-rebase-preview'
-  previewBtn.addEventListener('click', () => {
-    renderPreview()
+  previewBtn.addEventListener('click', async () => {
+    try {
+      renderPreview(await taskGit.rebasePreview(items))
+    } catch (e) {
+      statusEl.textContent = taskT('validationError', { error: String(e).slice(0, 100) })
+      return
+    }
     previewEl.classList.toggle('hidden')
     previewBtn.textContent = previewEl.classList.contains('hidden') ? taskT('simulate') : taskT('hideSimulation')
   })
@@ -222,14 +228,15 @@ export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: Comm
   })
   startBtn.dataset.testid = 'tasks-rebase-start'
   startBtn.addEventListener('click', async () => {
-    const preview = previewRebase(items)
-    if (preview.warnings.length) {
-      statusEl.textContent = preview.warnings.join(' ')
-      previewEl.classList.remove('hidden'); renderPreview()
-      return
-    }
+    let preview: RebasePreview
     let preflight: RewritePreflight
     try {
+      preview = await taskGit.rebasePreview(items)
+      if (preview.warnings.length) {
+        statusEl.textContent = rebaseWarnings(items, preview.warnings)
+        previewEl.classList.remove('hidden'); renderPreview(preview)
+        return
+      }
       preflight = await invoke<RewritePreflight>('git_rewrite_preflight', { path: wt.path, base: baseFor(ctx, wt) })
     } catch (e) {
       statusEl.textContent = taskT('validationError', { error: String(e).slice(0, 100) })
@@ -247,29 +254,18 @@ export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: Comm
       preflight.signing ? taskT('signingRisk') : '',
     ].filter(Boolean)
     const confirmed = await askConfirm(
-      taskT('rebaseQuestion', { result: preview.resultingCommits, combined: preview.combinedCommits, dropped: preview.droppedCommits, risks: risks.length ? `\n\n${risks.join('\n')}` : '' }),
+      taskT('rebaseQuestion', { result: preview.resulting, combined: preview.combined, dropped: preview.dropped, risks: risks.length ? `\n\n${risks.join('\n')}` : '' }),
       { title: taskT('confirmRebase'), kind: risks.length ? 'warning' : 'info' },
     )
     if (!confirmed) return
     startBtn.disabled = true
     statusEl.textContent = taskT('running')
-    // reword → convert to edit in the git todo; the new message is applied in the paused UI
-    const rewordMessages = new Map<string, string>()
-    const todoLines: string[] = []
-    for (const i of items) {
-      const isReword = i.action === 'reword'
-      todoLines.push(`${isReword ? 'edit' : i.action} ${i.hash} ${i.subject}`)
-      if (!isReword) continue
-      rewordMessages.set(i.hash, i.newMessage || i.subject)
-    }
     try {
-      await invoke('git_rebase_start', { path: wt.path, base: baseFor(ctx, wt), todoLines })
+      await taskGit.startRebase(wt.path, baseFor(ctx, wt), items)
       recordOperation(wt, 'rebase interactivo', 'success', `${items.length} instrucciones sobre origin/${baseFor(ctx, wt)}`)
       const st = await invoke<RebaseStatus>('git_rebase_status', { path: wt.path })
       if (st.active) {
-        // If this commit was a reword, pre-fill the message with the new title
-        const preMsg = rewordMessages.get(st.sha ?? '') ?? st.subject ?? ''
-        showRebasePaused(ctx, wt, { ...st, subject: preMsg })
+        showRebasePaused(ctx, wt, st)
         return
       }
       statusEl.textContent = taskT('rebaseComplete')

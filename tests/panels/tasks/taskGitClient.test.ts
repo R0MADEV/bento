@@ -52,4 +52,13 @@ describe('task Git typed adapters', () => {
 
     await expect(taskGit.recordOperation('/r/task', 'push', 'success', 'origin')).resolves.toBeUndefined()
   })
+
+  // Planned and run by the core (`bento_review::rebase_plan`), new titles included.
+  it('previews and starts a rebase from the plan itself', async () => {
+    const plan = [{ action: 'reword' as const, hash: 'abc', newTitle: 'feat: x' }]
+    await taskGit.rebasePreview(plan)
+    expect(invoke).toHaveBeenLastCalledWith('git_rebase_preview', { plan })
+    await taskGit.startRebase('/r/task', 'main', plan)
+    expect(invoke).toHaveBeenLastCalledWith('git_rebase_start', { path: '/r/task', base: 'main', plan })
+  })
 })

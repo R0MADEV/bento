@@ -36,6 +36,7 @@ pub mod question;
 pub mod plan;
 pub mod prompt;
 pub mod rebase;
+pub mod rebase_plan;
 pub mod report;
 pub mod recommend;
 pub mod status;

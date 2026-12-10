@@ -342,6 +342,7 @@ fn main() {
             git::log::git_merge_log,
             git::pr::git_pr_status,
             git::rebase::git_rebase_start,
+            git::rebase::git_rebase_preview,
             git::rebase::git_rebase_preserve_merges,
             git::rebase::git_rebase_continue,
             git::rebase::git_rebase_abort,

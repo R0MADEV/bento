@@ -3,6 +3,8 @@ import type { CommitEntry, CommitFile, CommitRecommendation, GitStatus, Worktree
 import type { FixupTarget } from '../../generated/bindings/FixupTarget'
 import type { GitOperation } from '../../generated/bindings/GitOperation'
 import type { OperationStatus } from '../../generated/bindings/OperationStatus'
+import type { PlannedCommit } from '../../generated/bindings/PlannedCommit'
+import type { RebasePreview } from '../../generated/bindings/RebasePreview'
 
 const emptyStatus = (): GitStatus => ({ raw: '', staged: 0, unstaged: 0, untracked: 0, total: 0 })
 
@@ -23,6 +25,9 @@ export const taskGit = {
     invoke<CommitEntry[]>('git_log', { path, limit, noMerges: false }),
   rebaseLog: (path: string, base: string): Promise<CommitEntry[]> =>
     invoke<CommitEntry[]>('git_rebase_log', { path, base }),
+  rebasePreview: (plan: PlannedCommit[]): Promise<RebasePreview> => invoke<RebasePreview>('git_rebase_preview', { plan }),
+  startRebase: (path: string, base: string, plan: PlannedCommit[]): Promise<void> =>
+    invoke<void>('git_rebase_start', { path, base, plan }),
   mergeLog: (path: string, base: string): Promise<CommitEntry[]> =>
     invoke<CommitEntry[]>('git_merge_log', { path, base }),
   files: (path: string, hash: string): Promise<CommitFile[]> =>
