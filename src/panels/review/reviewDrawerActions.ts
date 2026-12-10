@@ -4,7 +4,7 @@ import { techReviewCheckpointKey, techReviewConversationKey } from '../../core/a
 import type { AgentType } from '../../core/ai/config'
 import type { ReviewCheckpoint } from '../../core/ai/techReview'
 import { invoke } from '@tauri-apps/api/core'
-import { describeReviewStaleness } from './reviewFormat'
+import { staleReviewWarning } from './reviewFormat'
 import { reviewT } from './i18n'
 import { deleteReviewCheckpoint, listReviewCheckpoints, loadReviewCheckpoint } from './reviewCheckpoints'
 import { buildReviewHistory } from './reviewHistory'
@@ -60,13 +60,12 @@ export function buildReviewDrawerActions(dom: DrawerDom, deps: DrawerDeps): {
   // The commit is saved with every review for exactly this, and until now
   // nothing compared it.
   const warnIfStale = async (checkpoint: ReviewCheckpoint): Promise<void> => {
-    const head = await invoke<string>('git_rev_parse', {
-      path: deps.getRepoPath(), reference: checkpoint.branch,
-    }).catch(() => '')
-    const warning = describeReviewStaleness(checkpoint.commit, head)
-    if (!warning) return
+    const movedOn = await invoke<boolean>('review_moved_on', {
+      cwd: deps.getRepoPath(), branch: checkpoint.branch, commit: checkpoint.commit,
+    }).catch(() => false)
+    if (!movedOn) return
     dom.reviewDrawerBody.prepend(Object.assign(document.createElement('div'), {
-      className: 'review-stale', textContent: warning,
+      className: 'review-stale', textContent: staleReviewWarning(checkpoint.commit),
     }))
   }
 

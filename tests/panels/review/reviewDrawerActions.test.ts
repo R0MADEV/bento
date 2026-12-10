@@ -13,12 +13,13 @@ const SAVED = {
   session_id: null, session_agent: null,
 }
 
-function setup(over: { head?: string } = {}) {
+function setup(over: { movedOn?: boolean } = {}) {
   vi.stubGlobal('localStorage', makeLocalStorage())
   localStorage.setItem('bento.locale', 'en')
   mocks.invoke.mockImplementation(async (cmd: string) => {
     if (cmd === 'review_checkpoint_get') return SAVED
-    if (cmd === 'git_rev_parse') return over.head ?? 'abc1234567'
+    // Whether the branch moved on is the core's (`checkpoints::moved_on_since`).
+    if (cmd === 'review_moved_on') return over.movedOn ?? false
     return null
   })
   const dom = {
@@ -38,7 +39,7 @@ describe('reabrir una review guardada', () => {
   beforeEach(() => { mocks.askAi.mockReset() })
 
   it('avisa de que la rama se movió desde que se hizo', async () => {
-    const { dom, actions } = setup({ head: 'def7654321' })
+    const { dom, actions } = setup({ movedOn: true })
 
     await actions.openSavedReview()
 
@@ -49,7 +50,7 @@ describe('reabrir una review guardada', () => {
   })
 
   it('no avisa cuando la review es del commit que hay', async () => {
-    const { dom, actions } = setup({ head: 'abc1234567' })
+    const { dom, actions } = setup({ movedOn: false })
 
     await actions.openSavedReview()
 

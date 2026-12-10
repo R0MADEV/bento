@@ -3,7 +3,7 @@ import { makeLocalStorage } from '../../helpers/localStorage'
 import {
   describeReviewNoBranchChanges,
   describeReviewPrState,
-  describeReviewStaleness,
+  staleReviewWarning,
   esc,
   filterReviewPrs,
   highlightCode,
@@ -119,23 +119,10 @@ describe('highlightCode', () => {
   })
 })
 
-describe('describeReviewStaleness', () => {
-  it('avisa cuando el código se movió debajo de la review', () => {
+describe('staleReviewWarning', () => {
+  it('dice de qué commit era la review que se quedó atrás', () => {
     setup()
-    // El commit se guarda con la review precisamente para esto; hasta ahora
-    // se estampaba y no lo miraba nadie.
-    expect(describeReviewStaleness('abc1234567', 'def7654321')).toContain('abc1234')
-  })
-
-  it('calla cuando la review es del commit que hay', () => {
-    setup()
-    expect(describeReviewStaleness('abc1234567', 'abc1234567')).toBeNull()
-  })
-
-  it('calla también cuando falta alguno de los dos', () => {
-    setup()
-    // No haber podido leer el sha no es prueba de que nada cambiara.
-    expect(describeReviewStaleness('', 'def7654321')).toBeNull()
-    expect(describeReviewStaleness('abc1234567', '')).toBeNull()
+    // Si se quedó atrás lo dice el core; aquí solo se redacta.
+    expect(staleReviewWarning('abc1234567')).toContain('abc1234')
   })
 })

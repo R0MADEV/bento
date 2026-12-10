@@ -115,7 +115,13 @@ pub fn list_checkpoint_metas(cwd: &str) -> Vec<CheckpointMeta> {
 /// of each, for a client that opened one review.
 pub fn moved_on(cp: &Checkpoint) -> bool {
     let reference = cp.branch.clone().unwrap_or_else(|| cp.base.clone());
-    is_stale(cp.commit.as_deref(), head_of(&cp.cwd, &reference).as_deref())
+    moved_on_since(&cp.cwd, &reference, cp.commit.as_deref())
+}
+
+/// Whether `reference` in `cwd` moved on from the `commit` a review was made
+/// against: `moved_on` for a client that holds only those.
+pub fn moved_on_since(cwd: &str, reference: &str, commit: Option<&str>) -> bool {
+    is_stale(commit, head_of(cwd, reference).as_deref())
 }
 
 /// Dónde está ahora una rama, o `None` si no se puede saber.

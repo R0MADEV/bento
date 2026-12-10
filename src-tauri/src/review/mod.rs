@@ -56,6 +56,13 @@ pub fn review_checkpoint_get(
     }
 }
 
+/// Whether `branch` moved on from the `commit` a saved review was made
+/// against (`bento_review::checkpoints::moved_on_since`, every client's rule).
+#[tauri::command]
+pub fn review_moved_on(cwd: String, branch: String, commit: String) -> bool {
+    bento_review::checkpoints::moved_on_since(&cwd, &branch, Some(&commit))
+}
+
 /// Los perfiles de terminal, del almacén que comparte con el daemon: el shell
 /// que eliges aquí es con el que abre el móvil.
 #[tauri::command]

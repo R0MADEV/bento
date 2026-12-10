@@ -127,6 +127,7 @@ fn main() {
             review::review_branch_context_release,
             review::review_checkpoint_save,
             review::review_checkpoint_get,
+            review::review_moved_on,
             review::review_checkpoints_list,
             review::terminal_profiles_get,
             review::terminal_profiles_set,
