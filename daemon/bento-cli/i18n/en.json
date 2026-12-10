@@ -495,5 +495,6 @@
   "✗ CI ({n} fallan)": "✗ CI ({n} failing)",
   "❯_ Terminales": "❯_ Terminals",
   "te llama": "calling you",
-  "esperándote": "waiting for you"
+  "esperándote": "waiting for you",
+  "trabajando": "working"
 }

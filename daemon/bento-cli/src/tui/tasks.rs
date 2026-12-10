@@ -32,26 +32,55 @@ pub(super) struct TaskRow {
     pub(super) running: bool,
     /// The repo's own folder, as the daemon says (`is_main`): not a task.
     pub(super) is_main: bool,
+    /// The agents at work in it, as the daemon places them (`task_agents`).
+    pub(super) agents: Vec<TaskAgent>,
+}
+
+/// An agent at work in a task, and what it is doing (`bento_core::activity`).
+#[derive(Clone, Debug, Default)]
+pub(super) struct TaskAgent {
+    pub(super) agent: String,
+    pub(super) activity: String,
+    pub(super) attention: Option<String>,
 }
 
 /// A project's tasks, as `tasks.overview` answers them (`tasks.list` and its
 /// rows without the counts read the same, those at zero).
 pub(super) fn rows_from(data: &Value, repo: &str) -> Vec<TaskRow> {
     let tasks = data.as_array().map(Vec::as_slice).unwrap_or_default();
-    tasks
-        .iter()
-        .map(|task| {
-            let text = |key: &str| task.get(key).and_then(Value::as_str).map(str::to_string);
-            TaskRow {
-                repo: repo.to_string(),
-                path: text("path").unwrap_or_default(),
-                branch: text("branch"),
-                facts: task.get("facts").cloned().and_then(|facts| serde_json::from_value(facts).ok()).unwrap_or_default(),
-                is_main: task.get("is_main").and_then(Value::as_bool).unwrap_or(false),
-                running: task.get("running").and_then(Value::as_bool).unwrap_or(false),
-            }
-        })
-        .collect()
+    let mut rows = Vec::new();
+    for task in tasks {
+        rows.push(row_from(task, repo));
+    }
+    rows
+}
+
+fn row_from(task: &Value, repo: &str) -> TaskRow {
+    let text = |key: &str| task.get(key).and_then(Value::as_str).map(str::to_string);
+    let read = |key: &str| task.get(key).cloned().unwrap_or_default();
+    TaskRow {
+        repo: repo.to_string(),
+        path: text("path").unwrap_or_default(),
+        branch: text("branch"),
+        facts: serde_json::from_value(read("facts")).unwrap_or_default(),
+        is_main: task.get("is_main").and_then(Value::as_bool).unwrap_or(false),
+        running: task.get("running").and_then(Value::as_bool).unwrap_or(false),
+        agents: agents_from(task.get("agents")),
+    }
+}
+
+fn agents_from(listed: Option<&Value>) -> Vec<TaskAgent> {
+    let listed = listed.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut agents = Vec::new();
+    for agent in listed {
+        let text = |key: &str| agent.get(key).and_then(Value::as_str).map(str::to_string);
+        agents.push(TaskAgent {
+            agent: text("agent").unwrap_or_default(),
+            activity: text("activity").unwrap_or_default(),
+            attention: text("attention"),
+        });
+    }
+    agents
 }
 
 impl TaskRow {
@@ -61,7 +90,23 @@ impl TaskRow {
         let place = self.path.trim_end_matches('/').rsplit('/').take(2).collect::<Vec<_>>();
         let detail = place.into_iter().rev().collect::<Vec<_>>().join("/");
         let status = if self.running { ItemStatus::Active } else { ItemStatus::Idle };
-        SidebarItem { badges: badge_spans(&task_badges::task_badges(&self.facts)), ..SidebarItem::new(label, detail, status) }
+        let mut badges = badge_spans(&task_badges::task_badges(&self.facts));
+        for agent in &self.agents {
+            badges.push(agent_chip(agent));
+        }
+        SidebarItem { badges, ..SidebarItem::new(label, detail, status) }
+    }
+}
+
+/// An agent at work in the task and what it is doing: calling for the user
+/// first, the thing to see from afar.
+fn agent_chip(agent: &TaskAgent) -> Span<'static> {
+    let name = agent.agent.clone();
+    match (agent.attention.as_deref(), agent.activity.as_str()) {
+        (Some("bell"), _) => chip(format!("{name} · {}", t("te llama")), RED_CHIP),
+        (Some("waiting"), _) => chip(format!("{name} · {}", t("esperándote")), ORANGE_CHIP),
+        (_, "working") => chip(format!("{name} · {}", t("trabajando")), GREEN_CHIP),
+        _ => chip(name, GREY_CHIP),
     }
 }
 
@@ -509,6 +554,21 @@ mod tests {
         let some = group(&rows, "provider");
         assert_eq!(some.visible, [1]);
         assert_eq!(some.groups, [("/r/ivoz".to_string(), 0..1)], "a project with no match is not shown");
+    }
+
+    /// The agents at work in the task, as the daemon places them, with what
+    /// they are doing (`bento_core::activity`), on the task's row.
+    #[test]
+    fn a_task_s_agents_show_on_its_row_with_what_they_are_doing() {
+        let data = json!([{ "path": "/r/a", "branch": "a", "agents": [
+            { "id": "pty-1", "agent": "claude", "activity": "waiting", "attention": "bell" },
+            { "id": "pty-2", "agent": "codex", "activity": "working", "attention": null }
+        ] }]);
+        let rows = rows_from(&data, "/r");
+
+        let badges = text(&rows[0].item().badges);
+        assert!(badges.contains("claude · te llama"), "{badges}");
+        assert!(badges.contains("codex · trabajando"), "{badges}");
     }
 
     #[test]
