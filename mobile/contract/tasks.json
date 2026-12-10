@@ -17,6 +17,7 @@
         "running": true,
         "badges": [
           { "kind": "aheadBehind", "ahead": 2, "behind": 1 },
+          { "kind": "pr", "state": "OPEN", "failed": 1, "pending": 0, "attention": true },
           { "kind": "rebase", "current": 2, "total": 5 },
           { "kind": "unpublished" },
           { "kind": "backup" },

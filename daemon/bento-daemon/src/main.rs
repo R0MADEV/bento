@@ -4,6 +4,7 @@
 
 mod agents;
 mod ipc;
+mod pull_requests;
 mod remote;
 
 use bento_core::PtyManager;
@@ -69,6 +70,7 @@ async fn main() {
     agents::restore(&manager);
     agents::watch(manager.clone());
     ipc::shared::watch();
+    pull_requests::watch();
 
     if let Err(error) = ipc::serve(listener, manager, remote).await {
         eprintln!("bento-daemon: {error}");

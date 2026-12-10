@@ -21,7 +21,7 @@ pub(crate) struct TaskOverview {
 
 impl TaskOverview {
     /// A task's row, with the facts its badges are worked out from. The pull
-    /// request is not read here: it is a call to GitHub per task.
+    /// request is the one last asked to GitHub (`pull_requests`), not asked here.
     pub(crate) fn new(task: Task, ahead: u32, behind: u32, running: bool) -> TaskOverview {
         let facts = TaskFacts {
             changes: task.status.total,
@@ -29,6 +29,7 @@ impl TaskOverview {
             behind,
             upstream_state: task.upstream.state.clone(),
             upstream_behind: task.upstream.behind,
+            pr: crate::pull_requests::of(&task.path),
             ..TaskFacts::default()
         }
         .with_worktree_state(&task.path);
@@ -38,6 +39,7 @@ impl TaskOverview {
 
 /// The tasks of the repo at `cwd`, given the containers docker has.
 pub(crate) fn overview(cwd: &str, containers: &[Container]) -> Vec<TaskOverview> {
+    crate::pull_requests::follow(cwd);
     bento_review::tasks::list(cwd)
         .into_iter()
         .map(|task| {
@@ -111,6 +113,35 @@ mod tests {
         let tasks = overview(&path, &[]);
 
         assert_eq!(serde_json::to_value(&tasks[0]).expect("json")["facts"]["backupDiffers"], true);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The pull request is asked to GitHub once a minute in one place
+    /// (`pull_requests`), and every client gets its badge from here.
+    #[test]
+    fn each_task_comes_with_the_pull_request_known_for_it() {
+        let root = repo("pr");
+        let path = root.to_string_lossy().to_string();
+        let pr = bento_review::pr::PrStatus {
+            state: "OPEN".into(),
+            title: "Add login".into(),
+            url: "https://github.com/o/r/pull/7".into(),
+            number: 7,
+            base_ref_name: None,
+            is_draft: None,
+            mergeable: None,
+            review_decision: None,
+            status_check_rollup: vec![],
+            checks: Default::default(),
+        };
+        // As git names the task (the temp folder's real path, on macOS).
+        let task_path = overview(&path, &[])[0].task.path.clone();
+        crate::pull_requests::remember(&task_path, Some(pr));
+
+        let tasks = overview(&path, &[]);
+
+        assert_eq!(serde_json::to_value(&tasks[0]).expect("json")["facts"]["pr"]["number"], 7);
+        crate::pull_requests::remember(&task_path, None);
         let _ = std::fs::remove_dir_all(&root);
     }
 

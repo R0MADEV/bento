@@ -28,6 +28,12 @@ data class TaskBadge(
     /** A stopped rebase's step, when git says how far it went. */
     val current: Int? = null,
     val total: Int? = null,
+    /** The pull request: its state (`OPEN`, `DRAFT`, `MERGED`, `CLOSED`), its checks,
+     *  and whether something asks for the user (failing checks, a conflict). */
+    val state: String = "",
+    val failed: Int = 0,
+    val pending: Int = 0,
+    val attention: Boolean = false,
 )
 
 /** A file the task changed and has not committed (`mobile/contract/task-changes.json`). Its

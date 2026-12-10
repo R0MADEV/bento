@@ -42,6 +42,17 @@
     <string name="badge_rebase_step">rebase %1$d/%2$d</string>
     <string name="badge_rebase_paused">rebase pausado</string>
     <string name="badge_backup">↶ respaldo</string>
+    <string name="badge_pr_draft">PR borrador</string>
+    <string name="badge_pr_merged">PR fusionada</string>
+    <string name="badge_pr_closed">PR cerrada</string>
+    <plurals name="badge_pr_failed">
+        <item quantity="one">PR · %1$d fallo</item>
+        <item quantity="other">PR · %1$d fallos</item>
+    </plurals>
+    <plurals name="badge_pr_pending">
+        <item quantity="one">PR · %1$d pendiente</item>
+        <item quantity="other">PR · %1$d pendientes</item>
+    </plurals>
     <string name="badge_clean">limpio</string>
     <plurals name="badge_changes">
         <item quantity="one">%1$d cambio</item>

@@ -16,7 +16,6 @@ impl Panel {
         let Some(tasks) = &mut self.tasks else { return std::future::pending().await };
         match tasks.background().await {
             tasks::Arrival::Dock => {}
-            tasks::Arrival::Pr => self.rebuild(),
             tasks::Arrival::Created(created) => self.task_created(created).await,
             tasks::Arrival::Deleted(deleted) => self.task_deleted(deleted).await,
             tasks::Arrival::SearchDue => self.search_due(),

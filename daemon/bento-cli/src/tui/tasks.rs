@@ -6,7 +6,6 @@
 
 pub(super) use bento_core::task_repos::project_name;
 use bento_review::changes::WorktreeChange;
-use bento_review::pr::PrStatus;
 use bento_review::task_badges::{self, TaskBadge, TaskFacts};
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
@@ -26,10 +25,9 @@ pub(super) struct TaskRow {
     pub(super) repo: String,
     pub(super) path: String,
     pub(super) branch: Option<String>,
-    /// What its badges are worked out from, as the daemon put it together.
+    /// What its badges are worked out from, as the daemon put it together,
+    /// the pull request included (`pull_requests`, asked once for every client).
     pub(super) facts: TaskFacts,
-    /// Asked for apart (`tasks.pr`): each one is a `gh` call.
-    pub(super) pr: Option<PrStatus>,
     /// Some container of this task is running.
     pub(super) running: bool,
     /// The repo's own folder, as the daemon says (`is_main`): not a task.
@@ -51,25 +49,19 @@ pub(super) fn rows_from(data: &Value, repo: &str) -> Vec<TaskRow> {
                 facts: task.get("facts").cloned().and_then(|facts| serde_json::from_value(facts).ok()).unwrap_or_default(),
                 is_main: task.get("is_main").and_then(Value::as_bool).unwrap_or(false),
                 running: task.get("running").and_then(Value::as_bool).unwrap_or(false),
-                ..TaskRow::default()
             }
         })
         .collect()
 }
 
 impl TaskRow {
-    /// The daemon's facts with the pull request, which the CLI asks for apart.
-    fn facts(&self) -> TaskFacts {
-        TaskFacts { pr: self.pr.clone(), ..self.facts.clone() }
-    }
-
     /// The rail row: branch, the last two folders of its path, its badges.
     pub(super) fn item(&self) -> SidebarItem {
         let label = self.branch.clone().unwrap_or_else(|| t("(sin rama)").to_string());
         let place = self.path.trim_end_matches('/').rsplit('/').take(2).collect::<Vec<_>>();
         let detail = place.into_iter().rev().collect::<Vec<_>>().join("/");
         let status = if self.running { ItemStatus::Active } else { ItemStatus::Idle };
-        SidebarItem { badges: badge_spans(&task_badges::task_badges(&self.facts())), ..SidebarItem::new(label, detail, status) }
+        SidebarItem { badges: badge_spans(&task_badges::task_badges(&self.facts)), ..SidebarItem::new(label, detail, status) }
     }
 }
 
@@ -201,11 +193,6 @@ async fn read_changes(path: &str) -> std::io::Result<Vec<WorktreeChange>> {
 
 /// How often the list is read again: each read runs several `git`s per task.
 const LIST_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
-/// How often the pull requests are asked again: each one is a `gh` call.
-const PRS_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// A task's pull request as it arrives: its path and what `tasks.pr` said.
-pub(super) type PrUpdate = (String, Option<PrStatus>);
 
 /// A task's changed files as they arrive: its path and the files.
 type ChangesUpdate = (String, Result<Vec<WorktreeChange>, String>);
@@ -217,8 +204,6 @@ type Channel<T> = (tokio::sync::mpsc::UnboundedSender<T>, tokio::sync::mpsc::Unb
 pub(super) enum Arrival {
     /// The docked terminal's output.
     Dock,
-    /// A pull request's answer.
-    Pr,
     /// The list, read again; the error when it could not be.
     Rows(Option<String>),
     /// The selected task's changed files; the error when they could not be.
@@ -241,8 +226,6 @@ pub(super) struct TasksState {
     pub(super) filter: String,
     pub(super) typing: bool,
     folded: Vec<String>,
-    prs: std::collections::HashMap<String, Option<PrStatus>>,
-    updates: Channel<PrUpdate>,
     lists: Channel<Result<Vec<TaskRow>, String>>,
     /// A read of the list is under way: another one would only queue up.
     listing: bool,
@@ -250,7 +233,6 @@ pub(super) struct TasksState {
     /// The task whose changes were asked for last; older answers are dropped.
     changes_wanted: String,
     listed_at: Option<std::time::Instant>,
-    prs_asked_at: Option<std::time::Instant>,
     /// The selected task's changed files, in the middle column.
     pub(super) changes: ChangesView,
     /// The keyboard is on the changed files rather than on the rail.
@@ -281,14 +263,11 @@ impl TasksState {
             filter: String::new(),
             typing: false,
             folded: Vec::new(),
-            prs: Default::default(),
-            updates: tokio::sync::mpsc::unbounded_channel(),
             lists: tokio::sync::mpsc::unbounded_channel(),
             listing: false,
             changes_in: tokio::sync::mpsc::unbounded_channel(),
             changes_wanted: String::new(),
             listed_at: None,
-            prs_asked_at: None,
             changes: ChangesView::new(),
             focus_changes: false,
             changes_of: String::new(),
@@ -375,52 +354,23 @@ impl TasksState {
         });
     }
 
-    /// The list coming in: the pull requests already known go back on their
-    /// rows, and those are asked again when it is time.
+    /// The list coming in, pull requests and all (the daemon asks GitHub).
     fn apply_rows(&mut self, rows: Result<Vec<TaskRow>, String>) -> Option<String> {
         self.listing = false;
-        let mut rows = match rows {
+        let rows = match rows {
             Ok(rows) => rows,
             Err(error) => return Some(error),
         };
-        for row in &mut rows {
-            row.pr = self.prs.get(&row.path).cloned().flatten();
-        }
         self.rows = rows;
         self.listed_at = Some(std::time::Instant::now());
-        self.ask_prs_if_due();
         None
     }
 
-    fn ask_prs_if_due(&mut self) {
-        let is_due = self.prs_asked_at.is_none_or(|at| at.elapsed() >= PRS_EVERY);
-        if !is_due {
-            return;
-        }
-        self.prs_asked_at = Some(std::time::Instant::now());
-        let paths: Vec<String> = self.rows.iter().map(|row| row.path.clone()).collect();
-        let sender = self.updates.0.clone();
-        // One after another: a burst of `gh` calls is what rate limits are for.
-        tokio::spawn(async move {
-            for path in paths {
-                let answer = crate::request_data(serde_json::json!({ "id": "1", "cmd": "tasks.pr", "cwd": path })).await;
-                let pr = answer.ok().and_then(|data| serde_json::from_value::<PrStatus>(data).ok());
-                if sender.send((path, pr)).is_err() {
-                    return;
-                }
-            }
-        });
-    }
-
     /// Waits for whatever comes on its own and applies it: the docked
-    /// terminal's output, a pull request, the list, or the changed files.
+    /// terminal's output, the list, or the changed files.
     pub(super) async fn background(&mut self) -> Arrival {
         tokio::select! {
             _ = self.dock.changed() => Arrival::Dock,
-            Some(update) = self.updates.1.recv() => {
-                self.apply_pr(update);
-                Arrival::Pr
-            }
             Some(rows) = self.lists.1.recv() => Arrival::Rows(self.apply_rows(rows)),
             Some(update) = self.changes_in.1.recv() => Arrival::Changes(self.apply_changes(update)),
             Some(created) = self.created.1.recv() => Arrival::Created(created),
@@ -428,13 +378,6 @@ impl TasksState {
             Some(searched) = self.searched.1.recv() => Arrival::Searched(searched),
             _ = super::code_search::pause_over(self.search.as_ref().and_then(|search| search.due)) => Arrival::SearchDue,
         }
-    }
-
-    pub(super) fn apply_pr(&mut self, (path, pr): PrUpdate) {
-        for row in self.rows.iter_mut().filter(|row| row.path == path) {
-            row.pr = pr.clone();
-        }
-        self.prs.insert(path, pr);
     }
 
     pub(super) fn grouped(&self) -> Grouped {
@@ -467,7 +410,7 @@ impl TasksState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bento_review::pr::ChecksReport;
+    use bento_review::pr::{ChecksReport, PrStatus};
     use serde_json::json;
 
     fn row(repo: &str, path: &str, branch: &str) -> TaskRow {
@@ -572,7 +515,9 @@ mod tests {
     fn a_pr_with_failing_checks_reads_as_failing() {
         let mut failing = pr("OPEN");
         failing.checks = ChecksReport { failed: 1, total: 1, ..ChecksReport::default() };
-        let task = TaskRow { pr: Some(failing), ..row("/r", "/r/a", "a") };
+        // As the daemon sends it (`pull_requests`): the CLI asks GitHub nothing itself.
+        let plain = row("/r", "/r/a", "a");
+        let task = TaskRow { facts: TaskFacts { pr: Some(failing), ..plain.facts.clone() }, ..plain };
         assert!(text(&task.item().badges).contains("PR · 1 fallo(s)"));
     }
 }
