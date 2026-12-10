@@ -24,22 +24,31 @@ use super::{authorized, Auth, RemoteState};
 
 /// A saved account as the phone lists it (`mobile/contract/jira-accounts.json`):
 /// never its email nor its token, but the board it was showing in any client
-/// and whether it was the last one used (`bento_jira::choice`).
+/// and whether it is the one every client opens on (`bento_jira::choice::opening`).
 #[derive(Serialize)]
 pub(super) struct AccountView {
     id: String,
     site: String,
     board: Option<AgileBoard>,
-    last: bool,
+    opening: bool,
 }
 
-fn account_views(accounts: &[Account], last: Option<&str>, board_of: impl Fn(&str) -> Option<AgileBoard>) -> Vec<AccountView> {
+fn account_views(accounts: &[Account], opening: Option<&str>, board_of: impl Fn(&str) -> Option<AgileBoard>) -> Vec<AccountView> {
     let mut views = Vec::new();
     for account in accounts {
-        let is_last = last == Some(account.id.as_str());
-        views.push(AccountView { id: account.id.clone(), site: account.site.clone(), board: board_of(&account.id), last: is_last });
+        let opens_on_it = opening == Some(account.id.as_str());
+        views.push(AccountView { id: account.id.clone(), site: account.site.clone(), board: board_of(&account.id), opening: opens_on_it });
     }
     views
+}
+
+/// The account every client opens on, out of `accounts`.
+fn opening_of(accounts: &[Account]) -> Option<&str> {
+    let mut ids = Vec::new();
+    for account in accounts {
+        ids.push(account.id.as_str());
+    }
+    bento_jira::choice::opening(&ids)
 }
 
 /// A board as the phone draws it (`mobile/contract/jira-board.json`): its
@@ -139,7 +148,7 @@ pub(super) async fn accounts_handler(State(state): State<Arc<RemoteState>>, Quer
         return refused(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     match bento_jira::account::list() {
-        Ok(accounts) => Json(account_views(&accounts, bento_jira::choice::last_account().as_deref(), bento_jira::choice::board)).into_response(),
+        Ok(accounts) => Json(account_views(&accounts, opening_of(&accounts), bento_jira::choice::board)).into_response(),
         Err(why) => refused(StatusCode::INTERNAL_SERVER_ERROR, why),
     }
 }
@@ -318,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn an_account_comes_with_its_board_and_whether_it_was_the_last_used_never_its_email_or_token() {
+    fn an_account_comes_with_its_board_and_whether_every_client_opens_on_it_never_its_email_or_token() {
         let comms = AgileBoard { id: 12, name: "COMMS DEV open sprints".into() };
         let boards = |id: &str| (id == "acme.atlassian.net").then(|| comms.clone());
 

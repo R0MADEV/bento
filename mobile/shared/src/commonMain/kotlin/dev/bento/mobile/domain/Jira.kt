@@ -5,9 +5,9 @@ import kotlinx.serialization.Serializable
 
 /** A Jira account saved on the Mac (`mobile/contract/jira-accounts.json`): its email and token
  *  never leave it. [board] is the one it was showing in any client (none: its open issues)
- *  and [last] whether it was the one used last. */
+ *  and [opening] whether every client opens on it (`bento_jira::choice::opening`). */
 @Serializable
-data class JiraAccount(val id: String, val site: String, val board: JiraBoard? = null, val last: Boolean = false)
+data class JiraAccount(val id: String, val site: String, val board: JiraBoard? = null, val opening: Boolean = false)
 
 @Serializable
 data class JiraBoard(val id: Long, val name: String)

@@ -89,7 +89,7 @@ class ContractTest {
     fun theJiraAccountsDecodeWithoutEmailOrToken() {
         val accounts = strict.decodeFromString<List<JiraAccount>>(contract("jira-accounts.json"))
 
-        assertEquals(JiraAccount(id = "acme.atlassian.net", site = "https://acme.atlassian.net", board = JiraBoard(12, "COMMS DEV open sprints"), last = true), accounts.first())
+        assertEquals(JiraAccount(id = "acme.atlassian.net", site = "https://acme.atlassian.net", board = JiraBoard(12, "COMMS DEV open sprints"), opening = true), accounts.first())
         assertEquals(null, accounts.last().board)
     }
 

@@ -26,8 +26,13 @@ fn source_of(account_id: &str) -> Source {
 /// its last board.
 pub(super) fn opened_state() -> JiraState {
     let mut state = JiraState::new(bento_jira::account::list().unwrap_or_default());
-    let last = bento_jira::choice::last_account();
-    state.account = last.and_then(|id| state.accounts.iter().position(|a| a.id == id)).unwrap_or(0);
+    let mut ids = Vec::new();
+    for account in &state.accounts {
+        ids.push(account.id.as_str());
+    }
+    // Which one is the core's (`bento_jira::choice::opening`), as for every client.
+    let opening = bento_jira::choice::opening(&ids).map(str::to_string);
+    state.account = opening.and_then(|id| state.accounts.iter().position(|a| a.id == id)).unwrap_or(0);
     if let Some(account) = state.active() {
         state.source = source_of(&account.id);
     }

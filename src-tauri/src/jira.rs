@@ -106,9 +106,14 @@ pub fn jira_assignees(issues: Vec<Issue>) -> Vec<Assignee> {
     board::assignees(&issues)
 }
 
+/// The account every client opens on, out of `accounts` (`bento_jira::choice::opening`).
 #[tauri::command]
-pub fn jira_last_account() -> Option<String> {
-    bento_jira::choice::last_account()
+pub fn jira_opening_account(accounts: Vec<String>) -> Option<String> {
+    let mut ids = Vec::new();
+    for account in &accounts {
+        ids.push(account.as_str());
+    }
+    bento_jira::choice::opening(&ids).map(str::to_string)
 }
 
 #[tauri::command]

@@ -79,7 +79,9 @@ export const assigneesOf = (issues: JiraIssue[]): Promise<JiraAssignee[]> => inv
 // the CLI and the phone: the account in use and each account's board.
 
 /** The account used last, if any was. */
-export const lastAccount = (): Promise<string | null> => invoke('jira_last_account', {})
+// The account every client opens on, out of `accounts` (their ids): the one
+// used last while it is saved, else the first (`bento_jira::choice::opening`).
+export const openingAccount = (accounts: string[]): Promise<string | null> => invoke('jira_opening_account', { accounts })
 
 /** The board the account was showing; null is its own open issues. */
 export const chosenBoard = (accountId: string): Promise<AgileBoard | null> => invoke('jira_chosen_board', { accountId })

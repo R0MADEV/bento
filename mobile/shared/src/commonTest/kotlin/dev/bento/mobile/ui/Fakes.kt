@@ -127,9 +127,12 @@ class FakeJira(
     val moves = mutableListOf<String>()
     val comments = mutableListOf<String>()
 
+    /** As the daemon: one account is always the one to open on, the first when none was chosen. */
     override suspend fun accounts(): List<JiraAccount> {
         failure?.let { throw it }
-        return accounts
+        val oneIsMarked = accounts.any { it.opening }
+        if (oneIsMarked || accounts.isEmpty()) return accounts
+        return listOf(accounts.first().copy(opening = true)) + accounts.drop(1)
     }
 
     /** Each board search: its text. */
@@ -149,7 +152,7 @@ class FakeJira(
     /** As the daemon: the choice is what the accounts say from then on. */
     override suspend fun choose(account: String, board: JiraBoard?) {
         choices += account to board
-        accounts = accounts.map { it.copy(board = if (it.id == account) board else it.board, last = it.id == account) }
+        accounts = accounts.map { it.copy(board = if (it.id == account) board else it.board, opening = it.id == account) }
     }
 
     override suspend fun issue(account: String, key: String): JiraIssueView {

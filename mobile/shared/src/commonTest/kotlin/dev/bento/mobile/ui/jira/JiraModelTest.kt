@@ -26,7 +26,7 @@ class JiraModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val deitu = JiraBoard(id = 7, name = "Deitu")
     private val acme = JiraAccount(id = "acme", site = "https://acme.atlassian.net")
-    private val other = JiraAccount(id = "other", site = "https://other.atlassian.net", board = deitu, last = true)
+    private val other = JiraAccount(id = "other", site = "https://other.atlassian.net", board = deitu, opening = true)
     private val ana = JiraPerson(id = "a-1", name = "Ana", avatar = "")
     private val todo = JiraLane(name = "", category = "todo", issues = emptyList())
 
@@ -77,8 +77,9 @@ class JiraModelTest {
     }
 
     @Test
-    fun withNoneUsedYetItOpensOnTheFirstAccountsOpenIssues() = runTest(dispatcher) {
-        val jira = FakeJira(accounts = listOf(acme, other.copy(last = false)))
+    fun itOpensOnTheAccountTheDaemonSays() = runTest(dispatcher) {
+        // Which one is the core's (`bento_jira::choice::opening`), as for every client.
+        val jira = FakeJira(accounts = listOf(other.copy(opening = false, board = null), acme.copy(opening = true)))
         val model = JiraModel(jira)
 
         model.refresh()
@@ -120,7 +121,7 @@ class JiraModelTest {
 
     @Test
     fun anotherAccountOpensOnItsOwnBoardAndBecomesTheOneInUse() = runTest(dispatcher) {
-        val jira = FakeJira(accounts = listOf(acme, other.copy(last = false)))
+        val jira = FakeJira(accounts = listOf(acme, other.copy(opening = false)))
         val model = JiraModel(jira)
         model.refresh()
         runCurrent()

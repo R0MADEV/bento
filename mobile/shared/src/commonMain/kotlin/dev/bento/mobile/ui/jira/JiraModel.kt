@@ -60,7 +60,8 @@ class JiraModel(private val jira: Jira) : ViewModel() {
                 return@launch
             }
             val shown = current.value.account?.id?.let { id -> accounts.firstOrNull { it.id == id } }
-            val opening = shown ?: accounts.firstOrNull { it.last } ?: accounts.firstOrNull()
+            // Which one is the core's (`bento_jira::choice::opening`), as for every client.
+            val opening = shown ?: accounts.firstOrNull { it.opening }
             current.update { it.copy(accounts = accounts, account = opening) }
             if (opening == null) {
                 current.update { it.copy(lanes = ListState.Listed(emptyList())) }

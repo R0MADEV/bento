@@ -5,7 +5,7 @@ import { statusCategoryClass } from '../../core/jira/board'
 import { note, mkBtn, detailHeader, field } from './jiraWidgets'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import {
-  assigneesOf, boardView, choose, chosenBoard, createJiraClient, lastAccount, MY_OPEN_ISSUES,
+  assigneesOf, boardView, choose, chosenBoard, createJiraClient, openingAccount, MY_OPEN_ISSUES,
   type AgileBoard, type AgileColumn, type BoardLane, type JiraAccount, type JiraIssue, type NewIssue,
 } from './jiraClient'
 import { buildJiraAccountForm } from './jiraAccountForm'
@@ -451,10 +451,12 @@ export function createJiraPanel(): { element: HTMLElement } {
   }
 
   // ---- boot ----
-  // On the account used last (in any client) or the only one, showing its board.
+  // On the account every client opens on (the core's rule), showing its board.
   loadAccounts().then(async () => {
-    const last = await lastAccount().catch(() => null)
-    const opening = accounts.find(a => a.id === last) ?? (accounts.length === 1 ? accounts[0] : undefined)
+    const ids: string[] = []
+    for (const account of accounts) ids.push(account.id)
+    const id = await openingAccount(ids).catch(() => null)
+    const opening = accounts.find(a => a.id === id)
     if (opening) void openAccount(opening)
   })
 

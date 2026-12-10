@@ -52,8 +52,22 @@ pub fn choose_in(path: &Path, account: &str, board: Option<&AgileBoard>) -> Resu
     })
 }
 
-pub fn last_account() -> Option<String> {
-    last_account_in(&file()?)
+/// The account every client opens on, out of `accounts` (their ids): the
+/// one used last while it is still saved, else the first.
+pub fn opening_in<'a>(path: &Path, accounts: &[&'a str]) -> Option<&'a str> {
+    let last = last_account_in(path);
+    for account in accounts {
+        let is_last = last.as_deref() == Some(*account);
+        if is_last {
+            return Some(account);
+        }
+    }
+    accounts.first().copied()
+}
+
+pub fn opening<'a>(accounts: &[&'a str]) -> Option<&'a str> {
+    let Some(path) = file() else { return accounts.first().copied() };
+    opening_in(&path, accounts)
 }
 
 pub fn board(account: &str) -> Option<AgileBoard> {
@@ -77,6 +91,18 @@ mod tests {
 
     fn comms() -> AgileBoard {
         AgileBoard { id: 12, name: "COMMS DEV open sprints".into() }
+    }
+
+    #[test]
+    fn every_client_opens_on_the_last_account_used_else_the_first() {
+        let dir = scratch();
+        let path = dir.path().join("jira-choice.json");
+
+        assert_eq!(opening_in(&path, &["acme", "other"]), Some("acme"), "nothing chosen yet");
+        choose_in(&path, "other", None).unwrap();
+        assert_eq!(opening_in(&path, &["acme", "other"]), Some("other"));
+        assert_eq!(opening_in(&path, &["acme"]), Some("acme"), "the last one is no longer saved");
+        assert_eq!(opening_in(&path, &[]), None);
     }
 
     #[test]
