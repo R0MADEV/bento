@@ -16,11 +16,11 @@ private val CALLING = Color(0xFFF87171)
 private val WAITING = Color(0xFFFB923C)
 private val WORKING = Color(0xFF9ECE6A)
 
-/** An agent and what it is doing, as the core says (`bento_core::activity`): calling for the
- *  user first, the thing to see from afar. Nothing when there is nothing to say. */
+/** An agent and its tone, as the core decides it (`bento_core::activity::tone`): only
+ *  worded and coloured here. Nothing when there is nothing to say. */
 @Composable
-fun ActivityText(agent: String?, activity: String, attention: String?, modifier: Modifier = Modifier) {
-    val doing = doingOf(agent, activity, attention) ?: return
+fun ActivityText(agent: String?, tone: String, modifier: Modifier = Modifier) {
+    val doing = doingOf(agent, tone) ?: return
     val words = listOfNotNull(agent, doing.first?.let { stringResource(it) }).joinToString(" · ")
     if (words.isEmpty()) return
     Text(words, color = doing.second, maxLines = 1, modifier = modifier)
@@ -28,10 +28,10 @@ fun ActivityText(agent: String?, activity: String, attention: String?, modifier:
 
 /** What to say and in which colour; none when there is nothing to say. */
 @Composable
-private fun doingOf(agent: String?, activity: String, attention: String?): Pair<StringResource?, Color>? {
-    if (attention == "bell") return Res.string.activity_bell to CALLING
-    if (attention == "waiting") return Res.string.activity_waiting to WAITING
-    if (activity == "working") return Res.string.activity_working to WORKING
+private fun doingOf(agent: String?, tone: String): Pair<StringResource?, Color>? {
+    if (tone == "calling") return Res.string.activity_bell to CALLING
+    if (tone == "waiting") return Res.string.activity_waiting to WAITING
+    if (tone == "working") return Res.string.activity_working to WORKING
     if (agent == null) return null
     return null to MaterialTheme.colorScheme.primary
 }

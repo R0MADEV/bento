@@ -85,6 +85,6 @@ fun TerminalRow(terminal: Terminal, onOpen: (Terminal) -> Unit) {
         modifier = Modifier.clickable { onOpen(terminal) },
         headlineContent = { Text(terminal.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(terminal.place, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        trailingContent = { ActivityText(terminal.agent, terminal.activity, terminal.attention) },
+        trailingContent = { ActivityText(terminal.agent, terminal.tone) },
     )
 }

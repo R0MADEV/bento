@@ -41,6 +41,8 @@ pub fn describe(info: &PtyInfo, manager: &PtyManager) -> serde_json::Value {
         "scope": info.scope,
         "activity": activity,
         "attention": attention,
+        // How loud its chip is, by the rule every client paints.
+        "tone": bento_core::activity::tone(activity, attention),
     })
 }
 

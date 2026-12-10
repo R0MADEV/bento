@@ -7,7 +7,8 @@
     "agent": null,
     "scope": null,
     "activity": "idle",
-    "attention": null
+    "attention": null,
+    "tone": "quiet"
   },
   {
     "id": "pty-mobile-2",
@@ -17,6 +18,7 @@
     "agent": "claude",
     "scope": "task:/Users/ana/code/bento-task",
     "activity": "waiting",
-    "attention": "bell"
+    "attention": "bell",
+    "tone": "calling"
   }
 ]

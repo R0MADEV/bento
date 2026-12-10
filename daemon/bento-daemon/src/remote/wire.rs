@@ -4,7 +4,7 @@
 //! mobile app's tests both check against those same files, so a change on
 //! either side that breaks the other fails a test instead of the phone.
 
-use bento_core::activity::{Activity, Attention};
+use bento_core::activity::{Activity, Attention, Tone};
 use bento_review::task_badges::TaskBadge;
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +21,8 @@ pub(super) struct TerminalSummary {
     /// (`bento_core::activity`): every client shows the same.
     pub(super) activity: Activity,
     pub(super) attention: Option<Attention>,
+    /// How loud its chip is (`bento_core::activity::tone`).
+    pub(super) tone: Tone,
 }
 
 /// A project of the Tasks panel (one of the repos shared with the app), with
@@ -109,6 +111,7 @@ mod tests {
                 scope: None,
                 activity: Activity::Idle,
                 attention: None,
+                tone: Tone::Quiet,
             },
             TerminalSummary {
                 id: "pty-mobile-2".into(),
@@ -119,6 +122,7 @@ mod tests {
                 scope: Some("task:/Users/ana/code/bento-task".into()),
                 activity: Activity::Waiting,
                 attention: Some(Attention::Bell),
+                tone: Tone::Calling,
             },
         ];
         assert_eq!(serde_json::to_value(listed).unwrap(), contract("terminals.json"));
@@ -152,6 +156,7 @@ mod tests {
                 agent: "claude".into(),
                 activity: Activity::Waiting,
                 attention: Some(Attention::Bell),
+                tone: Tone::Calling,
             }],
         };
         let projects = [TaskProject { repo: "/Users/ana/code/bento".into(), name: "bento".into(), tasks: vec![main, login] }];

@@ -62,7 +62,8 @@ fn summary(manager: &PtyManager, info: bento_core::PtyInfo) -> TerminalSummary {
     let branch = branch_shown(agent.as_ref().and_then(|agent| agent.branch.clone()), &cwd);
     let (activity, attention) = manager.activity(&info.id).unwrap_or((Activity::Idle, None));
     let agent = agent.map(|agent| agent.agent);
-    TerminalSummary { id: info.id, title: info.title, cwd, branch, agent, scope: info.scope, activity, attention }
+    let tone = bento_core::activity::tone(activity, attention);
+    TerminalSummary { id: info.id, title: info.title, cwd, branch, agent, scope: info.scope, activity, attention, tone }
 }
 
 /// The agent's branch, else the one checked out where the terminal is.

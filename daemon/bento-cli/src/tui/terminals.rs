@@ -24,7 +24,8 @@ pub(super) struct TerminalInfo {
     /// Working, waiting or idle, and why it calls for the user, as the core
     /// works it out for every client (`bento_core::activity`).
     activity: String,
-    attention: Option<String>,
+    /// How loud its row is (`bento_core::activity::tone`).
+    tone: String,
 }
 
 /// Which profile to open the next one with, cycling through the list: first
@@ -99,7 +100,7 @@ fn draw_chrome(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], s
             label,
             detail: location(&t.cwd, t.branch.as_deref(), sidebar_width),
             status: if t.activity == "working" { ItemStatus::Active } else { ItemStatus::Idle },
-            badges: activity_badges(t.attention.as_deref()),
+            badges: activity_badges(&t.tone),
         });
     }
     Sidebar {
@@ -204,11 +205,12 @@ fn draw_detail(frame: &mut ratatui::Frame, current: Option<&TerminalInfo>, area:
     }
 }
 
-/// Why the terminal calls for the user, worded: it rang, or went quiet mid-work.
-fn activity_badges(attention: Option<&str>) -> Vec<Span<'static>> {
-    match attention {
-        Some("bell") => vec![super::tasks::chip(t("te llama").into(), super::tasks::RED_CHIP)],
-        Some("waiting") => vec![super::tasks::chip(t("esperándote").into(), super::tasks::ORANGE_CHIP)],
+/// Why the terminal calls for the user, worded by its tone: it rang, or went
+/// quiet mid-work.
+fn activity_badges(tone: &str) -> Vec<Span<'static>> {
+    match tone {
+        "calling" => vec![super::tasks::chip(t("te llama").into(), super::tasks::RED_CHIP)],
+        "waiting" => vec![super::tasks::chip(t("esperándote").into(), super::tasks::ORANGE_CHIP)],
         _ => Vec::new(),
     }
 }
@@ -343,7 +345,7 @@ pub(super) async fn fetch_terminals() -> std::io::Result<Vec<TerminalInfo>> {
             cwd: v.get("cwd").and_then(Value::as_str).unwrap_or_default().to_string(),
             branch: v.get("branch").and_then(Value::as_str).map(str::to_string),
             activity: v.get("activity").and_then(Value::as_str).unwrap_or("idle").to_string(),
-            attention: v.get("attention").and_then(Value::as_str).map(str::to_string),
+            tone: v.get("tone").and_then(Value::as_str).unwrap_or("quiet").to_string(),
         });
     }
     Ok(items)
@@ -393,10 +395,11 @@ mod tests {
     /// What the core says of the terminal (`bento_core::activity`), worded on its row.
     #[test]
     fn a_terminal_calling_for_the_user_says_so_on_its_row() {
-        let words = |attention: Option<&str>| super::activity_badges(attention).iter().map(|span| span.content.to_string()).collect::<String>();
-        assert_eq!(words(Some("bell")), " te llama ");
-        assert_eq!(words(Some("waiting")), " esperándote ");
-        assert_eq!(words(None), "");
+        let words = |tone: &str| super::activity_badges(tone).iter().map(|span| span.content.to_string()).collect::<String>();
+        assert_eq!(words("calling"), " te llama ");
+        assert_eq!(words("waiting"), " esperándote ");
+        assert_eq!(words("working"), "", "the row's status already says it works");
+        assert_eq!(words("quiet"), "");
     }
 
     #[test]

@@ -26,9 +26,10 @@ describe('the agents of a task', () => {
   })
 
   it('say first that one calls for the user', () => {
-    expect(agentChip({ id: '1', agent: 'claude', activity: 'waiting', attention: 'bell' })).toEqual({ text: 'claude · te llama', tone: 'calling' })
-    expect(agentChip({ id: '1', agent: 'codex', activity: 'waiting', attention: 'waiting' })).toEqual({ text: 'codex · esperándote', tone: 'waiting' })
-    expect(agentChip({ id: '1', agent: 'codex', activity: 'working', attention: null })).toEqual({ text: 'codex · trabajando', tone: 'working' })
-    expect(agentChip({ id: '1', agent: 'codex', activity: 'idle', attention: null })).toEqual({ text: 'codex', tone: 'quiet' })
+    // The tone is the core's (`bento_core::activity::tone`): only worded here.
+    expect(agentChip({ id: '1', agent: 'claude', tone: 'calling' })).toEqual({ text: 'claude · te llama', tone: 'calling' })
+    expect(agentChip({ id: '1', agent: 'codex', tone: 'waiting' })).toEqual({ text: 'codex · esperándote', tone: 'waiting' })
+    expect(agentChip({ id: '1', agent: 'codex', tone: 'working' })).toEqual({ text: 'codex · trabajando', tone: 'working' })
+    expect(agentChip({ id: '1', agent: 'codex', tone: 'quiet' })).toEqual({ text: 'codex', tone: 'quiet' })
   })
 })

@@ -28,6 +28,8 @@ data class TaskAgent(
     val activity: String,
     /** `bell` (it rang) or `waiting` (it went quiet mid-work); none when it does not call. */
     val attention: String? = null,
+    /** How loud its chip is: `calling`, `waiting`, `working` or `quiet` (`bento_core::activity::tone`). */
+    val tone: String = "quiet",
 )
 
 /** A badge, worked out by the daemon; the app only words it. A [kind] it does not know

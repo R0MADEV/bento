@@ -1,5 +1,4 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { Activity, Attention } from '../../core/terminal/terminalActivity'
 import { taskT } from './i18n'
 
 // The agents at work in each task, and what they are doing: which task a
@@ -10,8 +9,8 @@ import { taskT } from './i18n'
 export interface TaskAgent {
   id: string
   agent: string
-  activity: Activity
-  attention: Attention
+  /** How loud its chip is (`bento_core::activity::tone`). */
+  tone: AgentTone
 }
 
 export function loadTaskAgents(paths: string[]): Promise<Record<string, TaskAgent[]>> {
@@ -40,12 +39,17 @@ export function followTaskAgents(list: HTMLElement): () => void {
 
 export type AgentTone = 'calling' | 'waiting' | 'working' | 'quiet'
 
-/// An agent and what it is doing, calling for the user first.
+const TONE_WORDS: Partial<Record<AgentTone, 'agentCalling' | 'agentWaiting' | 'agentWorking'>> = {
+  calling: 'agentCalling',
+  waiting: 'agentWaiting',
+  working: 'agentWorking',
+}
+
+/// An agent and its tone in words. A tone this app does not know reads as quiet.
 export function agentChip(agent: TaskAgent): { text: string; tone: AgentTone } {
-  if (agent.attention === 'bell') return { text: `${agent.agent} · ${taskT('agentCalling')}`, tone: 'calling' }
-  if (agent.attention === 'waiting') return { text: `${agent.agent} · ${taskT('agentWaiting')}`, tone: 'waiting' }
-  if (agent.activity === 'working') return { text: `${agent.agent} · ${taskT('agentWorking')}`, tone: 'working' }
-  return { text: agent.agent, tone: 'quiet' }
+  const words = TONE_WORDS[agent.tone]
+  if (!words) return { text: agent.agent, tone: 'quiet' }
+  return { text: `${agent.agent} · ${taskT(words)}`, tone: agent.tone }
 }
 
 /// Paints `agents` into a row's slot: one chip each, a button so the

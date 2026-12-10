@@ -25,7 +25,7 @@
           { "kind": "changes", "count": 3 }
         ],
         "agents": [
-          { "id": "pty-mobile-2", "agent": "claude", "activity": "waiting", "attention": "bell" }
+          { "id": "pty-mobile-2", "agent": "claude", "activity": "waiting", "attention": "bell", "tone": "calling" }
         ]
       }
     ]

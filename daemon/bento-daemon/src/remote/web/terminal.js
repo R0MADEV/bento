@@ -52,7 +52,7 @@ async function load(){
       const b=document.createElement('button');
       b.className='tb';
       const sub=t.branch?'⎷ '+t.branch+(t.cwd?' · '+t.cwd:''):t.cwd||'';
-      const calling=ATTENTION_WORDS[t.attention]||'';
+      const calling=TONE_WORDS[t.tone]||'';
       b.innerHTML='<span class="tb-ico">&#11035;</span><div class="tb-info"><div class="tb-name">'+esc(t.title||t.id)+'</div><div class="tb-cwd">'+esc(sub)+'</div></div><span class="tb-activity">'+esc(calling)+'</span><span class="tb-arrow">&#8250;</span>';
       b.onclick=()=>attach(t.id,t.title||t.id);
       el.appendChild(b);
@@ -60,9 +60,9 @@ async function load(){
   }catch(e){el.innerHTML='<div class="empty err-msg">No se pudo conectar al daemon.</div>'}
 }
 
-// Why a terminal calls for the user, as the core says (`bento_core::activity`):
+// How loud a terminal's row is, as the core says (`bento_core::activity::tone`):
 // it rang, or went quiet mid-work. Only worded here.
-const ATTENTION_WORDS={bell:'te llama',waiting:'esperándote'};
+const TONE_WORDS={calling:'te llama',waiting:'esperándote'};
 
 // The same terminal can be open in the app and in the CLI: it has ONE single
 // size, the one the daemon says (`sharedSize`), and everyone paints it at that so

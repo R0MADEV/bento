@@ -47,9 +47,9 @@ describe('the phone terminal list', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
       ok: true,
       json: () => Promise.resolve([
-        { id: 'pty-1', title: 'claude', cwd: '/r', activity: 'waiting', attention: 'bell' },
-        { id: 'pty-2', title: 'codex', cwd: '/r', activity: 'waiting', attention: 'waiting' },
-        { id: 'pty-3', title: 'zsh', cwd: '/r', activity: 'idle', attention: null },
+        { id: 'pty-1', title: 'claude', cwd: '/r', tone: 'calling' },
+        { id: 'pty-2', title: 'codex', cwd: '/r', tone: 'waiting' },
+        { id: 'pty-3', title: 'zsh', cwd: '/r', tone: 'quiet' },
       ]),
     } as Response)))
     const client = load()

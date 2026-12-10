@@ -15,6 +15,8 @@ data class Terminal(
     val activity: String = "idle",
     /** Why it calls for the user: `bell` (it rang) or `waiting` (it went quiet mid-work). */
     val attention: String? = null,
+    /** How loud its row is: `calling`, `waiting`, `working` or `quiet` (`bento_core::activity::tone`). */
+    val tone: String = "quiet",
 ) {
     /** Where it is: its folder's name and its branch. */
     val place: String

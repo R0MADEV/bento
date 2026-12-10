@@ -30,6 +30,27 @@ pub enum Attention {
     Waiting,
 }
 
+/// How loud an agent's chip is, by what most needs the user: calling them
+/// first, then waiting on them, then at work, else quiet. Every client paints
+/// it in its own colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tone {
+    Calling,
+    Waiting,
+    Working,
+    Quiet,
+}
+
+pub fn tone(activity: Activity, attention: Option<Attention>) -> Tone {
+    match (attention, activity) {
+        (Some(Attention::Bell), _) => Tone::Calling,
+        (Some(Attention::Waiting), _) => Tone::Waiting,
+        (None, Activity::Working) => Tone::Working,
+        (None, _) => Tone::Quiet,
+    }
+}
+
 /// Where the reading of the output stands: escape sequences can be cut
 /// between two chunks.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +156,16 @@ impl ActivityState {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_chip_says_what_most_needs_the_user() {
+        assert_eq!(tone(Activity::Waiting, Some(Attention::Bell)), Tone::Calling);
+        assert_eq!(tone(Activity::Working, Some(Attention::Waiting)), Tone::Waiting);
+        assert_eq!(tone(Activity::Working, None), Tone::Working);
+        assert_eq!(tone(Activity::Waiting, None), Tone::Quiet);
+        assert_eq!(tone(Activity::Idle, None), Tone::Quiet);
+    }
+
     use super::*;
 
     const PROMPT: &str = "\x1b]133;A\x07$ ";

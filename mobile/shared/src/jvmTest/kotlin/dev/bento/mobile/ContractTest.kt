@@ -42,6 +42,8 @@ class ContractTest {
         assertEquals("waiting", terminals[1].activity)
         assertEquals("bell", terminals[1].attention)
         assertEquals(null, terminals[0].attention)
+        assertEquals("calling", terminals[1].tone)
+        assertEquals("quiet", terminals[0].tone)
     }
 
     @Test
@@ -55,7 +57,7 @@ class ContractTest {
         assertEquals(TaskBadge(kind = "pr", state = "OPEN", failed = 1, pending = 0, attention = true, headline = "failed"), tasks[1].badges[1])
         assertEquals(TaskBadge(kind = "rebase", current = 2, total = 5), tasks[1].badges[2])
         assertEquals(TaskBadge(kind = "backup"), tasks[1].badges[4])
-        assertEquals(TaskAgent(id = "pty-mobile-2", agent = "claude", activity = "waiting", attention = "bell"), tasks[1].agents.single())
+        assertEquals(TaskAgent(id = "pty-mobile-2", agent = "claude", activity = "waiting", attention = "bell", tone = "calling"), tasks[1].agents.single())
         assertEquals(emptyList(), tasks[0].agents)
     }
 

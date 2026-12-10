@@ -124,7 +124,7 @@ private fun AgentRow(agent: TaskAgent, onAgent: (TaskAgent) -> Unit) {
         modifier = Modifier.fillMaxWidth().clickable { onAgent(agent) }.padding(start = 32.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ActivityText(agent.agent, agent.activity, agent.attention, Modifier.weight(1f))
+        ActivityText(agent.agent, agent.tone, Modifier.weight(1f))
         Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

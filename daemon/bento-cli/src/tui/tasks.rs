@@ -40,8 +40,8 @@ pub(super) struct TaskRow {
 #[derive(Clone, Debug, Default)]
 pub(super) struct TaskAgent {
     pub(super) agent: String,
-    pub(super) activity: String,
-    pub(super) attention: Option<String>,
+    /// How loud its chip is, as the core says (`bento_core::activity::tone`).
+    pub(super) tone: String,
 }
 
 /// A project's tasks, as `tasks.overview` answers them (`tasks.list` and its
@@ -76,8 +76,7 @@ fn agents_from(listed: Option<&Value>) -> Vec<TaskAgent> {
         let text = |key: &str| agent.get(key).and_then(Value::as_str).map(str::to_string);
         agents.push(TaskAgent {
             agent: text("agent").unwrap_or_default(),
-            activity: text("activity").unwrap_or_default(),
-            attention: text("attention"),
+            tone: text("tone").unwrap_or_default(),
         });
     }
     agents
@@ -117,10 +116,10 @@ pub(crate) fn plain_listing(data: &Value, repo: &str) -> Vec<String> {
 /// first, the thing to see from afar.
 fn agent_chip(agent: &TaskAgent) -> Span<'static> {
     let name = agent.agent.clone();
-    match (agent.attention.as_deref(), agent.activity.as_str()) {
-        (Some("bell"), _) => chip(format!("{name} · {}", t("te llama")), RED_CHIP),
-        (Some("waiting"), _) => chip(format!("{name} · {}", t("esperándote")), ORANGE_CHIP),
-        (_, "working") => chip(format!("{name} · {}", t("trabajando")), GREEN_CHIP),
+    match agent.tone.as_str() {
+        "calling" => chip(format!("{name} · {}", t("te llama")), RED_CHIP),
+        "waiting" => chip(format!("{name} · {}", t("esperándote")), ORANGE_CHIP),
+        "working" => chip(format!("{name} · {}", t("trabajando")), GREEN_CHIP),
         _ => chip(name, GREY_CHIP),
     }
 }
@@ -605,8 +604,8 @@ mod tests {
     #[test]
     fn a_task_s_agents_show_on_its_row_with_what_they_are_doing() {
         let data = json!([{ "path": "/r/a", "branch": "a", "agents": [
-            { "id": "pty-1", "agent": "claude", "activity": "waiting", "attention": "bell" },
-            { "id": "pty-2", "agent": "codex", "activity": "working", "attention": null }
+            { "id": "pty-1", "agent": "claude", "tone": "calling" },
+            { "id": "pty-2", "agent": "codex", "tone": "working" }
         ] }]);
         let rows = rows_from(&data, "/r");
 

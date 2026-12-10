@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use bento_core::activity::{Activity, Attention};
+use bento_core::activity::{Activity, Attention, Tone};
 use serde::Serialize;
 
 /// An agent at work in a task, to go straight into its terminal.
@@ -15,6 +15,8 @@ pub(crate) struct TaskAgent {
     pub agent: String,
     pub activity: Activity,
     pub attention: Option<Attention>,
+    /// How loud its chip is (`bento_core::activity::tone`).
+    pub tone: Tone,
 }
 
 /// A terminal running an agent, as the rule needs it.
@@ -41,7 +43,8 @@ pub(crate) fn running(manager: &bento_core::PtyManager) -> Vec<Running> {
         let Some(record) = crate::agents::of(&info.id) else { continue };
         let (activity, attention) = manager.activity(&info.id).unwrap_or((Activity::Idle, None));
         let cwd = record.cwd.unwrap_or(info.cwd);
-        let agent = TaskAgent { id: info.id, agent: record.agent, activity, attention };
+        let tone = bento_core::activity::tone(activity, attention);
+        let agent = TaskAgent { id: info.id, agent: record.agent, activity, attention, tone };
         running.push(Running { scope: info.scope, cwd, agent });
     }
     running
@@ -61,7 +64,7 @@ mod tests {
     use super::*;
 
     fn running(id: &str, scope: Option<&str>, cwd: &str) -> Running {
-        let agent = TaskAgent { id: id.into(), agent: "claude".into(), activity: Activity::Working, attention: None };
+        let agent = TaskAgent { id: id.into(), agent: "claude".into(), activity: Activity::Working, attention: None, tone: Tone::Working };
         Running { scope: scope.map(String::from), cwd: cwd.into(), agent }
     }
 
