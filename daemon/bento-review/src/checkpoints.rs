@@ -54,6 +54,9 @@ pub struct CheckpointMeta {
     /// the three clients say it the same way instead of each deciding.
     #[serde(default)]
     pub stale: bool,
+    /// What it is about (`about_of`), as every client names it.
+    #[serde(default)]
+    pub about: String,
 }
 
 fn checkpoints_dir() -> Option<PathBuf> {
@@ -93,13 +96,14 @@ pub fn list_checkpoint_metas(cwd: &str) -> Vec<CheckpointMeta> {
         if cp.cwd != cwd {
             continue;
         }
-        let reference = cp.branch.clone().unwrap_or_else(|| cp.base.clone());
+        let reference = about_of(&cp);
         let head = heads
             .entry(reference.clone())
             .or_insert_with(|| head_of(cwd, &reference))
             .clone();
         metas.push(CheckpointMeta {
             stale: is_stale(cp.commit.as_deref(), head.as_deref()),
+            about: reference,
             base: cp.base,
             saved_at: cp.saved_at,
             branch: cp.branch,
@@ -114,14 +118,20 @@ pub fn list_checkpoint_metas(cwd: &str) -> Vec<CheckpointMeta> {
 /// Whether the branch `cp` reviewed moved on since: what the listing says
 /// of each, for a client that opened one review.
 pub fn moved_on(cp: &Checkpoint) -> bool {
-    let reference = cp.branch.clone().unwrap_or_else(|| cp.base.clone());
-    moved_on_since(&cp.cwd, &reference, cp.commit.as_deref())
+    moved_on_since(&cp.cwd, &about_of(cp), cp.commit.as_deref())
 }
 
 /// Whether `reference` in `cwd` moved on from the `commit` a review was made
 /// against: `moved_on` for a client that holds only those.
 pub fn moved_on_since(cwd: &str, reference: &str, commit: Option<&str>) -> bool {
     is_stale(commit, head_of(cwd, reference).as_deref())
+}
+
+/// What a saved review is about: the branch it reviewed, else the ref it is
+/// filed under. What every client names it by.
+pub fn about_of(cp: &Checkpoint) -> String {
+    let branch = cp.branch.as_deref().filter(|branch| !branch.is_empty());
+    branch.unwrap_or(&cp.base).to_string()
 }
 
 /// Dónde está ahora una rama, o `None` si no se puede saber.
@@ -381,6 +391,17 @@ pub fn delete_checkpoint(cwd: &str, base: &str, run_id: Option<&str>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_review_is_about_the_branch_it_reviewed_else_the_ref_it_is_filed_under() {
+        let cp = |branch: Option<&str>| Checkpoint {
+            cwd: "/r".into(), base: "main".into(), content: String::new(), saved_at: String::new(),
+            session_id: None, session_agent: None, branch: branch.map(Into::into), commit: None, run_id: None,
+        };
+        assert_eq!(about_of(&cp(Some("feat/x"))), "feat/x");
+        assert_eq!(about_of(&cp(None)), "main");
+        assert_eq!(about_of(&cp(Some(""))), "main", "an empty branch names nothing");
+    }
 
     #[test]
     fn a_checkpoint_written_before_branch_and_commit_existed_still_loads() {

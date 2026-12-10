@@ -205,15 +205,10 @@ fn first_text<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
 }
 
 /// One saved review, in a line: when it was made, what it is about, and
-/// whether it can still be asked a follow-up. The branch reviewed wins over
-/// the ref it is filed under — that is what the reader recognises.
+/// whether it can still be asked a follow-up.
 pub(super) fn checkpoint_row(cp: &Value) -> String {
-    let about = cp
-        .get("branch")
-        .and_then(Value::as_str)
-        .filter(|branch| !branch.is_empty())
-        .or_else(|| cp.get("base").and_then(Value::as_str))
-        .unwrap_or("?");
+    // What it is about is the core's (`checkpoints::about_of`).
+    let about = cp.get("about").and_then(Value::as_str).unwrap_or("?");
     let when = cp.get("saved_at").and_then(Value::as_str).unwrap_or("");
     let resumable = cp.get("resumable").and_then(Value::as_bool).unwrap_or(false);
     let mark = if resumable { t(" · se puede seguir") } else { "" };
@@ -414,7 +409,7 @@ mod tests {
     #[test]
     fn a_saved_review_reads_as_when_and_what_it_was_about() {
         let cp = serde_json::json!({
-            "base": "main", "branch": "feat/x",
+            "base": "main", "branch": "feat/x", "about": "feat/x",
             "saved_at": "2026-08-27T09:05:00Z", "resumable": true,
         });
 
@@ -422,15 +417,16 @@ mod tests {
     }
 
     #[test]
-    fn a_review_of_the_working_tree_falls_back_to_the_ref_it_is_filed_under() {
-        let cp = serde_json::json!({ "base": "main", "saved_at": "2026-08-27T09:05:00.123Z" });
+    fn a_review_reads_as_what_the_core_says_it_is_about() {
+        // `checkpoints::about_of` decides it; a branch here is not looked at.
+        let cp = serde_json::json!({ "base": "main", "branch": "feat/x", "about": "main", "saved_at": "2026-08-27T09:05:00.123Z" });
 
         assert_eq!(checkpoint_row(&cp), "27/08 09:05 · main");
     }
 
     #[test]
     fn a_timestamp_that_is_not_the_stores_shape_is_left_alone() {
-        let cp = serde_json::json!({ "base": "main", "saved_at": "hace un rato" });
+        let cp = serde_json::json!({ "base": "main", "about": "main", "saved_at": "hace un rato" });
 
         assert_eq!(checkpoint_row(&cp), "hace un rato · main");
     }

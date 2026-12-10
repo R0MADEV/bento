@@ -64,8 +64,8 @@ describe('ReviewPanel', () => {
   it('lists every saved review of the project, not only the last one', async () => {
     setup()
     const metas = [
-      { base: 'main', saved_at: '2026-08-27T09:00:00Z', branch: 'feat/x', run_id: 'run-1', resumable: true },
-      { base: 'main', saved_at: '2026-08-27T10:00:00Z', branch: 'feat/y', run_id: 'run-2', resumable: false },
+      { base: 'main', saved_at: '2026-08-27T09:00:00Z', branch: 'feat/x', about: 'feat/x', run_id: 'run-1', resumable: true },
+      { base: 'main', saved_at: '2026-08-27T10:00:00Z', branch: 'feat/y', about: 'feat/y', run_id: 'run-2', resumable: false },
     ]
     // Los demás comandos del panel devuelven listas: el panel arranca cargando
     // ramas en cuanto tiene repo.

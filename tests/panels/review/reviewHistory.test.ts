@@ -9,7 +9,7 @@ function setup() {
 }
 
 const meta = (over: Record<string, unknown> = {}) => ({
-  base: 'main', saved_at: '2026-08-27T09:05:00Z', branch: 'feat/x', run_id: 'run-1', resumable: true, ...over,
+  base: 'main', saved_at: '2026-08-27T09:05:00Z', branch: 'feat/x', about: 'feat/x', run_id: 'run-1', resumable: true, ...over,
 })
 
 describe('el historial de reviews del escritorio', () => {
@@ -18,9 +18,10 @@ describe('el historial de reviews del escritorio', () => {
     expect(formatCheckpointRow(meta())).toBe('27/08 09:05 · feat/x')
   })
 
-  it('cae a la clave cuando la review no nombra rama', () => {
+  it('nombra la review por lo que dice el core que trata, no por su rama', () => {
     setup()
-    expect(formatCheckpointRow(meta({ branch: null }))).toBe('27/08 09:05 · main')
+    // `checkpoints::about_of` decides it.
+    expect(formatCheckpointRow(meta({ about: 'main' }))).toBe('27/08 09:05 · main')
   })
 
   it('deja la fecha como está si no tiene la forma que escribe el almacén', () => {

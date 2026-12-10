@@ -10,6 +10,8 @@ export interface CheckpointMeta {
   resumable: boolean
   /** Whether the branch moved on since the review was made. */
   stale?: boolean
+  /** What it is about, as the core names it (`checkpoints::about_of`). */
+  about: string
 }
 
 interface HistoryHandlers {
@@ -26,11 +28,10 @@ function shortTimestamp(savedAt: string): string {
   return isStoreShape ? `${day}/${month} ${time.slice(0, 5)}` : savedAt
 }
 
-// One saved review, in a line: when it was made and what it is about. The
-// branch reviewed wins over the ref it is filed under — that is what the
-// reader recognises, and the two differ between clients.
+// One saved review, in a line: when it was made and what it is about (the
+// core's call, `checkpoints::about_of`).
 export function formatCheckpointRow(meta: CheckpointMeta): string {
-  const about = meta.branch || meta.base
+  const about = meta.about
   // Lo de "desfasada" lo decide el daemon comparando el commit guardado con
   // el de la rama, para que los tres clientes lo digan igual.
   const stale = meta.stale ? ` · ${reviewT('staleShort')}` : ''
