@@ -134,6 +134,12 @@ impl PtyManager {
                                 let _ = app.emit(&format!("pty-size-{id}"), json!({ "rows": rows, "cols": cols }));
                             }
                         }
+                        // Something the clients share changed (`bento_core::shared`).
+                        "shared.changed" => {
+                            if let Some(what) = value.get("what").and_then(Value::as_str) {
+                                let _ = app.emit("shared-changed", what.to_string());
+                            }
+                        }
                         "terminal.exit" => {
                             if let Some(id) = value.get("pty_id").and_then(Value::as_str) {
                                 let _ = app.emit(&format!("pty-exit-{id}"), ());
@@ -151,6 +157,9 @@ impl PtyManager {
             // Daemon disconnected — clear tx so the next request auto-reconnects.
             *tx_slot.lock().unwrap() = None;
         });
+        // Each connection asks to be told about shared changes: a reconnect
+        // to a restarted daemon subscribes again.
+        let _ = self.send(json!({ "cmd": "shared.subscribe" }).to_string());
         Ok(())
     }
 

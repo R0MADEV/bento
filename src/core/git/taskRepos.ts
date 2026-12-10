@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { createListenerScope } from '../../adapters/listenerScope'
 
 // The Tasks panel's repositories live in the store the CLI reads too
 // (`bento_core::task_repos`): the projects you add here are the ones the
@@ -82,4 +83,17 @@ export function removeTaskRepo(repo: string): Promise<void> {
 async function changeRepos(command: 'task_repos_add' | 'task_repos_remove', repo: string): Promise<void> {
   await loadTaskRepos()
   repos = await invoke<string[]>(command, { repo }).catch(() => repos)
+}
+
+/// Reads the list again each time the daemon says another client changed it
+/// (`shared.changed`, from `bento_core::shared`), then calls `onChanged`.
+/// Returns how to stop following it.
+export function followTaskRepos(onChanged: () => void): () => void {
+  const scope = createListenerScope()
+  void scope.listen<string>('shared-changed', event => {
+    if (event.payload !== 'task-repos') return
+    loading = fetchRepos()
+    void loading.then(onChanged)
+  })
+  return () => scope.close()
 }

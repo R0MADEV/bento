@@ -68,6 +68,7 @@ async fn main() {
     stay_awake();
     agents::restore(&manager);
     agents::watch(manager.clone());
+    ipc::shared::watch();
 
     if let Err(error) = ipc::serve(listener, manager, remote).await {
         eprintln!("bento-daemon: {error}");

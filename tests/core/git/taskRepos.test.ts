@@ -1,8 +1,17 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(async (_cmd: string, _args?: unknown): Promise<unknown> => null) }))
+const mocks = vi.hoisted(() => ({
+  invoke: vi.fn(async (_cmd: string, _args?: unknown): Promise<unknown> => null),
+  heard: new Map<string, (event: { payload: unknown }) => void>(),
+}))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (event: string, handler: (event: { payload: unknown }) => void) => {
+    mocks.heard.set(event, handler)
+    return () => mocks.heard.delete(event)
+  },
+}))
 
 async function fresh() {
   vi.resetModules()
@@ -120,5 +129,27 @@ describe('los repositorios de Tasks, compartidos con la CLI', () => {
     const repos = await fresh()
     await Promise.all([repos.loadTaskRepos(), repos.loadTaskRepos()])
     expect(mocks.invoke.mock.calls.filter(([cmd]) => cmd === 'task_repos_get')).toHaveLength(1)
+  })
+
+  // The CLI, or the phone through the daemon, changed the list: the daemon says so
+  // (`shared.changed`) and the app reads it again instead of showing an old one.
+  it('cuando otro cliente cambia la lista, la vuelve a leer y avisa', async () => {
+    let stored = ['/r/a']
+    mocks.invoke.mockImplementation(async (cmd: string) => (cmd === 'task_repos_get' ? stored : null))
+    const repos = await fresh()
+    await repos.loadTaskRepos()
+    const changed = vi.fn()
+    const stop = repos.followTaskRepos(changed)
+    await Promise.resolve()
+
+    mocks.heard.get('shared-changed')?.({ payload: 'jira-choice' })
+    await vi.waitFor(() => expect(mocks.invoke.mock.calls.filter(([cmd]) => cmd === 'task_repos_get')).toHaveLength(1))
+    stored = ['/r/a', '/r/cli']
+    mocks.heard.get('shared-changed')?.({ payload: 'task-repos' })
+
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
+    expect(repos.taskRepos()).toEqual(['/r/a', '/r/cli'])
+    stop()
+    expect(mocks.heard.has('shared-changed')).toBe(false)
   })
 })

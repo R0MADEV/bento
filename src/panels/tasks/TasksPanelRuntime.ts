@@ -1,3 +1,4 @@
+import { followTaskRepos } from '../../core/git/taskRepos'
 import { open as pickFolder } from '@tauri-apps/plugin-dialog'
 import { icon } from '../../ui/helpers/icons'
 import { taskT } from './i18n'
@@ -205,8 +206,11 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
 
   filterInput.style.display = 'none'
   void load(ctx)
+  // Projects added or removed in the CLI (or another panel) show up here too.
+  const stopFollowingRepos = followTaskRepos(() => { void load(ctx) })
   // Dispose all live worktree hubs when the panel/tab closes (persists each).
   const dispose = (): void => {
+    stopFollowingRepos()
     stopDiffRefresh(ctx)
     disposeDetail(ctx)
     for (const panel of ctx.worktreeTerminals.values()) panel.dispose()

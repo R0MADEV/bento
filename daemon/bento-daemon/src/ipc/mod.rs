@@ -1,5 +1,6 @@
 mod docker;
 mod review;
+pub(crate) mod shared;
 mod tasks;
 pub(crate) mod task_overview;
 
@@ -437,6 +438,10 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             send(ok(&req.id, json!({ "running": false })));
         }
 
+        "shared.subscribe" => {
+            shared::subscribe(out.clone());
+            send(ok(&req.id, json!({})));
+        }
         "remote.status" => {
             let info = remote.status();
             send(ok(&req.id, serde_json::to_value(&info).unwrap_or(Value::Null)));
