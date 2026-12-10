@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.bento.mobile.domain.DiffLine
 import dev.bento.mobile.domain.TaskChange
 import dev.bento.mobile.domain.Tasks
+import dev.bento.mobile.ui.Latest
 import dev.bento.mobile.ui.ListState
 import dev.bento.mobile.ui.Problem
 import dev.bento.mobile.ui.attempt
@@ -37,9 +38,11 @@ class ChangesModel(private val tasks: Tasks, private val task: String) : ViewMod
     val unfolded: StateFlow<Map<String, FileDiff>> = diffs.asStateFlow()
 
     /** Called each time the changes are shown, so an edit made meanwhile shows up. */
+    private val refreshing = Latest(viewModelScope)
+
     fun refresh() {
         diffs.value = emptyMap()
-        viewModelScope.launch { current.value = listed { tasks.changes(task) } }
+        refreshing.launch { current.value = listed { tasks.changes(task) } }
     }
 
     /** Unfolds the file at [path], asking for its lines, or folds it again. */

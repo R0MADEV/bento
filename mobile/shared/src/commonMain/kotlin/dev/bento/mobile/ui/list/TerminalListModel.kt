@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.bento.mobile.domain.Terminal
 import dev.bento.mobile.domain.Terminals
+import dev.bento.mobile.ui.Latest
 import dev.bento.mobile.ui.ListState
 import dev.bento.mobile.ui.attempt
 import dev.bento.mobile.ui.listed
@@ -28,10 +29,10 @@ class TerminalListModel(private val terminals: Terminals, private val task: Stri
     val opened: Flow<Terminal> = entering.receiveAsFlow()
 
     /** Called each time the list is shown, so a terminal closed meanwhile is gone. */
+    private val refreshing = Latest(viewModelScope)
+
     fun refresh() {
-        viewModelScope.launch {
-            current.value = listed { terminals.list(task) }
-        }
+        refreshing.launch { current.value = listed { terminals.list(task) } }
     }
 
     fun openNew() {

@@ -38,6 +38,21 @@ class DaemonClientTest {
         assertEquals("http://100.64.0.7:7878/api/terminals?token=s3cret", requests.single().url.toString())
     }
 
+    /** Pairing asks the daemon once whether the link works, and lets the client go after. */
+    @Test
+    fun aPairingIsCheckedByAskingTheDaemonForItsTerminals() = runTest {
+        reaches(pairing, MockEngine { request -> requests += request; json("[]") })
+
+        assertEquals("/api/terminals", requests.single().url.encodedPath)
+    }
+
+    @Test
+    fun aPairingTheDaemonRefusesDoesNotReachIt() = runTest {
+        assertFailsWith<DaemonError.Unauthorized> {
+            reaches(pairing, MockEngine { respond("", HttpStatusCode.Unauthorized) })
+        }
+    }
+
     @Test
     fun openingOneAnswersWithItsId() = runTest {
         val id = client { json("""{"id":"pty-mobile-9"}""") }.open()

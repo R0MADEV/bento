@@ -141,8 +141,14 @@ pub(super) async fn new_terminal(
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     // Sin esto el móvil solo sabía abrir una shell en casa, que para trabajar
     // en un proyecto no vale de nada.
-    let task = params.get("task").map(String::as_str);
-    let (cwd, scope) = opening(task, is_known_task, params.get("cwd").cloned(), &home);
+    let task = params.get("task").cloned();
+    // Knowing the task runs git over every shared repo: off the async workers,
+    // or the other terminals' sockets stall meanwhile.
+    let is_task = match task.clone() {
+        Some(path) => tokio::task::spawn_blocking(move || is_known_task(&path)).await.unwrap_or(false),
+        None => false,
+    };
+    let (cwd, scope) = opening(task.as_deref(), |_| is_task, params.get("cwd").cloned(), &home);
     let id = format!("pty-mobile-{}", uuid_v4());
     let opts = bento_core::OpenOptions {
         id: Some(id.clone()),

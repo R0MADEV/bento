@@ -199,7 +199,10 @@ async fn board_view_of(client: &Client, board: Option<u64>, assignee: &str) -> R
 fn board_chosen(params: &HashMap<String, String>) -> Result<Option<AgileBoard>, Refusal> {
     let Some(id) = params.get("board") else { return Ok(None) };
     let id = id.parse::<u64>().map_err(|_| (StatusCode::BAD_REQUEST, "invalid board".to_string()))?;
-    let name = params.get("name").filter(|name| !name.trim().is_empty() && name.len() <= MAX_BOARD_NAME);
+    let name = params.get("name").filter(|name| {
+        let is_usable_name = name.len() <= MAX_BOARD_NAME && !name.trim().is_empty();
+        is_usable_name
+    });
     let name = name.ok_or((StatusCode::BAD_REQUEST, "a board needs its name".to_string()))?;
     Ok(Some(AgileBoard { id, name: name.clone() }))
 }
@@ -236,13 +239,20 @@ pub(super) async fn issue_handler(State(state): State<Arc<RemoteState>>, Query(a
     let (header, read) = tokio::join!(client.task_issue(&key), async {
         tokio::try_join!(client.detail(&key), client.comments(&key), client.transitions(&key))
     });
+    issue_answer(header, read)
+}
+
+/// What the issue's reads add up to. Jira failing fails them all, the header's
+/// too (it says None on any error), so a failed read is Jira failing first.
+fn issue_answer(header: Option<TaskIssue>, read: Result<(IssueDetail, Vec<Comment>, Vec<Transition>), String>) -> Response {
+    let (detail, comments, transitions) = match read {
+        Ok(read) => read,
+        Err(why) => return jira_failed(why),
+    };
     let Some(header) = header else {
         return refused(StatusCode::NOT_FOUND, "no such issue");
     };
-    match read {
-        Ok((detail, comments, transitions)) => Json(IssueView::of(header, detail, comments, transitions)).into_response(),
-        Err(why) => jira_failed(why),
-    }
+    Json(IssueView::of(header, detail, comments, transitions)).into_response()
 }
 
 /// POST /api/jira/transition?account=&key=&transition=<id>: moves the issue.
@@ -285,6 +295,14 @@ pub(super) async fn comment_handler(State(state): State<Arc<RemoteState>>, Query
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Jira down or the token expired fails every read: that is Jira failing
+    /// (502, which the phone words as such), not an issue that does not exist.
+    #[test]
+    fn jira_failing_is_not_a_missing_issue() {
+        let answer = issue_answer(None, Err("503 Service Unavailable".into()));
+        assert_eq!(answer.status(), StatusCode::BAD_GATEWAY);
+    }
     use bento_jira::board::{Assignee, BoardCategory, BoardLane};
     use bento_jira::issue::Issue;
     use serde_json::Value;

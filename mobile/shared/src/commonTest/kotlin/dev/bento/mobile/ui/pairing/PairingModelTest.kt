@@ -32,7 +32,7 @@ class PairingModelTest {
     @AfterTest
     fun mainIsLeftAlone() = Dispatchers.resetMain()
 
-    private fun model() = PairingModel(store) { terminals }
+    private fun model() = PairingModel(store) { terminals.list() }
 
     @Test
     fun aWorkingLinkIsKeptAndPairs() = runTest(dispatcher) {

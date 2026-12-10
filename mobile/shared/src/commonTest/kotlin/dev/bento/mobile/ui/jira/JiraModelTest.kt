@@ -54,6 +54,28 @@ class JiraModelTest {
         assertEquals(listOf(asked("other", 7, null)), jira.askedBoards)
     }
 
+    /** The board an account shows is the daemon's to say: what the list said when it
+     *  was read may have been changed since, here or in another client. */
+    @Test
+    fun goingBackToAnAccountOpensTheBoardChosenSinceNotTheOneFirstRead() = runTest(dispatcher) {
+        val jira = FakeJira(accounts = listOf(acme, other))
+        val model = JiraModel(jira)
+        model.refresh()
+        runCurrent()
+        val sprint = JiraBoard(id = 34, name = "Sprint")
+
+        model.show(JiraSource.Board(id = 34, name = "Sprint"))
+        runCurrent()
+        model.pick(acme)
+        runCurrent()
+        model.pick(other)
+        runCurrent()
+
+        assertEquals(JiraSource.Board(id = 34, name = "Sprint"), model.state.value.source)
+        assertEquals("other" to sprint, jira.choices.last())
+        assertEquals(asked("other", 34, null), jira.askedBoards.last())
+    }
+
     @Test
     fun withNoneUsedYetItOpensOnTheFirstAccountsOpenIssues() = runTest(dispatcher) {
         val jira = FakeJira(accounts = listOf(acme, other.copy(last = false)))

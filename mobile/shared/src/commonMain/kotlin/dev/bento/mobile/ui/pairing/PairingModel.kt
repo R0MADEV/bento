@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.bento.mobile.domain.Pairing
 import dev.bento.mobile.domain.PairingStore
-import dev.bento.mobile.domain.Terminals
 import dev.bento.mobile.ui.Problem
 import dev.bento.mobile.ui.attempt
 import dev.bento.mobile.ui.problemOf
@@ -22,7 +21,8 @@ data class PairingState(val isChecking: Boolean = false, val problem: Problem? =
  *  daemon has answered to it, so a wrong one is never saved. */
 class PairingModel(
     private val store: PairingStore,
-    private val terminalsFor: (Pairing) -> Terminals,
+    /** Fails when the daemon does not answer to the pairing. */
+    private val reaches: suspend (Pairing) -> Unit,
 ) : ViewModel() {
     private val current = MutableStateFlow(PairingState())
     val state: StateFlow<PairingState> = current.asStateFlow()
@@ -38,7 +38,7 @@ class PairingModel(
         }
         current.value = PairingState(isChecking = true)
         viewModelScope.launch {
-            attempt { terminalsFor(pairing).list() }
+            attempt { reaches(pairing) }
                 .onSuccess {
                     store.save(pairing)
                     current.value = PairingState()

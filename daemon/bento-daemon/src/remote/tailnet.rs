@@ -38,9 +38,14 @@ pub(super) fn current() -> Option<Tailnet> {
 }
 
 /// The MagicDNS name in `tailscale status --json`, without the final dot DNS
-/// names carry; None when MagicDNS gives the Mac none.
+/// names carry; None when MagicDNS gives the Mac none or the tailnet has it
+/// off (the name is reported anyway, but nobody resolves it).
 fn magicdns_name(status: &str) -> Option<String> {
     let status: serde_json::Value = serde_json::from_str(status).ok()?;
+    let is_magicdns_on = status["CurrentTailnet"]["MagicDNSEnabled"].as_bool() == Some(true);
+    if !is_magicdns_on {
+        return None;
+    }
     let name = status["Self"]["DNSName"].as_str()?.trim_end_matches('.');
     (!name.is_empty()).then(|| name.to_string())
 }
@@ -51,9 +56,18 @@ mod tests {
 
     #[test]
     fn the_magicdns_name_is_read_from_tailscale_status_without_its_final_dot() {
-        let status = r#"{"Self":{"DNSName":"mac.tail1234.ts.net.","TailscaleIPs":["100.64.0.1"]}}"#;
+        let status = r#"{"CurrentTailnet":{"MagicDNSEnabled":true},"Self":{"DNSName":"mac.tail1234.ts.net.","TailscaleIPs":["100.64.0.1"]}}"#;
         assert_eq!(magicdns_name(status), Some("mac.tail1234.ts.net".into()));
-        assert_eq!(magicdns_name(r#"{"Self":{"DNSName":""}}"#), None);
+        assert_eq!(magicdns_name(r#"{"CurrentTailnet":{"MagicDNSEnabled":true},"Self":{"DNSName":""}}"#), None);
         assert_eq!(magicdns_name("not json"), None);
+    }
+
+    /// Tailscale names the Mac even when the tailnet has MagicDNS off, and then
+    /// nobody resolves that name: the link must keep the 100.x address.
+    #[test]
+    fn without_magicdns_the_name_is_not_used() {
+        let off = r#"{"CurrentTailnet":{"MagicDNSEnabled":false},"Self":{"DNSName":"mac.tail1234.ts.net."}}"#;
+        assert_eq!(magicdns_name(off), None);
+        assert_eq!(magicdns_name(r#"{"Self":{"DNSName":"mac.tail1234.ts.net."}}"#), None, "unknown counts as off");
     }
 }

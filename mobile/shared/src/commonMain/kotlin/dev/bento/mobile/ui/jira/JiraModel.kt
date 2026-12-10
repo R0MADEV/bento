@@ -7,11 +7,11 @@ import dev.bento.mobile.domain.JiraAccount
 import dev.bento.mobile.domain.JiraBoard
 import dev.bento.mobile.domain.JiraLane
 import dev.bento.mobile.domain.JiraPerson
+import dev.bento.mobile.ui.Latest
 import dev.bento.mobile.ui.ListState
 import dev.bento.mobile.ui.attempt
 import dev.bento.mobile.ui.listed
 import dev.bento.mobile.ui.problemOf
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,12 +50,11 @@ class JiraModel(private val jira: Jira) : ViewModel() {
     /** The account's boards, to choose one from. */
     val boards: StateFlow<ListState<JiraBoard>> = boardList.asStateFlow()
 
-    private var loading: Job? = null
+    private val loading = Latest(viewModelScope)
 
     /** Called each time the board is shown: the accounts, then the lanes, read again. */
     fun refresh() {
-        loading?.cancel()
-        loading = viewModelScope.launch {
+        loading.launch {
             val accounts = attempt { jira.accounts() }.getOrElse { failure ->
                 current.update { it.copy(lanes = ListState.Failed(problemOf(failure))) }
                 return@launch
@@ -72,11 +71,16 @@ class JiraModel(private val jira: Jira) : ViewModel() {
         }
     }
 
-    /** Another account: on its own board, and from now on the one in use. */
+    /** Another account, on the board the daemon says it shows (the list read earlier may be
+     *  old: chosen since, here or in another client), and from now on the one in use. */
     fun pick(account: JiraAccount) {
-        current.update { it.copy(account = account, source = sourceOf(account.board), assignee = null) }
-        keep()
-        load()
+        loading.launch {
+            val accounts = attempt { jira.accounts() }.getOrNull()
+            val opening = accounts?.firstOrNull { it.id == account.id } ?: account
+            current.update { it.copy(accounts = accounts ?: it.accounts, account = opening, source = sourceOf(opening.board), assignee = null) }
+            keep()
+            readLanes()
+        }
     }
 
     /** Another board, or the open issues, kept for every client; it starts with everyone. */
@@ -92,13 +96,12 @@ class JiraModel(private val jira: Jira) : ViewModel() {
         load()
     }
 
-    private var searching: Job? = null
+    private val searching = Latest(viewModelScope)
 
     /** The boards whose name has [filter]; an answer to an older search is dropped. */
     fun loadBoards(filter: String = "") {
         val account = current.value.account ?: return
-        searching?.cancel()
-        searching = viewModelScope.launch { boardList.value = listed { jira.boards(account.id, filter.trim()) } }
+        searching.launch { boardList.value = listed { jira.boards(account.id, filter.trim()) } }
     }
 
     private fun sourceOf(board: JiraBoard?): JiraSource = board?.let { JiraSource.Board(it.id, it.name) } ?: JiraSource.Mine
@@ -113,8 +116,7 @@ class JiraModel(private val jira: Jira) : ViewModel() {
 
     /** The lanes of what is chosen now; an answer to an older choice is dropped. */
     private fun load() {
-        loading?.cancel()
-        loading = viewModelScope.launch { readLanes() }
+        loading.launch { readLanes() }
     }
 
     private suspend fun readLanes() {

@@ -17,6 +17,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.bento.mobile.data.DaemonClient
+import dev.bento.mobile.data.reaches
 import dev.bento.mobile.domain.PairingStore
 import dev.bento.mobile.domain.Preferences
 import dev.bento.mobile.domain.Terminal
@@ -85,7 +86,7 @@ fun BentoApp(store: PairingStore, preferences: Preferences) {
             NavHost(navigation, startDestination = start) {
                 composable<PairingRoute> {
                     PairingScreen(
-                        model = viewModel { PairingModel(store, ::DaemonClient) },
+                        model = viewModel { PairingModel(store) { pairing -> reaches(pairing) } },
                         onPaired = { paired ->
                             pairing = paired
                             navigation.navigate(TerminalsRoute) { popUpTo<PairingRoute> { inclusive = true } }

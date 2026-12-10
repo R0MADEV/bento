@@ -99,7 +99,12 @@ export function createJiraPanel(): { element: HTMLElement } {
   const openAccount = async (acc: JiraAccount): Promise<void> => {
     activeAccount = acc
     highlightAccount(acc.id)
-    chosen = await chosenBoard(acc.id).catch(() => null)
+    // The boards searched belong to the account they were read for.
+    agileBoards = []
+    const board = await chosenBoard(acc.id).catch(() => null)
+    // Another account opened meanwhile: this answer is not about it.
+    if (activeAccount !== acc) return
+    chosen = board
     selectedBoardId = chosen?.id ?? null
     viewMode = chosen ? 'board' : 'list'
     showIssues(chosen ? lastJql : MY_OPEN_ISSUES)

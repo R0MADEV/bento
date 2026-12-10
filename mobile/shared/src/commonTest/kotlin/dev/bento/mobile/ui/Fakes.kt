@@ -144,8 +144,10 @@ class FakeJira(
         return view
     }
 
+    /** As the daemon: the choice is what the accounts say from then on. */
     override suspend fun choose(account: String, board: JiraBoard?) {
         choices += account to board
+        accounts = accounts.map { it.copy(board = if (it.id == account) board else it.board, last = it.id == account) }
     }
 
     override suspend fun issue(account: String, key: String): JiraIssueView {

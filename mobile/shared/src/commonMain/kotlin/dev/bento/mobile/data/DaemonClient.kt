@@ -46,6 +46,17 @@ internal data class Opened(val id: String)
 
 private const val CONNECT_TIMEOUT_MS = 8_000L
 
+/** Whether the daemon at [pairing] answers to it, by asking once for its terminals; the
+ *  client that asks is let go after, whatever the answer. */
+suspend fun reaches(pairing: Pairing, engine: HttpClientEngine? = null) {
+    val client = DaemonClient(pairing, engine)
+    try {
+        client.list()
+    } finally {
+        client.close()
+    }
+}
+
 /** The daemon's HTTP API and terminal sockets, as the [Terminals] and [TerminalConnector]
  *  the screens use. The engine is the platform's unless one is given (the tests'). */
 class DaemonClient(private val pairing: Pairing, engine: HttpClientEngine? = null) : Terminals, Tasks, Jira, TerminalConnector {

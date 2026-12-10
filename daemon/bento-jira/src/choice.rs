@@ -38,22 +38,18 @@ pub fn board_in(path: &Path, account: &str) -> Option<AgileBoard> {
 }
 
 /// `account` is now the one in use, showing `board` (None: its open issues).
-/// Written to a sibling file and renamed over the old one, so a client that
-/// reads meanwhile never sees half of it.
+/// Every client writes this file, so the change is made from what is on disk
+/// with the others waiting, and lands whole (`bento_core::atomic::update`).
 pub fn choose_in(path: &Path, account: &str, board: Option<&AgileBoard>) -> Result<(), String> {
-    let mut choice = read_in(path);
-    choice.account = Some(account.to_string());
-    match board {
-        Some(board) => choice.boards.insert(account.to_string(), board.clone()),
-        None => choice.boards.remove(account),
-    };
-    let raw = serde_json::to_string_pretty(&choice).map_err(|e| e.to_string())?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let sibling = path.with_extension("json.tmp");
-    std::fs::write(&sibling, raw).map_err(|e| e.to_string())?;
-    std::fs::rename(&sibling, path).map_err(|e| e.to_string())
+    bento_core::atomic::update(path, |raw| {
+        let mut choice: Choice = serde_json::from_str(raw).unwrap_or_default();
+        choice.account = Some(account.to_string());
+        match board {
+            Some(board) => choice.boards.insert(account.to_string(), board.clone()),
+            None => choice.boards.remove(account),
+        };
+        serde_json::to_string_pretty(&choice).map_err(|e| e.to_string())
+    })
 }
 
 pub fn last_account() -> Option<String> {
@@ -123,5 +119,26 @@ mod tests {
         std::fs::write(&path, "not json").unwrap();
 
         assert_eq!(last_account_in(&path), None);
+    }
+
+    /// The desktop, the CLI and the phone (through the daemon) choose at the
+    /// same time: each one's board is kept, none wipes the others.
+    #[test]
+    fn choices_made_at_the_same_time_are_all_kept() {
+        let dir = scratch();
+        let path = dir.path().join("jira-choice.json");
+        let writers: Vec<_> = (0..8u64)
+            .map(|n| {
+                let path = path.clone();
+                std::thread::spawn(move || choose_in(&path, &format!("acct-{n}"), Some(&AgileBoard { id: n, name: format!("b{n}") })))
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap().expect("every choice is saved");
+        }
+
+        for n in 0..8u64 {
+            assert_eq!(board_in(&path, &format!("acct-{n}")).map(|board| board.id), Some(n));
+        }
     }
 }
