@@ -14,13 +14,14 @@ import type { BulkReport } from '../../generated/bindings/BulkReport'
 
 export type { JiraAccount, JiraIssue, IssueDetail, JiraComment, JiraTransition, AgileBoard, AgileColumn, BoardLane, LaneTarget, JiraAssignee, NewIssue, BulkReport }
 
-/** Issues assigned to me that aren't done yet, most recently updated first. */
-export const MY_OPEN_ISSUES = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC'
+/** No query: the account's open issues, as the core words that search
+ * (`bento_jira::client::MY_OPEN_ISSUES`). */
+export const MY_OPEN_ISSUES = null
 
 /** The Jira calls the panel makes, bound to whichever account is active. The
  * shared core (`bento_jira`) does the talking to Jira; this only forwards. */
 export interface JiraClient {
-  searchIssues: (jql: string) => Promise<JiraIssue[]>
+  searchIssues: (jql: string | null) => Promise<JiraIssue[]>
   fetchIssueDetail: (key: string) => Promise<IssueDetail>
   fetchComments: (key: string) => Promise<JiraComment[]>
   addComment: (key: string, body: string) => Promise<void>

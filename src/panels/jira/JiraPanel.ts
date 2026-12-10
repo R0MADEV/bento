@@ -89,7 +89,8 @@ export function createJiraPanel(): { element: HTMLElement } {
   // ---- shared helpers ----
 
   let viewMode: 'list' | 'board' = 'board'
-  let lastJql = MY_OPEN_ISSUES
+  // The query shown; none is the account's open issues (the core's search).
+  let lastJql: string | null = MY_OPEN_ISSUES
   let cachedIssues: JiraIssue[] = []
   let agileBoards: AgileBoard[] = []
   let selectedBoardId: number | null = null
@@ -122,7 +123,7 @@ export function createJiraPanel(): { element: HTMLElement } {
   const { fetchAgileBoards, fetchBoardColumns, fetchBoardIssues } = jira
 
   // ---- issue list / board ----
-  const showIssues = (jql = lastJql): void => {
+  const showIssues = (jql: string | null = lastJql): void => {
     lastJql = jql
     if (!activeAccount) return
 
@@ -147,7 +148,7 @@ export function createJiraPanel(): { element: HTMLElement } {
 
     const search = document.createElement('input')
     search.className = 'jira-search'
-    search.value = jql
+    search.value = jql ?? ''
     search.placeholder = i18nT('jira.jqlPlaceholder')
 
     const headerEl = detailHeader(
@@ -179,7 +180,7 @@ export function createJiraPanel(): { element: HTMLElement } {
       }
     }
 
-    const loadList = async (q: string): Promise<void> => {
+    const loadList = async (q: string | null): Promise<void> => {
       content.replaceChildren(note(i18nT('common.loading')))
       try {
         renderContent(await searchIssues(q))

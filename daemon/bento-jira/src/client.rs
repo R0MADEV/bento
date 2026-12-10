@@ -20,6 +20,13 @@ const ERROR_BODY_CHARS: usize = 300;
 /// Issues assigned to me that aren't done yet, most recently updated first.
 pub const MY_OPEN_ISSUES: &str = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
 
+/// The query a client asked for, or — none or a blank one — the account's own
+/// open issues, so no client keeps a copy of that query.
+pub fn query_or_mine(jql: Option<&str>) -> &str {
+    let asked = jql.filter(|query| !query.trim().is_empty());
+    asked.unwrap_or(MY_OPEN_ISSUES)
+}
+
 /// The issue a task's branch names, as its row shows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -409,6 +416,13 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn no_query_is_the_account_s_open_issues() {
+        assert_eq!(super::query_or_mine(None), super::MY_OPEN_ISSUES);
+        assert_eq!(super::query_or_mine(Some("  ")), super::MY_OPEN_ISSUES);
+        assert_eq!(super::query_or_mine(Some("project = KAN")), "project = KAN");
+    }
+
     use super::*;
 
     #[test]

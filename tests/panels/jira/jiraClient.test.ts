@@ -39,6 +39,8 @@ describe('the account binding', () => {
 describe('each call goes to its core command with the active account', () => {
   const cases: Array<[string, (c: ReturnType<typeof client>) => Promise<unknown>, string, Record<string, unknown>]> = [
     ['search', c => c.searchIssues('jql'), 'jira_search', { jql: 'jql' }],
+    // No query is the core's own (`bento_jira::client::MY_OPEN_ISSUES`).
+    ['my open issues', c => c.searchIssues(null), 'jira_search', { jql: null }],
     ['detail', c => c.fetchIssueDetail('K-1'), 'jira_issue_detail', { key: 'K-1' }],
     ['comments', c => c.fetchComments('K-1'), 'jira_comments', { key: 'K-1' }],
     ['add comment', c => c.addComment('K-1', 'hi'), 'jira_add_comment', { key: 'K-1', body: 'hi' }],

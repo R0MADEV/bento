@@ -24,8 +24,9 @@ pub fn jira_account_delete(id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn jira_search(account_id: String, jql: String) -> Result<Vec<Issue>, String> {
-    client::client_for(&account_id)?.search(&jql).await
+/// No query is the account's open issues (`client::query_or_mine`).
+pub async fn jira_search(account_id: String, jql: Option<String>) -> Result<Vec<Issue>, String> {
+    client::client_for(&account_id)?.search(client::query_or_mine(jql.as_deref())).await
 }
 
 #[tauri::command]
