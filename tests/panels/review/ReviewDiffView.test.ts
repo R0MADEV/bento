@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 
 // The core's answer to `review_file_filter` (`bento_review::file_filter`),
 // what the Tauri command returns for these files.
-function coreFileFilter(args: { files: Array<{ status: string; commented: boolean }>; filter: string }) {
+function coreFileFilter(args: { files: Array<{ status: string; commented: boolean; path?: string }>; filter: string; search?: string }) {
   const kind = (status: string) => {
     if (status.startsWith('A')) return 'A'
     if (status.startsWith('D')) return 'D'
@@ -18,10 +18,12 @@ function coreFileFilter(args: { files: Array<{ status: string; commented: boolea
   }
   const passes = (filter: string, f: { status: string; commented: boolean }) =>
     filter === 'all' || (filter === 'commented' ? f.commented : kind(f.status) === filter)
-  const count = (filter: string) => args.files.filter(f => passes(filter, f)).length
-  const counts = { all: args.files.length, added: count('A'), modified: count('M'), deleted: count('D'), commented: count('commented') }
+  const needle = (args.search ?? '').trim().toLowerCase()
+  const found = args.files.flatMap((f, index) => (f.path ?? '').toLowerCase().includes(needle) ? [index] : [])
+  const count = (filter: string) => found.filter(index => passes(filter, args.files[index])).length
+  const counts = { all: found.length, added: count('A'), modified: count('M'), deleted: count('D'), commented: count('commented') }
   const filter = args.filter === 'commented' && counts.commented === 0 ? 'all' : args.filter
-  const shown = args.files.flatMap((f, index) => passes(filter, f) ? [index] : [])
+  const shown = found.filter(index => passes(filter, args.files[index]))
   return { shown, counts, filter }
 }
 
@@ -427,6 +429,18 @@ describe('applyVisibility', () => {
     const [a, b] = [...h.dom.diffView.querySelectorAll<HTMLElement>('.review-file-detail')]
     expect(a.classList.contains('hidden')).toBe(true)
     expect(b.classList.contains('hidden')).toBe(false)
+  })
+
+  it('counts the filters over what the search finds, as the cli and the phone do', async () => {
+    setup()
+    const h = makeHarness({ lastFiles: [makeFile({ file: 'src/a.ts' }), makeFile({ file: 'src/b.ts' })] })
+    const view = buildReviewDiffView(h.dom, h.state)
+    view.renderFiles()
+    h.dom.diffSearchInput.value = 'b.ts'
+    view.applyVisibility()
+    await settle()
+    expect(mocks.invoke).toHaveBeenCalledWith('review_file_filter', expect.objectContaining({ search: 'b.ts' }))
+    expect(h.dom.filterBar.textContent).toContain('All 1')
   })
 
   it('re-applies visibility automatically when the search input fires', async () => {

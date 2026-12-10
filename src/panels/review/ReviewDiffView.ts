@@ -272,8 +272,8 @@ export function buildReviewDiffView(dom: ReviewDiffDom, state: ReviewDiffState):
     const turn = ++filterTurn
     const lastFiles = state.getLastFiles()
     const commentedPaths = new Set(state.getExistingComments().map(c => c.path))
-    const files = lastFiles.map(f => ({ status: f.state, commented: commentedPaths.has(f.file) }))
-    const result = await filterReviewFiles(files, state.getFileTypeFilter()).catch(() => null)
+    const files = lastFiles.map(f => ({ status: f.state, commented: commentedPaths.has(f.file), path: f.file }))
+    const result = await filterReviewFiles(files, state.getFileTypeFilter(), diffSearchInput.value).catch(() => null)
     // A failed or malformed answer leaves the files as they are shown.
     if (turn !== filterTurn || !Array.isArray(result?.shown)) return
     if (result.filter !== state.getFileTypeFilter()) state.setFileTypeFilter(result.filter)
@@ -282,13 +282,10 @@ export function buildReviewDiffView(dom: ReviewDiffDom, state: ReviewDiffState):
   }
   const applyVisibility = (): void => { void refreshFilters() }
 
+  // What to show is the core's answer, the search included.
   const paintVisibility = (shown: Set<string | undefined>): void => {
-    const q = diffSearchInput.value.toLowerCase()
     diffView.querySelectorAll<HTMLElement>('.review-file-detail').forEach(el => {
-      const filename = el.dataset.filename ?? ''
-      const failsFilter = !shown.has(filename)
-      const failsSearch = q !== '' && !filename.toLowerCase().includes(q)
-      el.classList.toggle('hidden', failsFilter || failsSearch)
+      el.classList.toggle('hidden', !shown.has(el.dataset.filename ?? ''))
     })
   }
 

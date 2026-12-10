@@ -243,11 +243,13 @@ function isViewed(path){return reviewViewed.includes(path)}
 // What each filter shows and how many it has is decided by the daemon
 // (`bento_review::file_filter`), the same rule as the desktop and the cli.
 const FILTER_COUNT={all:'all',A:'added',M:'modified',D:'deleted'};
-async function filterFiles(files,filter){
+// The status filter and the search box, by the daemon's rule
+// (`bento_review::file_filter`): counts over what the search finds.
+async function filterFiles(files,filter,search){
   const res=await fetch('/api/review/file_filter'+q,{
     method:'POST',
     headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({files:files.map(f=>({status:f.status||'M'})),filter}),
+    body:JSON.stringify({files:files.map(f=>({status:f.status||'M',path:f.path||''})),filter,search}),
   });
   if(!res.ok)throw new Error('file_filter '+res.status);
   return res.json();
@@ -260,14 +262,6 @@ function setFileFilter(filter){
     btn.classList.toggle('active',btn.dataset.filter===filter);
   // Without asking for the list again: it's the same one, only another part is shown.
   renderFiles();
-}
-
-// The ones that pass the search box, whatever their status. The chip counts
-// are counted over this so they match the list below.
-function searchedFiles(){
-  const needle=(document.getElementById('rv-files-search')?.value||'').trim().toLowerCase();
-  if(!needle)return reviewFiles;
-  return reviewFiles.filter(f=>(f.path||'').toLowerCase().includes(needle));
 }
 
 // By folder, with the same rule as the cli tree: the folder is everything
@@ -299,9 +293,9 @@ async function renderFiles(){
   const turn=++filesTurn;
   const el=document.getElementById('rv-files-list');
   const base=document.getElementById('rv-files-base').value.trim();
-  const searched=searchedFiles();
+  const search=document.getElementById('rv-files-search')?.value||'';
   // Without an answer from the daemon nothing is filtered: better to see everything than nothing.
-  const filtered=await filterFiles(searched,fileFilter).catch(()=>null);
+  const filtered=await filterFiles(reviewFiles,fileFilter,search).catch(()=>null);
   if(turn!==filesTurn)return;
   // How many of each kind there are, like the desktop: switching chips blindly doesn't
   // tell whether there is nothing in that status or the filter ate the list.
@@ -310,10 +304,10 @@ async function renderFiles(){
     btn.textContent=btn.dataset.label+' '+count;
   }
   document.getElementById('rv-files-count').textContent=
-    searched.filter(f=>isViewed(f.path)).length+'/'+reviewFiles.length;
+    reviewFiles.filter(f=>isViewed(f.path)).length+'/'+reviewFiles.length;
   if(!reviewFiles.length){el.innerHTML='<div class="empty">Sin cambios respecto a <strong>'+esc(base)+'</strong>.</div>';return}
 
-  const shown=filtered?filtered.shown.map(i=>searched[i]):searched;
+  const shown=filtered?filtered.shown.map(i=>reviewFiles[i]):reviewFiles;
   if(!shown.length){el.innerHTML='<div class="empty">Ningún fichero con ese estado.</div>';return}
   // Without an answer from the daemon, the flat list shows rather than nothing.
   const tree=fileTree?await treeOf(shown).catch(()=>null):null;

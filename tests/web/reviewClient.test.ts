@@ -447,7 +447,7 @@ describe('the phone single-column diff', () => {
 describe('the phone file list', () => {
   function loadRunWithFiles() {
     return loadRun() as unknown as {
-      filterFiles: (files: Array<{ status?: string }>, filter: string) => Promise<unknown>
+      filterFiles: (files: Array<{ status?: string; path?: string }>, filter: string, search: string) => Promise<unknown>
       isViewed: (path: string) => boolean
       reviewViewed: string[]
     }
@@ -459,10 +459,11 @@ describe('the phone file list', () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(answer)))
     vi.stubGlobal('fetch', fetchMock)
 
-    expect(await client.filterFiles([{ status: 'D' }, { status: 'R100' }], 'M')).toEqual(answer)
+    expect(await client.filterFiles([{ status: 'D', path: 'a.ts' }, { status: 'R100', path: 'b.ts' }], 'M', 'b')).toEqual(answer)
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toContain('/api/review/file_filter')
-    expect(JSON.parse(String(init.body))).toEqual({ files: [{ status: 'D' }, { status: 'R100' }], filter: 'M' })
+    // The search goes too: the counts are over what it finds, as in the other two.
+    expect(JSON.parse(String(init.body))).toEqual({ files: [{ status: 'D', path: 'a.ts' }, { status: 'R100', path: 'b.ts' }], filter: 'M', search: 'b' })
   })
 
   it('knows which files are already reviewed', () => {

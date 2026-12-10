@@ -17,6 +17,9 @@ pub struct FilterBody {
     pub files: Vec<FilterFile>,
     #[serde(default)]
     pub filter: FileFilter,
+    /// What was typed in the search box; none finds every file.
+    #[serde(default)]
+    pub search: String,
 }
 
 pub async fn file_filter_handler(
@@ -27,7 +30,7 @@ pub async fn file_filter_handler(
     if !authorized(&state, &auth) {
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
-    Json(filter(&body.files, body.filter)).into_response()
+    Json(filter(&body.files, body.filter, &body.search)).into_response()
 }
 
 #[cfg(test)]
@@ -55,6 +58,14 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(answer["shown"], serde_json::json!([1]), "a rename is a modification");
         assert_eq!(answer["counts"]["all"], 3);
+    }
+
+    #[tokio::test]
+    async fn the_page_searches_through_the_daemon_too() {
+        let files = serde_json::json!([{ "status": "A", "path": "src/a.rs" }, { "status": "A", "path": "docs/b.md" }]);
+        let (_, answer) = call(Some("secret"), serde_json::json!({ "files": files, "search": "SRC" })).await;
+        assert_eq!(answer["shown"], serde_json::json!([0]));
+        assert_eq!(answer["counts"]["all"], 1, "counted over what the search finds");
     }
 
     #[tokio::test]

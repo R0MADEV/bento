@@ -25,25 +25,33 @@ impl ReviewState {
     /// filtered branches and text but not this, so with ninety files there
     /// was no way to reach one by its name.
     pub(super) fn visible_files(&self) -> Vec<&Value> {
-        let searched = self.searched_files();
-        let filtered = file_filter::filter(&self.filter_input(&searched), self.file_filter);
+        let filtered = self.filtered_files();
         let mut visible = Vec::new();
         for &index in &filtered.shown {
-            let Some(file) = searched.get(index as usize) else { continue };
-            visible.push(*file);
+            let Some(file) = self.files.get(index as usize) else { continue };
+            visible.push(file);
         }
         visible
     }
 
-    /// The files as the filters see them: their status, and whether a
-    /// comment is on them.
-    fn filter_input(&self, files: &[&Value]) -> Vec<file_filter::FilterFile> {
+    /// What the status filter and the search let through, by the core's rule
+    /// (`bento_review::file_filter`), the one the desktop and the phone use.
+    fn filtered_files(&self) -> file_filter::FilteredFiles {
+        file_filter::filter(&self.filter_input(), self.file_filter, &self.file_search)
+    }
+
+    /// The files as the filters see them: their status, their path, and
+    /// whether a comment is on them.
+    fn filter_input(&self) -> Vec<file_filter::FilterFile> {
         let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-        let commented: std::collections::HashSet<String> = self.inline_comments.iter().map(|comment| text(comment, "path")).collect();
+        let mut commented = std::collections::HashSet::new();
+        for comment in &self.inline_comments {
+            commented.insert(text(comment, "path"));
+        }
         let mut input = Vec::new();
-        for file in files {
-            let commented = commented.contains(&text(file, "path"));
-            input.push(file_filter::FilterFile { status: text(file, "status"), commented });
+        for file in &self.files {
+            let path = text(file, "path");
+            input.push(file_filter::FilterFile { status: text(file, "status"), commented: commented.contains(&path), path });
         }
         input
     }
@@ -54,26 +62,11 @@ impl ReviewState {
         super::format::next_filter(self.file_filter, &offered)
     }
 
-    /// The ones that pass the search, whatever their status.
-    fn searched_files(&self) -> Vec<&Value> {
-        let needle = self.file_search.to_lowercase();
-        let mut searched = Vec::new();
-        for file in &self.files {
-            let path = file.get("path").and_then(Value::as_str).unwrap_or("");
-            let is_found = needle.is_empty() || path.to_lowercase().contains(&needle);
-            if !is_found {
-                continue;
-            }
-            searched.push(file);
-        }
-        searched
-    }
-
     /// How many files there are of each kind, for the four filters the
     /// desktop always shows above the list. Counts over what passes the
     /// search: otherwise the numbers don't match the list below.
     pub(super) fn filter_counts(&self) -> Vec<(FileFilter, usize)> {
-        let counts = file_filter::counts(&self.filter_input(&self.searched_files()));
+        let counts = self.filtered_files().counts;
         let count = |filter: FileFilter| match filter {
             FileFilter::All => counts.all,
             FileFilter::Added => counts.added,

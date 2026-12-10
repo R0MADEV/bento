@@ -22,7 +22,8 @@ pub enum FileFilter {
     Commented,
 }
 
-/// A file as the filters see it: its git status and whether it has comments.
+/// A file as the filters see it: its git status, whether it has comments and
+/// its path, which the search box matches.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
@@ -30,6 +31,8 @@ pub struct FilterFile {
     pub status: String,
     #[serde(default)]
     pub commented: bool,
+    #[serde(default)]
+    pub path: String,
 }
 
 /// How many files each filter has.
@@ -94,15 +97,33 @@ pub fn offered(counts: &FilterCounts) -> Vec<FileFilter> {
     filters
 }
 
-pub fn filter(files: &[FilterFile], by: FileFilter) -> FilteredFiles {
-    let counts = counts(files);
+/// Whether a file's path has what was typed in the search box, ignoring case
+/// and the spaces around it. Nothing typed finds every file.
+pub fn found_by(search: &str, file: &FilterFile) -> bool {
+    let needle = search.trim().to_lowercase();
+    needle.is_empty() || file.path.to_lowercase().contains(&needle)
+}
+
+/// The files `by` and the search let through, by index into `files`. The
+/// counts are over what the search finds, so they match the list shown.
+pub fn filter(files: &[FilterFile], by: FileFilter, search: &str) -> FilteredFiles {
+    let mut found = Vec::new();
+    let mut searched = Vec::new();
+    for (index, file) in files.iter().enumerate() {
+        if !found_by(search, file) {
+            continue;
+        }
+        found.push(index as u32);
+        searched.push(file.clone());
+    }
+    let counts = counts(&searched);
     let by = if offered(&counts).contains(&by) { by } else { FileFilter::All };
     let mut shown = Vec::new();
-    for (index, file) in files.iter().enumerate() {
+    for (position, file) in searched.iter().enumerate() {
         if !passes(by, file) {
             continue;
         }
-        shown.push(index as u32);
+        shown.push(found[position]);
     }
     FilteredFiles { shown, counts, filter: by }
 }
@@ -112,7 +133,21 @@ mod tests {
     use super::*;
 
     fn file(status: &str, commented: bool) -> FilterFile {
-        FilterFile { status: status.into(), commented }
+        FilterFile { status: status.into(), commented, path: String::new() }
+    }
+
+    fn at(path: &str, status: &str) -> FilterFile {
+        FilterFile { status: status.into(), commented: false, path: path.into() }
+    }
+
+    #[test]
+    fn the_search_narrows_the_files_and_the_counts_follow_it() {
+        // Counted over what passes the search, so the numbers match the list.
+        let files = [at("src/Main.rs", "M"), at("docs/readme.md", "A"), at("src/lib.rs", "A")];
+        let found = filter(&files, FileFilter::Added, "  SRC/ ");
+        assert_eq!(found.shown, [2], "indices into the files given");
+        assert_eq!(found.counts, FilterCounts { all: 2, added: 1, modified: 1, deleted: 0, commented: 0 });
+        assert_eq!(filter(&files, FileFilter::All, "").shown, [0, 1, 2], "no search, every file");
     }
 
     #[test]
@@ -127,11 +162,11 @@ mod tests {
     #[test]
     fn each_filter_lets_through_its_files_and_counts_them_all() {
         let files = [file("A", false), file("M", true), file("R100", false), file("D", true)];
-        assert_eq!(filter(&files, FileFilter::All).shown, [0, 1, 2, 3]);
-        assert_eq!(filter(&files, FileFilter::Added).shown, [0]);
-        assert_eq!(filter(&files, FileFilter::Modified).shown, [1, 2]);
-        assert_eq!(filter(&files, FileFilter::Deleted).shown, [3]);
-        assert_eq!(filter(&files, FileFilter::Commented).shown, [1, 3]);
+        assert_eq!(filter(&files, FileFilter::All, "").shown, [0, 1, 2, 3]);
+        assert_eq!(filter(&files, FileFilter::Added, "").shown, [0]);
+        assert_eq!(filter(&files, FileFilter::Modified, "").shown, [1, 2]);
+        assert_eq!(filter(&files, FileFilter::Deleted, "").shown, [3]);
+        assert_eq!(filter(&files, FileFilter::Commented, "").shown, [1, 3]);
         assert_eq!(counts(&files), FilterCounts { all: 4, added: 1, modified: 2, deleted: 1, commented: 2 });
     }
 
@@ -139,7 +174,7 @@ mod tests {
     fn with_comments_is_offered_only_while_a_file_has_one() {
         let plain = [file("A", false)];
         assert_eq!(offered(&counts(&plain)), [FileFilter::All, FileFilter::Added, FileFilter::Modified, FileFilter::Deleted]);
-        let filtered = filter(&plain, FileFilter::Commented);
+        let filtered = filter(&plain, FileFilter::Commented, "");
         assert_eq!((filtered.filter, filtered.shown), (FileFilter::All, vec![0]), "gone, it is all");
         assert_eq!(offered(&counts(&[file("A", true)])).last(), Some(&FileFilter::Commented));
     }

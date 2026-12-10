@@ -113,11 +113,12 @@ pub async fn review_default_base(cwd: String) -> String {
     tauri::async_runtime::spawn_blocking(move || bento_review::branches::review_base(&cwd)).await.unwrap_or_default()
 }
 
-/// Which of a review's files a filter shows, and every filter's count: the
-/// rule the CLI and the phone filter by too.
+/// Which of a review's files a filter and the search show, and every
+/// filter's count over what the search finds: the rule the CLI and the phone
+/// filter by too.
 #[tauri::command]
-pub fn review_file_filter(files: Vec<bento_review::file_filter::FilterFile>, filter: bento_review::file_filter::FileFilter) -> bento_review::file_filter::FilteredFiles {
-    bento_review::file_filter::filter(&files, filter)
+pub fn review_file_filter(files: Vec<bento_review::file_filter::FilterFile>, filter: bento_review::file_filter::FileFilter, search: Option<String>) -> bento_review::file_filter::FilteredFiles {
+    bento_review::file_filter::filter(&files, filter, search.as_deref().unwrap_or_default())
 }
 
 /// A review's files grouped by folder: the tree the CLI and the phone draw too.
