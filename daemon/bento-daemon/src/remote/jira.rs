@@ -254,6 +254,8 @@ fn issue_answer(header: Option<TaskIssue>, read: Result<(IssueDetail, Vec<Commen
     let Some(header) = header else {
         return refused(StatusCode::NOT_FOUND, "no such issue");
     };
+    // Only those that lead somewhere else, as every client offers them.
+    let transitions = bento_jira::transition::offered(&transitions, &header.status_name);
     Json(IssueView::of(header, detail, comments, transitions)).into_response()
 }
 
@@ -388,6 +390,23 @@ mod tests {
         let view = IssueView::of(header, detail, comments, transitions);
 
         assert_eq!(serde_json::to_value(view).unwrap(), contract("jira-issue.json"));
+    }
+
+    /// Only the transitions that lead somewhere else, as the desktop and the
+    /// CLI offer them (`bento_jira::transition::offered`).
+    #[tokio::test]
+    async fn an_issue_offers_no_transition_to_the_status_it_is_in() {
+        let header = TaskIssue { key: "K-1".into(), status_name: "In Progress".into(), ..TaskIssue::default() };
+        let to = |name: &str| Transition { id: name.into(), name: name.into(), to_id: name.into(), to_name: name.into(), to_category: String::new() };
+        let answer = issue_answer(Some(header), Ok((IssueDetail::default(), Vec::new(), vec![to("In Progress"), to("Done")])));
+
+        let bytes = axum::body::to_bytes(answer.into_body(), usize::MAX).await.expect("body");
+        let view: Value = serde_json::from_slice(&bytes).expect("json");
+        let mut offered = Vec::new();
+        for transition in view["transitions"].as_array().expect("transitions") {
+            offered.push(transition["toName"].as_str().unwrap_or_default().to_string());
+        }
+        assert_eq!(offered, ["Done"]);
     }
 
     #[test]
