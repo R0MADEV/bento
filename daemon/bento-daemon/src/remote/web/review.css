@@ -187,6 +187,7 @@
 .sh-string { color: #9ece6a; }
 .sh-comment { color: #565f89; font-style: italic; }
 .sh-number { color: #ff9e64; }
+.sh-title { color: #7aa2f7; }
 /* El número de línea: tenue y sin poder seleccionarse, que estorba al copiar. */
 .dl-no { display: inline-block; width: 42px; margin-right: 8px; text-align: right; color: var(--dim); opacity: .5; user-select: none; }
 

@@ -421,6 +421,14 @@ describe('el diff en una columna del móvil', () => {
     expect(document.querySelector('.dl-del .dl-no')?.textContent).toBe('')
   })
 
+  it('colorea con los tokens que manda el daemon, los mismos que el cli y el móvil', () => {
+    // `zap` is no keyword the page would know: only the daemon's tokens say so.
+    const tokened = { ...line('added', null, 4, 'zap x'), tokens: [{ kind: 'keyword', text: 'zap' }, { kind: 'plain', text: ' x' }] }
+    document.body.innerHTML = loadLines().renderLines([tokened])
+    expect(document.querySelector('.sh-keyword')?.textContent).toBe('zap')
+    expect(document.querySelector<HTMLElement>('[data-line]')?.textContent).toContain('zap x')
+  })
+
   it('sin cabecera de git ancla al fichero que se está viendo', () => {
     document.body.innerHTML = loadLines().renderLines([line('added', null, 3, 'x', '')], 'otro.ts')
 

@@ -143,45 +143,16 @@ function fmtDate(iso){
 }
 
 // ── Resaltado ────────────────────────────────────────────────────────────────
-// Las mismas palabras que el escritorio y la CLI, para que un fichero se lea
-// igual en los tres. Aquí no hay dónde meter una librería: los ficheros del
-// teléfono van embebidos en el daemon y sin empaquetador.
-const KW={
-  ts:'const let var function return if else for while class import export from default async await new this typeof null undefined true false void type interface enum extends implements public private protected readonly static abstract switch case break continue try catch finally throw delete in of instanceof',
-  rs:'fn let mut const struct enum impl trait use pub mod return if else for while match Some None Ok Err true false self Self super crate async await move where type ref loop break continue',
-  py:'def class return if else elif for while import from as with in not and or is None True False pass break continue try except finally raise yield async await lambda global nonlocal',
-  go:'func var const return if else for range go select case default break continue type struct interface import package nil true false defer make new len cap chan map switch',
-};
-const EXT_LANG={ts:'ts',tsx:'ts',js:'ts',jsx:'ts',mjs:'ts',cjs:'ts',rs:'rs',py:'py',go:'go'};
-
-function highlight(code, path){
-  const ext=(path||'').split('.').pop().toLowerCase();
-  const lang=EXT_LANG[ext];
-  if(!lang)return esc(code);
-  const words=new Set(KW[lang].split(' '));
-  const comment=lang==='py'?'#':'//';
-  let out='',i=0;
-  while(i<code.length){
-    if(code.startsWith(comment,i)){out+=`<span class="sh-comment">${esc(code.slice(i))}</span>`;break}
-    const c=code[i];
-    if(c==='"'||c==="'"||c==='`'){
-      let j=i+1;
-      while(j<code.length){ if(code[j]==='\\'){j+=2;continue} if(code[j]===c){j++;break} j++ }
-      out+=`<span class="sh-string">${esc(code.slice(i,j))}</span>`;i=j;continue;
-    }
-    if(c>='0'&&c<='9'){
-      let j=i;while(j<code.length&&/[\w.]/.test(code[j]))j++;
-      out+=`<span class="sh-number">${esc(code.slice(i,j))}</span>`;i=j;continue;
-    }
-    if(/[A-Za-z_$]/.test(c)){
-      let j=i;while(j<code.length&&/[\w$]/.test(code[j]))j++;
-      const word=code.slice(i,j);
-      out+=words.has(word)?`<span class="sh-keyword">${esc(word)}</span>`:esc(word);
-      i=j;continue;
-    }
-    out+=esc(c);i++;
+// El código de cada línea viene en tokens del daemon (`bento_syntax`), las
+// mismas palabras con las que colorean el cli y la app: aquí solo se pintan.
+function codeHtml(line){
+  if(!line.tokens||!line.tokens.length)return esc(line.text);
+  let html='';
+  for(const token of line.tokens){
+    const text=esc(token.text);
+    html+=token.kind==='plain'?text:`<span class="sh-${token.kind}">${text}</span>`;
   }
-  return out;
+  return html;
 }
 
 // El diff en una columna, con las líneas que numera el daemon
@@ -207,7 +178,7 @@ function renderLines(lines, path){
     const anchored=line.kind!=='removed';
     const at=anchored?` data-file="${esc(file)}" data-line="${line.newNo}"`:'';
     const no=anchored?String(line.newNo):'';
-    html+=`<span class="dl ${LINE_CLASS[line.kind]}"${at}><span class="dl-no">${no}</span>${esc(LINE_SIGN[line.kind])}${highlight(line.text,file)}</span>`;
+    html+=`<span class="dl ${LINE_CLASS[line.kind]}"${at}><span class="dl-no">${no}</span>${esc(LINE_SIGN[line.kind])}${codeHtml(line)}</span>`;
   }
   return html;
 }
@@ -232,7 +203,7 @@ function renderSplitRows(rows, path){
     const file=line.file||path||'';
     const no=side==='left'?line.oldNo:line.newNo;
     const at=anchor?` data-file="${esc(file)}" data-line="${no}"`:'';
-    return `<div class="split-cell split-${side}${extra}"${at}><span class="dl-no">${no}</span>${highlight(line.text,file)}</div>`;
+    return `<div class="split-cell split-${side}${extra}"${at}><span class="dl-no">${no}</span>${codeHtml(line)}</div>`;
   };
   const empty=side=>`<div class="split-cell split-${side} split-empty"></div>`;
   const rowHtml=({left,right})=>{
