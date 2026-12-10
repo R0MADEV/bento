@@ -26,6 +26,7 @@ import { takeRequestedProfile } from '../../core/terminal/profiles'
 import { askAi } from '../../ui/askAi'
 import type { PanelApi } from '../registry'
 import { correctPointerForZoom } from './zoomedPointer'
+import { copyOnSelect, pasteDroppedPaths } from './terminalClipboard'
 import 'xterm/css/xterm.css'
 
 const CWD_KEY = (id: string) => `bento.terminal.cwd.${id}`
@@ -319,37 +320,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     return () => { bellCallback = undefined }
   }
 
-  // Drag files/folders from Finder → paste shell-quoted paths at the cursor.
-  // Uses tauri://drag-drop (dragDropEnabled: true) to get real OS paths. Every
-  // terminal hears the drop, so only the one actually under the cursor takes it:
-  // agent terminals are stacked on the same rect (inactive ones just hidden), so
-  // a rect check let all of them paste. Hit testing skips hidden elements.
-  listenTo<{ paths: string[]; position: { x: number; y: number } }>('tauri://drag-drop', event => {
-    const { paths, position } = event.payload
-    if (!paths.length) return
-    const target = document.elementFromPoint(position.x, position.y)
-    const isOver = target !== null && root.contains(target)
-    if (!isOver) return
-    const quoted = paths.map(p =>
-      /[ "'\\$`!#&;()|<>]/.test(p) ? `'${p.replace(/'/g, "'\\''")}'` : p
-    )
-    invoke('pty_write', { id, data: quoted.join(' ') }).catch(() => {})
-  })
-
-  term.onSelectionChange(() => {
-    const sel = term.getSelection()
-    if (!sel) return
-    navigator.clipboard.writeText(sel).then(() => {
-      const existing = root.querySelector('.term-copy-toast')
-      if (existing) return
-      const toast = document.createElement('div')
-      toast.className = 'term-toast term-copy-toast'
-      toast.textContent = i18nT('terminal.copied')
-      root.appendChild(toast)
-      setTimeout(() => toast.remove(), 1500)
-    }).catch(() => {})
-  })
-
+  pasteDroppedPaths(listenTo, root, id)
+  copyOnSelect(term, root)
 
   term.attachCustomKeyEventHandler(e => {
     if (e.type !== 'keydown') return true

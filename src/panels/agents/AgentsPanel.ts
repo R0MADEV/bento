@@ -1,3 +1,5 @@
+import { agentSidebarRow } from './agentSidebarRow'
+import { dropLegacyHistory, loadHistory, readSavedSessions, saveHistory, writeSavedSessions, type SavedSession } from './agentStorage'
 import { t as i18nT } from '../../i18n'
 import { buildAgentRename } from './agentRename'
 import { buildSessionCapture } from './agentSessionCapture'
@@ -12,7 +14,7 @@ import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { buildResumeCmd } from './agentResume'
 import { agentLocation, applyRunningAgent, type RunningAgent } from './runningAgent'
 import { isDefaultAgentName, nextAgentName } from './agentName'
-import { scopeOfTask, shouldAdoptTerminal } from './terminalAdoption'
+import { scopeOfTask, shouldAdoptTerminal, slotsToDrop } from './terminalAdoption'
 
 const MAX_AGENTS = 20
 
@@ -28,16 +30,7 @@ export interface AgentsPanelOptions {
   task?: string
 }
 
-// herdr-style split: the small, critical resume metadata (agent list + session
-// refs) is persisted separately from the large, optional scrollback history, so
-// a huge/over-quota snapshot can never evict or corrupt the resume info.
-interface SavedSession { name: string; cwd: string; cmd?: string; sessionId?: string; ptyId?: string; configDir?: string }
 
-const STATUS_ICON: Record<string, string> = {
-  working: '●',
-  blocked: '◉',
-  idle: '○',
-}
 
 export interface AgentSlot {
   num: number
@@ -115,9 +108,6 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   }
 
   // Persists the agents in two stores (herdr-style):
-  //  1. resume metadata (name/cwd/cmd/sessionId) → localStorage. Tiny, always fits.
-  //  2. scrollback history → a file (agent_history), off the browser quota, so a
-  //     huge scrollback can never evict the resume list. Best-effort, async.
   // getSnapshot is expensive, so persistSessions() coalesces render-driven calls;
   // persistNow() flushes immediately for critical events (capture, dispose, unload).
   let persistTimer: ReturnType<typeof setTimeout> | undefined
@@ -135,13 +125,10 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
       ptyId: slot.ptyId,
       configDir: slot.configDir,
     }))
-    try { localStorage.setItem(sessionsKey, JSON.stringify(sessions)) }
-    catch { /* metadata is tiny; nothing we can do if even this fails */ }
-
-    const history = slots.map(slot => {
+    writeSavedSessions(sessionsKey, sessions)
+    saveHistory(storageScope, slots.map(slot => {
       try { return slot.handle.getSnapshot() } catch { return '' }
-    })
-    void invoke('agent_history_save', { scope: storageScope, content: JSON.stringify(history) }).catch(() => {})
+    }))
   }
   const persistSessions = () => {
     if (persistTimer || !initialized) return
@@ -220,68 +207,18 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
       const entry = entries[i]
       const slot = slots[i]
       if (!slot) continue
-      const isActive = i === activeIndex
-
-      const li = document.createElement('li')
-      li.className = `agents-sidebar-item${isActive ? ' active' : ''}${slot.exited ? ' exited' : ''}`
-      li.dataset.status = entry.status
-      const att = attention.get(entry.id)
-      if (att) li.dataset.attention = att
-
-      const icon = document.createElement('span')
-      icon.className = 'agents-sidebar-icon'
-      // Exited agents show a hollow marker; live ones use their status icon.
-      icon.textContent = slot.exited ? '✕' : (STATUS_ICON[entry.status] ?? '○')
-
-      const info = document.createElement('div')
-      info.className = 'agents-sidebar-info'
-
-      const nameRow = document.createElement('div')
-      nameRow.className = 'agents-sidebar-name-row'
-
-      const nameEl = document.createElement('span')
-      nameEl.className = 'agents-sidebar-name'
-      nameEl.textContent = slot.customName
-      nameEl.addEventListener('dblclick', e => {
-        e.stopPropagation()
-        startRename(slot, nameEl)
+      const li = agentSidebarRow({
+        name: slot.customName,
+        status: entry.status,
+        title: entry.title,
+        location: locationOf(slot, entry.title),
+        isActive: i === activeIndex,
+        exited: Boolean(slot.exited),
+        attention: attention.get(entry.id),
+        onRename: nameEl => startRename(slot, nameEl),
+        onClose: () => removeAgent(i),
+        onActivate: () => activateAgent(i),
       })
-
-      // Tooltip on the whole row: name + path (useful when name is truncated)
-      li.title = entry.title
-        ? `${slot.customName}\n${entry.title}`
-        : slot.customName
-
-      const closeBtn = document.createElement('button')
-      closeBtn.className = 'agents-sidebar-close'
-      closeBtn.textContent = '×'
-      closeBtn.title = i18nT('agents.closeAgent')
-      closeBtn.addEventListener('click', e => {
-        e.stopPropagation()
-        removeAgent(i)
-      })
-
-      if (att) {
-        const badge = document.createElement('span')
-        badge.className = 'agents-sidebar-badge'
-        badge.dataset.kind = att
-        const label = att === 'blocked' ? i18nT('agents.waitingForInput') : i18nT('agents.wantsAttention')
-        badge.title = label
-        badge.setAttribute('aria-label', label)
-        nameRow.append(nameEl, badge, closeBtn)
-      } else {
-        nameRow.append(nameEl, closeBtn)
-      }
-
-      const cwd = document.createElement('div')
-      cwd.className = 'agents-sidebar-cwd'
-      const location = locationOf(slot, entry.title)
-      cwd.textContent = location
-      cwd.title = location
-
-      info.append(nameRow, cwd)
-      li.append(icon, info)
-      li.addEventListener('click', () => activateAgent(i))
       cs.list.appendChild(li)
     }
   }
@@ -510,12 +447,8 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   // Restore previously open agents, or start with one fresh agent. Metadata comes
   // from localStorage (sync); scrollback comes from a file (async). A missing/
   // corrupt history just means agents restore without their old scrollback.
-  const savedSessions = (() => {
-    try { return JSON.parse(localStorage.getItem(sessionsKey) ?? '[]') as SavedSession[] }
-    catch { return [] }
-  })()
-  // One-time migration: drop the pre-file scrollback key from localStorage.
-  try { localStorage.removeItem(`${storageScope}.history`) } catch { /* ignore */ }
+  const savedSessions = readSavedSessions(sessionsKey)
+  dropLegacyHistory(storageScope)
 
   const restoreFrom = (history: string[]): void => {
     if (disposed) return
@@ -541,10 +474,7 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     // Agents are coming from the async history load — hide the empty state so it
     // doesn't flash, then restore once the scrollback file resolves.
     emptyMsg.hidden = true
-    invoke<string>('agent_history_load', { scope: storageScope })
-      .then(json => { try { return JSON.parse(json) as string[] } catch { return [] } })
-      .catch(() => [] as string[])
-      .then(restoreFrom)
+    void loadHistory(storageScope).then(restoreFrom)
   }
 
   // Adopt terminals created from mobile (or CLI) that the daemon knows about but
@@ -553,16 +483,7 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     if (!initialized) return
     try {
       const list = await invoke<Array<{ id: string; title: string; cwd: string; scope: string | null }>>('pty_list')
-      const daemonIds = new Set(list.map(t => t.id))
-
-      // Remove slots whose PTY is gone from the daemon:
-      // – always for mobile terminals (no session to resume)
-      // – for any slot already marked exited (PTY died, safe to clean up)
-      for (let i = slots.length - 1; i >= 0; i--) {
-        const slot = slots[i]
-        const isGone = !daemonIds.has(slot.ptyId)
-        if (isGone && (slot.ptyId.startsWith('pty-mobile-') || slot.exited)) removeAgent(i)
-      }
+      for (const index of slotsToDrop(slots, list)) removeAgent(index)
 
       // Adopt new terminals not yet tracked: general ones into the main hub,
       // a task's into that task's hub (see shouldAdoptTerminal).

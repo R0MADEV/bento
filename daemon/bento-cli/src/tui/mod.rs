@@ -25,6 +25,8 @@ mod switch;
 mod rail_filter;
 mod tasks;
 mod terminals;
+mod terminal_keys;
+mod terminal_session;
 
 use nav::{Routed, Tab};
 use switch::{enter, open_and_attach};
@@ -129,10 +131,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                 tokio::select! {
                     _ = terminals::Preview::changed(&mut preview) => {}
                     _ = refresh.tick() => {
-                        items = terminals::fetch_terminals().await.unwrap_or_default();
-                        if selected >= items.len() {
-                            selected = items.len().saturating_sub(1);
-                        }
+                        terminals::reload(&mut items, &mut selected).await;
                     }
                     maybe_event = events.next() => {
                         let Some(Ok(event)) = maybe_event else { continue };
@@ -334,10 +333,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             }
                             Event::Key(key) if terminals::is_detach_key(key) => {
                                 mode = Mode::List;
-                                items = terminals::fetch_terminals().await.unwrap_or_default();
-                                if selected >= items.len() {
-                                    selected = items.len().saturating_sub(1);
-                                }
+                                terminals::reload(&mut items, &mut selected).await;
                             }
                             // Reserved before the pty sees it, so a new agent
                             // can be opened without first going back.
@@ -401,21 +397,10 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             _ => {}
                         }
                     }
-                    Some(event) = session.events_rx.recv() => match event {
-                        terminals::SessionEvent::Output(bytes) => screen.feed(&bytes),
-                        // Applied in order: the output that follows was
-                        // painted for this size.
-                        terminals::SessionEvent::Size(rows, cols) => {
-                            session.shared = Some((rows, cols));
-                            screen.resize(rows, cols);
-                        }
-                    },
+                    Some(event) = session.events_rx.recv() => session.apply(event, screen),
                     _ = &mut session.exit_rx => {
                         mode = Mode::List;
-                        items = terminals::fetch_terminals().await.unwrap_or_default();
-                        if selected >= items.len() {
-                            selected = items.len().saturating_sub(1);
-                        }
+                        terminals::reload(&mut items, &mut selected).await;
                     }
                 }
             }

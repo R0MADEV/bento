@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(async (_cmd: string, _args?: unknown): Promise<unknown> => 'task:/r/wt') }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 
-import { scopeOfTask, shouldAdoptTerminal } from '../../../src/panels/agents/terminalAdoption'
+import { scopeOfTask, shouldAdoptTerminal, slotsToDrop } from '../../../src/panels/agents/terminalAdoption'
 
 describe('shouldAdoptTerminal', () => {
   const known = new Set(['pty-agent-mine'])
@@ -59,5 +59,24 @@ describe('scopeOfTask', () => {
     mocks.invoke.mockClear()
     expect(scopeOfTask()()).toBeNull()
     expect(mocks.invoke).not.toHaveBeenCalled()
+  })
+})
+
+describe('slotsToDrop', () => {
+  const listed = [{ id: 'pty-agent-live', scope: null }]
+
+  // A phone's shell has no session to resume, and an exited agent is already
+  // marked: once the daemon no longer has their terminal, they go.
+  it('drops a phone terminal or an exited one whose terminal is gone, last first', () => {
+    const slots = [
+      { ptyId: 'pty-mobile-1' },
+      { ptyId: 'pty-agent-live' },
+      { ptyId: 'pty-agent-gone', exited: true },
+    ]
+    expect(slotsToDrop(slots, listed)).toEqual([2, 0])
+  })
+
+  it('keeps a desktop agent whose terminal is gone but has not exited: it can be resumed', () => {
+    expect(slotsToDrop([{ ptyId: 'pty-agent-gone' }], listed)).toEqual([])
   })
 })

@@ -30,6 +30,19 @@ export function shouldAdoptTerminal(terminal: DaemonTerminal, knownIds: Set<stri
   return !terminal.id.startsWith(DESKTOP_AGENT_PREFIX)
 }
 
+// The slots whose terminal the daemon no longer has and that can go, last
+// first so they can be removed in that order: a phone's shell (no session to
+// resume) or one already marked exited. A desktop agent that just lost its
+// terminal stays, to be resumed.
+export function slotsToDrop(slots: Array<{ ptyId: string; exited?: boolean }>, listed: DaemonTerminal[]): number[] {
+  const daemonIds = new Set(listed.map(terminal => terminal.id))
+  return slots.flatMap((slot, index) => {
+    const isGone = !daemonIds.has(slot.ptyId)
+    const canGo = slot.ptyId.startsWith('pty-mobile-') || Boolean(slot.exited)
+    return isGone && canGo ? [index] : []
+  }).reverse()
+}
+
 // A task hub's scope as the daemon spells it (`bento_core::task_scope`), asked
 // once. The getter answers null until it arrives, and always without a task.
 export function scopeOfTask(task?: string): () => string | null {
