@@ -1,5 +1,7 @@
 package dev.bento.mobile.ui
 
+import dev.bento.mobile.domain.AgentSession
+import dev.bento.mobile.domain.Agents
 import dev.bento.mobile.domain.DaemonError
 import dev.bento.mobile.domain.DiffLine
 import dev.bento.mobile.domain.Jira
@@ -180,3 +182,21 @@ class FakeStore(var kept: Pairing? = null) : PairingStore {
 }
 
 fun terminal(id: String, title: String = "zsh") = Terminal(id = id, title = title, cwd = "/u/bento")
+
+class FakeAgents(var listed: List<AgentSession> = emptyList()) : Agents {
+    var failure: Exception? = null
+
+    /** Each resume asked for: agent and session. */
+    val resumed = mutableListOf<Pair<String, String>>()
+
+    override suspend fun sessions(task: String): List<AgentSession> {
+        failure?.let { throw it }
+        return listed
+    }
+
+    override suspend fun resume(task: String, agent: String, session: String): String {
+        failure?.let { throw it }
+        resumed += agent to session
+        return "pty-mobile-$session"
+    }
+}

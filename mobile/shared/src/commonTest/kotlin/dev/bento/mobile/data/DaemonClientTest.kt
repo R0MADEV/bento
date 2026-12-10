@@ -188,6 +188,29 @@ class DaemonClientTest {
     }
 
     @Test
+    fun aTasksAgentSessionsAreAskedForByItsFolder() = runTest {
+        val sessions = client { json("""[{"agent":"codex","id":"s-1","updatedAt":5}]""") }.sessions(task = "/u/bento-login")
+
+        assertEquals(listOf("s-1"), sessions.map { it.id })
+        assertEquals("/api/agents/sessions", requests.single().url.encodedPath)
+        assertEquals("/u/bento-login", requests.single().url.parameters["task"])
+    }
+
+    @Test
+    fun resumingASessionOpensATerminalAndIsSentOnce() = runTest {
+        val id = client { json("""{"id":"pty-mobile-7"}""") }.resume(task = "/u/bento-login", agent = "codex", session = "s-1")
+
+        assertEquals("pty-mobile-7", id)
+        val sent = requests.single()
+        assertEquals(HttpMethod.Post, sent.method)
+        assertEquals(listOf("/u/bento-login", "codex", "s-1"), listOf("task", "agent", "session").map { sent.url.parameters[it] })
+        // It may have opened already: a second one would open the agent twice.
+        requests.clear()
+        assertFailsWith<DaemonError.Unreachable> { client { throw IOException("unexpected end of stream") }.resume("/t", "codex", "s-1") }
+        assertEquals(1, requests.size)
+    }
+
+    @Test
     fun closingOneNamesItInThePath() = runTest {
         client { respond("", HttpStatusCode.NoContent) }.close("pty/1")
 

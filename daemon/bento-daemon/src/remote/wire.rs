@@ -141,6 +141,15 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_s_sessions_have_the_contract_shape() {
+        let sessions = [
+            bento_sessions::Session { agent: "claude".into(), id: "d20b7ada-88c8-4ee7-b4f1-78de4afbfe8c".into(), updated_at: 1_796_900_000_000 },
+            bento_sessions::Session { agent: "codex".into(), id: "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b".into(), updated_at: 1_796_800_000_000 },
+        ];
+        assert_eq!(serde_json::to_value(sessions).unwrap(), contract("agent-sessions.json"));
+    }
+
+    #[test]
     fn an_opened_terminal_answers_with_its_id() {
         let opened = Opened { id: "pty-mobile-1a2b3c4d".into() };
         assert_eq!(serde_json::to_value(opened).unwrap(), contract("opened.json"));

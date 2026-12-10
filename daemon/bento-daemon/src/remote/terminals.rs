@@ -175,7 +175,7 @@ pub(super) async fn new_terminal(
     }
 }
 
-fn uuid_v4() -> String {
+pub(super) fn uuid_v4() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     let t = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
     format!("{:08x}", t)

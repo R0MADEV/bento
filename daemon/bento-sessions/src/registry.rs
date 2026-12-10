@@ -165,19 +165,39 @@ pub fn verified_resume_line(record: &AgentRecord) -> Option<String> {
     resume_line(&record.agent, resumable_session(record), record.config_dir.as_deref())
 }
 
+/// Why a session asked for by its id cannot be resumed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResumeRefusal {
+    /// Not a plain id: it would end up on a command line.
+    InvalidId,
+    /// An agent Bento does not know how to resume.
+    UnknownAgent,
+    /// The agent has no session saved with that id.
+    NotSaved,
+}
+
+impl std::fmt::Display for ResumeRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let why = match self {
+            ResumeRefusal::InvalidId => "id de sesión inválido",
+            ResumeRefusal::UnknownAgent => "agente desconocido",
+            ResumeRefusal::NotSaved => "no hay ninguna sesión guardada con ese id",
+        };
+        f.write_str(why)
+    }
+}
+
 /// The command for someone who asked for that very session, as
 /// `bento agent resume` does: unlike `verified_resume_line`, it refuses
 /// instead of quietly starting the agent on an empty conversation.
-pub fn resume_command(record: &AgentRecord) -> Result<Vec<String>, String> {
+pub fn resume_command(record: &AgentRecord) -> Result<Vec<String>, ResumeRefusal> {
     let id = record.session_id.as_deref().unwrap_or_default();
     if !is_safe_id(id) {
-        return Err(format!("id de sesión inválido: {id}"));
+        return Err(ResumeRefusal::InvalidId);
     }
-    let Some(argv) = resume_argv(&record.agent, Some(id)) else {
-        return Err(format!("agente desconocido: {}", record.agent));
-    };
+    let argv = resume_argv(&record.agent, Some(id)).ok_or(ResumeRefusal::UnknownAgent)?;
     if resumable_session(record).is_none() {
-        return Err(format!("no hay ninguna sesión guardada de {} con el id {id}", record.agent));
+        return Err(ResumeRefusal::NotSaved);
     }
     Ok(argv)
 }
@@ -380,13 +400,13 @@ mod tests {
     #[test]
     fn an_explicit_resume_refuses_what_it_cannot_resume() {
         let asked = |agent: &str, session: &str| AgentRecord::to_resume(agent, Some(session.into()), None, "/repo".into());
-        assert!(resume_command(&asked("claude", "")).is_err());
-        assert!(resume_command(&asked("claude", "--dangerously-skip-permissions")).is_err());
-        assert!(resume_command(&asked("claude", "a b")).is_err());
-        assert!(resume_command(&asked("gemini", "abc")).is_err());
-        assert!(resume_command(&AgentRecord::to_resume("opencode", None, None, "/repo".into())).is_err());
+        assert_eq!(resume_command(&asked("claude", "")), Err(ResumeRefusal::InvalidId));
+        assert_eq!(resume_command(&asked("claude", "--dangerously-skip-permissions")), Err(ResumeRefusal::InvalidId));
+        assert_eq!(resume_command(&asked("claude", "a b")), Err(ResumeRefusal::InvalidId));
+        assert_eq!(resume_command(&asked("gemini", "abc")), Err(ResumeRefusal::UnknownAgent));
+        assert_eq!(resume_command(&AgentRecord::to_resume("opencode", None, None, "/repo".into())), Err(ResumeRefusal::InvalidId));
         // A session that is not on disk would only start an empty conversation.
-        assert!(resume_command(&asked("claude", "bento-test-no-such-session")).is_err());
+        assert_eq!(resume_command(&asked("claude", "bento-test-no-such-session")), Err(ResumeRefusal::NotSaved));
     }
 
     // Run with no shell around it, as a review's follow-up question is, an

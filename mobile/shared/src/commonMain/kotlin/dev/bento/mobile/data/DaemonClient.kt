@@ -1,5 +1,7 @@
 package dev.bento.mobile.data
 
+import dev.bento.mobile.domain.AgentSession
+import dev.bento.mobile.domain.Agents
 import dev.bento.mobile.domain.DaemonError
 import dev.bento.mobile.domain.DiffLine
 import dev.bento.mobile.domain.Jira
@@ -59,7 +61,7 @@ suspend fun reaches(pairing: Pairing, engine: HttpClientEngine? = null) {
 
 /** The daemon's HTTP API and terminal sockets, as the [Terminals] and [TerminalConnector]
  *  the screens use. The engine is the platform's unless one is given (the tests'). */
-class DaemonClient(private val pairing: Pairing, engine: HttpClientEngine? = null) : Terminals, Tasks, Jira, TerminalConnector {
+class DaemonClient(private val pairing: Pairing, engine: HttpClientEngine? = null) : Terminals, Tasks, Agents, Jira, TerminalConnector {
     private val http: HttpClient = if (engine == null) HttpClient { defaults() } else HttpClient(engine) { defaults() }
 
     override suspend fun list(task: String?): List<Terminal> = callAgain { get(api("terminals")) { auth(); parameter("task", task) } }.body()
@@ -73,6 +75,19 @@ class DaemonClient(private val pairing: Pairing, engine: HttpClientEngine? = nul
 
     override suspend fun fileDiff(task: String, path: String): List<DiffLine> =
         callAgain { get(api("tasks/changes/file")) { auth(); parameter("task", task); parameter("path", path) } }.body()
+
+    override suspend fun sessions(task: String): List<AgentSession> =
+        callAgain { get(api("agents/sessions")) { auth(); parameter("task", task) } }.body()
+
+    // Sent once: one lost on the way may have opened the agent already.
+    override suspend fun resume(task: String, agent: String, session: String): String = call {
+        post(api("agents/resume")) {
+            auth()
+            parameter("task", task)
+            parameter("agent", agent)
+            parameter("session", session)
+        }
+    }.body<Opened>().id
 
     override suspend fun close(id: String) {
         callAgain { delete(api("terminals/${id.encodeURLParameter()}")) { auth() } }

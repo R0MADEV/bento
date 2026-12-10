@@ -24,6 +24,14 @@ interface Tasks {
     suspend fun fileDiff(task: String, path: String): List<DiffLine>
 }
 
+/** A task's agents: the sessions they left in its folder, and resuming one. */
+interface Agents {
+    suspend fun sessions(task: String): List<AgentSession>
+
+    /** Resumes [session] of [agent] in a terminal docked to [task]; its id. */
+    suspend fun resume(task: String, agent: String, session: String): String
+}
+
 /** Jira, through the accounts saved on the Mac. */
 interface Jira {
     suspend fun accounts(): List<JiraAccount>

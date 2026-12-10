@@ -58,6 +58,9 @@
         <item quantity="one">%1$d cambio</item>
         <item quantity="other">%1$d cambios</item>
     </plurals>
+    <string name="task_tab_agents">Agentes</string>
+    <string name="agents_empty">Ningún agente dejó sesiones en esta tarea.</string>
+    <string name="agents_resume">Retomar</string>
     <string name="task_tab_terminals">Terminales</string>
     <string name="task_tab_changes">Cambios</string>
     <string name="changes_empty">Sin cambios: la tarea está limpia.</string>

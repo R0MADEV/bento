@@ -2,6 +2,7 @@
 //! phone) attach to the daemon's terminals. Opt-in — only started when the
 //! caller explicitly calls `RemoteControl::start`.
 
+mod agents;
 mod assets;
 pub(crate) mod inventory;
 mod jira;
@@ -144,6 +145,8 @@ impl RemoteControl {
             .route("/api/jira/transition", post(jira::transition_handler))
             .route("/api/jira/comment", post(jira::comment_handler))
             .route("/api/jira/choice", post(jira::choice_handler))
+            .route("/api/agents/sessions", get(agents::sessions_handler))
+            .route("/api/agents/resume", post(agents::resume_handler))
             .route("/api/docker", get(inventory::docker_handler))
             .route("/api/fs/dirs", get(fs_dirs_handler))
             .route("/api/review", get(review_handler))

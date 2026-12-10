@@ -30,6 +30,7 @@ import dev.bento.mobile.ui.list.TerminalListScreen
 import dev.bento.mobile.ui.pairing.PairingModel
 import dev.bento.mobile.ui.pairing.PairingScreen
 import dev.bento.mobile.ui.terminal.TerminalScreen
+import dev.bento.mobile.ui.tasks.AgentsModel
 import dev.bento.mobile.ui.tasks.ChangesModel
 import dev.bento.mobile.ui.tasks.TaskListModel
 import dev.bento.mobile.ui.tasks.TaskListScreen
@@ -136,6 +137,7 @@ fun BentoApp(store: PairingStore, preferences: Preferences) {
                         title = taskName(route.branch),
                         terminals = viewModel { TerminalListModel(daemon, task = route.path) },
                         changes = viewModel { ChangesModel(daemon, task = route.path) },
+                        agents = viewModel { AgentsModel(daemon, task = route.path) },
                         onBack = { navigation.popBackStack() },
                         onOpen = enterTerminal,
                         onUnpair = unpair,

@@ -9,7 +9,7 @@ use serde::Serialize;
 mod registry;
 mod running;
 mod scrollback;
-pub use registry::{load_records, registry_path, resumable_in_place, resume_command, resume_folder, resume_line, resume_line_for_shell, save_records, updated_record, verified_resume_line, AgentRecord};
+pub use registry::{load_records, registry_path, resumable_in_place, resume_command, resume_folder, ResumeRefusal, resume_line, resume_line_for_shell, save_records, updated_record, verified_resume_line, AgentRecord};
 pub use running::{running_agent, RunningAgent};
 pub use scrollback::{chat_load, chat_save, history_clear, history_load, history_save};
 

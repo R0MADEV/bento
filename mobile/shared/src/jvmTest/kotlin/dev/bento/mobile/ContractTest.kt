@@ -10,6 +10,7 @@ import dev.bento.mobile.domain.JiraBoardView
 import dev.bento.mobile.domain.JiraPerson
 import dev.bento.mobile.domain.JiraIssueView
 import dev.bento.mobile.domain.JiraTransition
+import dev.bento.mobile.domain.AgentSession
 import dev.bento.mobile.domain.TaskBadge
 import dev.bento.mobile.domain.TaskChange
 import dev.bento.mobile.domain.TaskProject
@@ -50,6 +51,14 @@ class ContractTest {
         assertEquals(TaskBadge(kind = "pr", state = "OPEN", failed = 1, pending = 0, attention = true), tasks[1].badges[1])
         assertEquals(TaskBadge(kind = "rebase", current = 2, total = 5), tasks[1].badges[2])
         assertEquals(TaskBadge(kind = "backup"), tasks[1].badges[4])
+    }
+
+    @Test
+    fun anAgentsSessionsDecode() {
+        val sessions = strict.decodeFromString<List<AgentSession>>(contract("agent-sessions.json"))
+
+        assertEquals(AgentSession(agent = "claude", id = "d20b7ada-88c8-4ee7-b4f1-78de4afbfe8c", updatedAt = 1_796_900_000_000), sessions.first())
+        assertEquals(listOf("claude", "codex"), sessions.map { it.agent })
     }
 
     @Test
