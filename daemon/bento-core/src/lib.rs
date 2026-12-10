@@ -18,6 +18,8 @@ pub mod task_of;
 pub mod task_repos;
 mod pty;
 mod screen_state;
+mod shared_size;
 
 pub use flow::FlowClient;
-pub use pty::{belongs, size_to_claim, task_scope, ForegroundProcess, OpenOptions, PtyEvent, PtyInfo, PtyManager};
+pub use shared_size::size_to_claim;
+pub use pty::{belongs, task_scope, ForegroundProcess, OpenOptions, PtyEvent, PtyInfo, PtyManager};
