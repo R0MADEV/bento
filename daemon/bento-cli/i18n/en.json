@@ -219,7 +219,6 @@
   "agente arrancado: {id}": "agent started: {id}",
   "agente, secundario y terciario": "agent, second and third",
   "ahora mismo": "just now",
-  "al día": "up to date",
   "aprobar": "approve",
   "arranca el daemon en segundo plano": "start the daemon in the background",
   "arranca, para o reinicia un contenedor": "container lifecycle",

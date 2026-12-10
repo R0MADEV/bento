@@ -29,8 +29,8 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             // `bento tasks --cwd X` es listar con opciones, no un subcomando.
             None | Some("list") | Some("--cwd") => {
                 let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
-                let data = request_data(json!({ "id": "1", "cmd": "tasks.list", "cwd": cwd })).await?;
-                print_tasks(&data);
+                let data = request_data(json!({ "id": "1", "cmd": "tasks.overview", "cwd": cwd })).await?;
+                print_tasks(&data, &cwd);
                 Ok(())
             }
             Some("new") => match args.get(2) {
@@ -299,35 +299,17 @@ fn set_language(code: Option<&String>) -> std::io::Result<()> {
     Ok(())
 }
 
-fn print_tasks(data: &Value) {
-    let tasks = data.as_array().map(Vec::as_slice).unwrap_or_default();
-    if tasks.is_empty() {
+/// What the rail shows for each task, in plain lines (`tui::tasks::plain_listing`).
+fn print_tasks(data: &Value, repo: &str) {
+    let lines = crate::tui::tasks::plain_listing(data, repo);
+    if lines.is_empty() {
         println!("{}", t("(sin tareas)"));
         return;
     }
-    for task in tasks {
-        let branch = task.get("branch").and_then(Value::as_str).unwrap_or(t("(sin rama)"));
-        let path = task.get("path").and_then(Value::as_str).unwrap_or("");
-        let status = task.get("status");
-        let count = |key: &str| status.and_then(|s| s.get(key)).and_then(Value::as_u64).unwrap_or(0);
-        let pending = match count("total") {
-            0 => t("limpio").to_string(),
-            _ => format!("{}±  {}?", count("staged") + count("unstaged"), count("untracked")),
-        };
-        let upstream = task.get("upstream");
-        let state = upstream.and_then(|u| u.get("state")).and_then(Value::as_str).unwrap_or("");
-        let ahead = upstream.and_then(|u| u.get("ahead")).and_then(Value::as_u64).unwrap_or(0);
-        let behind = upstream.and_then(|u| u.get("behind")).and_then(Value::as_u64).unwrap_or(0);
-        let sync = match state {
-            "synced" => t("al día").to_string(),
-            "unpublished" => t("sin publicar").to_string(),
-            _ => format!("{state} ↑{ahead} ↓{behind}"),
-        };
-        println!("{branch:<34} {pending:<14} {sync:<20} {path}");
+    for line in lines {
+        println!("{line}");
     }
 }
-
-
 
 /// Lo que hay sin commitear, con el porcelain debajo: el recuento dice cuánto
 /// falta y las líneas dicen exactamente qué.

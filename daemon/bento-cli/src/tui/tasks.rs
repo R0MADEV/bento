@@ -98,6 +98,21 @@ impl TaskRow {
     }
 }
 
+/// `bento tasks list`: a line per task with what its rail row says — the
+/// branch, the core's badges in words, the folder — out of `tasks.overview`.
+pub(crate) fn plain_listing(data: &Value, repo: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    for row in rows_from(data, repo) {
+        let branch = row.branch.clone().unwrap_or_else(|| t("(sin rama)").to_string());
+        let mut badges = String::new();
+        for span in badge_spans(&task_badges::task_badges(&row.facts)) {
+            badges.push_str(&span.content);
+        }
+        lines.push(format!("{branch:<34} {:<40} {}", badges.trim(), row.path));
+    }
+    lines
+}
+
 /// An agent at work in the task and what it is doing: calling for the user
 /// first, the thing to see from afar.
 fn agent_chip(agent: &TaskAgent) -> Span<'static> {
@@ -478,6 +493,24 @@ mod tests {
 
     fn text(spans: &[Span]) -> String {
         spans.iter().map(|span| span.content.as_ref()).collect()
+    }
+
+    /// `bento tasks list` says what the rail says: the core's badges, from
+    /// the same overview, not its own reading of the raw status.
+    #[test]
+    fn the_plain_listing_says_what_the_rail_says() {
+        let data = json!([{
+            "path": "/r/wt", "branch": "feat/a",
+            "facts": { "changes": 2, "behind": 3, "backupDiffers": true, "pr": { "state": "OPEN", "title": "t", "url": "u", "number": 7, "statusCheckRollup": [] } },
+        }]);
+        let lines = plain_listing(&data, "/r");
+        assert_eq!(lines.len(), 1);
+        let line = &lines[0];
+        assert!(line.starts_with("feat/a"), "{line}");
+        for word in ["↓3", "PR", "respaldo", "2 cambios", "/r/wt"] {
+            assert!(line.contains(word), "{word} in {line}");
+        }
+        assert!(plain_listing(&Value::Null, "/r").is_empty());
     }
 
     #[test]

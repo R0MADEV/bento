@@ -23,7 +23,7 @@ mod shortcuts;
 mod sidebar;
 mod switch;
 mod rail_filter;
-mod tasks;
+pub(crate) mod tasks;
 mod terminals;
 mod terminal_keys;
 mod terminal_session;
