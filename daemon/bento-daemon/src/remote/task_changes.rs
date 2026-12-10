@@ -58,8 +58,7 @@ pub(super) async fn changes_handler(State(state): State<Arc<RemoteState>>, Query
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
     read_task(params.get("task").cloned(), |task| {
-        let status = bento_review::status::status(task)?;
-        Ok(Some(task_changes(&bento_review::status::worktree_diff(task)?, &status.raw)))
+        Ok(Some(task_changes(bento_review::changes::of_worktree(task)?)))
     })
     .await
 }
@@ -100,10 +99,10 @@ async fn read_task<T: Serialize + Send + 'static>(
     }
 }
 
-/// The files `patch` changes, stated as `porcelain` says.
-fn task_changes(patch: &str, porcelain: &str) -> Vec<TaskChange> {
+/// The task's changed files as the phone lists them.
+fn task_changes(files: Vec<bento_review::changes::WorktreeChange>) -> Vec<TaskChange> {
     let mut changes = Vec::new();
-    for file in changed_files(patch, porcelain) {
+    for file in files {
         changes.push(TaskChange { path: file.path, state: file.state, added: file.added, removed: file.removed });
     }
     changes
@@ -147,7 +146,7 @@ mod tests {
     #[test]
     fn the_changed_files_come_without_their_lines_in_the_contract_shape() {
         // The lines are asked for file by file: all of them at once weighed megabytes.
-        let changes = task_changes(PATCH, " M src/login.ts\n");
+        let changes = task_changes(changed_files(PATCH, " M src/login.ts\n"));
 
         assert_eq!(serde_json::to_value(changes).unwrap(), contract("task-changes.json"));
     }

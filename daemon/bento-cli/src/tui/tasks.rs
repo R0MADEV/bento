@@ -251,13 +251,11 @@ async fn read_rows(cwd: &str) -> std::io::Result<Vec<TaskRow>> {
     Ok(rows)
 }
 
-/// A task's changes: the patch and `git status`, the same two the app reads,
-/// cut per file by the shared rule.
+/// A task's changed files, as the daemon reads them for every client
+/// (`tasks.changes`).
 async fn read_changes(path: &str) -> std::io::Result<Vec<WorktreeChange>> {
-    let patch = crate::request_data(serde_json::json!({ "id": "1", "cmd": "tasks.diff", "cwd": path })).await?;
-    let status = crate::request_data(serde_json::json!({ "id": "1", "cmd": "tasks.status", "cwd": path })).await?;
-    let porcelain = status.get("raw").and_then(Value::as_str).unwrap_or_default();
-    Ok(bento_review::changes::changed_files(patch.as_str().unwrap_or_default(), porcelain))
+    let changes = crate::request_data(serde_json::json!({ "id": "1", "cmd": "tasks.changes", "cwd": path })).await?;
+    serde_json::from_value(changes).map_err(std::io::Error::other)
 }
 
 

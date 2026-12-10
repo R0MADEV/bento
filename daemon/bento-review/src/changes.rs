@@ -3,11 +3,11 @@
 //! desktop's Tasks view lists them this way (`tasksDiffView.ts`,
 //! `fileState.ts`); here so every client lists them the same.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::diff_lines::{diff_lines, DiffLineKind};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
@@ -113,6 +113,15 @@ fn chunk_path(chunk: &str) -> String {
     paths.rsplit_once(" b/").map_or(paths, |(old, _)| old).to_string()
 }
 
+/// The changed files of the task at `cwd`, read from it: its patch and its
+/// `git status`, cut per file by `changed_files`. Every client lists a task's
+/// changes from this one read instead of putting the two together itself.
+pub fn of_worktree(cwd: &str) -> Result<Vec<WorktreeChange>, String> {
+    let status = crate::status::status(cwd)?;
+    let patch = crate::status::worktree_diff(cwd)?;
+    Ok(changed_files(&patch, &status.raw))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +183,24 @@ diff --git a/q.sql b/q.sql
         let files = changed_files(PATCH, "");
         assert_eq!((files[1].added, files[1].removed), (1, 1));
         assert_eq!(files[1].state, "");
+    }
+
+    #[test]
+    fn a_task_s_changes_are_read_from_it() {
+        use crate::test_support::{commit_file, repo};
+        let repo = repo("changes-of-worktree");
+        commit_file(&repo.0, "uno\n", "first");
+        std::fs::write(repo.0.join("file.txt"), "uno\ndos\n").unwrap();
+        std::fs::write(repo.0.join("nuevo.txt"), "hola\n").unwrap();
+
+        let changes = of_worktree(repo.0.to_str().unwrap()).unwrap();
+
+        let mut read = Vec::new();
+        for change in &changes {
+            read.push((change.path.as_str(), change.added));
+        }
+        read.sort();
+        assert_eq!(read, [("file.txt", 1), ("nuevo.txt", 1)]);
     }
 
     #[test]

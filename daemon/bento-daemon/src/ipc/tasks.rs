@@ -141,6 +141,16 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
 
         // Leer el estado y el historial: sirve igual desde el móvil que desde
         // el CLI, y no escribe nada.
+        // A task's changed files, read and cut per file in one go
+        // (`bento_review::changes::of_worktree`).
+        "tasks.changes" => match &req.cwd {
+            Some(cwd) => match bento_review::changes::of_worktree(cwd) {
+                Ok(changes) => send(ok(&req.id, json!(changes))),
+                Err(e) => send(fail(&req.id, e)),
+            },
+            None => send(fail(&req.id, "cwd required".into())),
+        },
+
         "tasks.status" => match &req.cwd {
             Some(cwd) => match bento_review::status::status(cwd) {
                 Ok(status) => send(ok(&req.id, json!(status))),
