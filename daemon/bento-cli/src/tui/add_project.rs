@@ -137,17 +137,16 @@ impl AddProject {
         let full = expanded(&self.path);
         let (folder, typed) = split(&full);
         let typed = typed.to_lowercase();
+        // Hidden ones only once a `.` is typed; which and in what order is the
+        // core's (`bento_core::folders`).
         let wants_hidden = typed.starts_with('.');
         let mut names: Vec<String> = Vec::new();
-        for name in subfolders(folder) {
-            let is_shown = wants_hidden || !name.starts_with('.');
-            let fits = is_shown && name.to_lowercase().starts_with(&typed);
-            if !fits {
+        for name in bento_core::folders::subfolders(std::path::Path::new(folder), wants_hidden) {
+            if !name.to_lowercase().starts_with(&typed) {
                 continue;
             }
             names.push(name);
         }
-        names.sort_by_key(|name| name.to_lowercase());
         let mut choices = Vec::new();
         let is_here_a_repo = typed.is_empty() && is_repo(folder);
         if is_here_a_repo {
@@ -160,19 +159,6 @@ impl AddProject {
         self.folder = folder.to_string();
         self.chosen = self.chosen.min(self.choices.len().saturating_sub(1));
     }
-}
-
-/// The names of the folders right inside `folder`; none when it cannot be read.
-fn subfolders(folder: &str) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
-    let mut names = Vec::new();
-    for entry in entries.flatten() {
-        if !entry.path().is_dir() {
-            continue;
-        }
-        names.push(entry.file_name().to_string_lossy().to_string());
-    }
-    names
 }
 
 /// `path` cut after its last `/`: the folder (with its `/`) and the rest.

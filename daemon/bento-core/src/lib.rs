@@ -5,6 +5,7 @@
 pub mod activity;
 pub mod atomic;
 pub mod daemon_process;
+pub mod folders;
 pub mod editor;
 pub mod locale;
 mod flow;

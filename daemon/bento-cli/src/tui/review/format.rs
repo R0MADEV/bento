@@ -167,31 +167,12 @@ pub(super) fn diff_rows(diff: &str) -> Vec<DiffRow> {
 /// subir. Las ocultas fuera: elegir `.git` como proyecto no es lo que nadie
 /// quiere, y ensucian la lista.
 pub(super) fn subdirs(path: &std::path::Path) -> Vec<String> {
-    let mut rows = visible_dirs(path);
-    rows.sort();
+    // Which folders and in what order is the core's (`bento_core::folders`).
+    let mut rows = bento_core::folders::subfolders(path, false);
     if path.parent().is_some() {
         rows.insert(0, "..".to_string());
     }
     rows
-}
-
-/// The folders right inside `path`, hidden ones left out; none when it
-/// cannot be read.
-fn visible_dirs(path: &std::path::Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(path) else { return Vec::new() };
-    let mut names = Vec::new();
-    for entry in entries.flatten() {
-        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
-        if !is_dir {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        names.push(name);
-    }
-    names
 }
 
 /// The values that are strings, as owned text; the rest are skipped.

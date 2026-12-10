@@ -298,22 +298,8 @@ async fn fs_dirs_handler(
     let path = q.path.filter(|s| !s.is_empty()).unwrap_or(home);
     let current = std::path::Path::new(&path);
     let parent = current.parent().map(|p| p.to_string_lossy().into_owned());
-    let mut dirs: Vec<String> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(&path) {
-        for entry in entries {
-            let Ok(entry) = entry else { continue };
-            let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
-            if !is_dir {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                continue;
-            }
-            dirs.push(name);
-        }
-    }
-    dirs.sort();
+    // Which folders and in what order is the core's (`bento_core::folders`).
+    let dirs = bento_core::folders::subfolders(current, false);
     Json(json!({ "path": path, "dirs": dirs, "parent": parent })).into_response()
 }
 
