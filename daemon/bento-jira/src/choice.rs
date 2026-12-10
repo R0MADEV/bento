@@ -65,6 +65,15 @@ pub fn opening_in<'a>(path: &Path, accounts: &[&'a str]) -> Option<&'a str> {
     accounts.first().copied()
 }
 
+/// The same, out of the saved accounts.
+pub fn opening_of(accounts: &[crate::account::Account]) -> Option<&str> {
+    let mut ids = Vec::new();
+    for account in accounts {
+        ids.push(account.id.as_str());
+    }
+    opening(&ids)
+}
+
 pub fn opening<'a>(accounts: &[&'a str]) -> Option<&'a str> {
     let Some(path) = file() else { return accounts.first().copied() };
     opening_in(&path, accounts)

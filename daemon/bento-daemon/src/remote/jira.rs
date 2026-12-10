@@ -42,14 +42,6 @@ fn account_views(accounts: &[Account], opening: Option<&str>, board_of: impl Fn(
     views
 }
 
-/// The account every client opens on, out of `accounts`.
-fn opening_of(accounts: &[Account]) -> Option<&str> {
-    let mut ids = Vec::new();
-    for account in accounts {
-        ids.push(account.id.as_str());
-    }
-    bento_jira::choice::opening(&ids)
-}
 
 /// A board as the phone draws it (`mobile/contract/jira-board.json`): its
 /// lanes, the people with issues on it, to filter by, and who the account's
@@ -148,7 +140,7 @@ pub(super) async fn accounts_handler(State(state): State<Arc<RemoteState>>, Quer
         return refused(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     match bento_jira::account::list() {
-        Ok(accounts) => Json(account_views(&accounts, opening_of(&accounts), bento_jira::choice::board)).into_response(),
+        Ok(accounts) => Json(account_views(&accounts, bento_jira::choice::opening_of(&accounts), bento_jira::choice::board)).into_response(),
         Err(why) => refused(StatusCode::INTERNAL_SERVER_ERROR, why),
     }
 }
