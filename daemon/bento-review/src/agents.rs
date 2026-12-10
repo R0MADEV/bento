@@ -102,6 +102,9 @@ pub fn invocation(
     session_id: Option<&str>,
     review: bool,
 ) -> Result<Invocation, String> {
+    // No agent is handed a key or a token, whichever client sent the prompt.
+    let redacted = crate::secrets::redact(prompt);
+    let prompt = redacted.as_str();
     let owned = |parts: &[&str]| parts.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     match agent {
         "claude" => {
@@ -262,6 +265,8 @@ fn describe_tool(name: &str, target: &str) -> String {
     if target.is_empty() {
         return name.to_string();
     }
+    // It goes back into later prompts as evidence: no secrets in it.
+    let target = crate::secrets::redact(target);
     format!("{name}: {}", target.chars().take(500).collect::<String>())
 }
 
@@ -596,6 +601,24 @@ mod tests {
         let mut parser = AgentParser::new("claude");
         assert!(matches!(parser.parse_line(r#"{"type":"content_block_delta","delta":{"text":"Ho"}}"#), AgentEvent::Chunk(_)));
         assert!(matches!(parser.parse_line(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Hola"}]}}"#), AgentEvent::Ignore));
+    }
+
+    /// Whatever a client sends, no agent gets a key or a token (`secrets`).
+    #[test]
+    fn no_agent_is_handed_a_secret() {
+        for agent in ["claude", "codex", "opencode"] {
+            let inv = invocation(agent, "fix it with sk-12345678901234567890", "/repo", None, false).unwrap();
+            let args = args_of(&inv).join(" ");
+            assert!(!args.contains("sk-1234"), "{agent}: {args}");
+            assert!(args.contains("[REDACTED]"), "{agent}: {args}");
+        }
+    }
+
+    /// What an agent says it used goes back into later prompts as evidence.
+    #[test]
+    fn a_tool_s_target_is_reported_without_secrets() {
+        let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Grep","input":{"pattern":"token sk-12345678901234567890"}}]}}"#;
+        assert!(matches!(parse("claude", line), AgentEvent::ToolUse(t) if !t.contains("sk-1234") && t.contains("[REDACTED]")));
     }
 
     #[test]

@@ -16,7 +16,6 @@ import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import { t as i18nT } from '../../i18n'
 import { AI_ASK_EVENT, type AiAskDetail, type AiQueryRunner, type AiTool } from '../askAi'
 import { getActiveProjectPath, setActiveProjectPath } from '../state/activeProject'
-import { redact } from '../../core/ai/agentClient'
 import { emptyChatHistory, GLOBAL_CHAT_CONVERSATION, parseChatHistory } from '../../core/ai/chatHistory'
 
 const AI_POSITION_KEY = 'bento.ai.position.v2'
@@ -377,7 +376,7 @@ export function createAiChat(): HTMLElement {
           sessionId: detail.conversationSessionId,
           sessionAgent: detail.conversationSessionId ? toAgentType(detail.conversationSessionAgent ?? agentType) : undefined,
           sessionCommit: detail.conversationSessionId ? detail.conversationCommit : undefined,
-          evidence: (detail.conversationEvidence ?? []).map(item => redact(item).slice(0, 1_000)).slice(-100),
+          evidence: (detail.conversationEvidence ?? []).map(item => item.slice(0, 1_000)).slice(-100),
         }
         refreshHistorySelect()
         applyConfigToUi()

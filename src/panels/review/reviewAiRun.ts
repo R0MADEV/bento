@@ -2,7 +2,6 @@ import { invoke } from '@tauri-apps/api/core'
 import { icon } from '../../ui/helpers/icons'
 import { reviewT } from './i18n'
 import { t as i18nT } from '../../i18n'
-import { redact } from '../../core/ai/agentClient'
 import { agentLabel, type AgentType } from '../../core/ai/config'
 import type { MultiAgentReviewRun } from '../../core/ai/techReview'
 import { buildReviewDocument, buildReviewOverview, resolveReviewFollowUpSession, type FollowUpSession } from './reviewDocument'
@@ -256,7 +255,7 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
           // call can carry a token in an argument, and deduped, because an
           // agent reads the same file many times.
           onTool: tool => {
-            const safeTool = redact(tool).slice(0, 1_000)
+            const safeTool = tool.slice(0, 1_000)
             if (!reviewEvidence.includes(safeTool)) reviewEvidence.push(safeTool)
             progressStatus.textContent = safeTool
           },

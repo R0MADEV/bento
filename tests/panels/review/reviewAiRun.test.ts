@@ -14,7 +14,6 @@ vi.mock('@tauri-apps/api/event', () => ({
     return () => listeners.delete(name)
   },
 }))
-vi.mock('../../../src/core/ai/agentClient', () => ({ redact: (v: string) => v }))
 vi.mock('../../../src/ui/askAi', () => ({ askAi: mocks.askAi }))
 
 import { buildReviewAiRun, type ReviewAiRunState } from '../../../src/panels/review/reviewAiRun'

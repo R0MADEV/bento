@@ -21,6 +21,7 @@ pub mod engine;
 pub mod grep;
 pub mod lexis;
 pub mod reports;
+pub mod secrets;
 pub mod snapshot;
 pub mod stream;
 pub mod pr;

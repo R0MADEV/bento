@@ -35,17 +35,14 @@ export interface AgentHandle {
 
 export const MAX_CONTEXT_CHARS = 40_000
 const HISTORY_RESERVE = Math.floor(MAX_CONTEXT_CHARS * 0.3)
-const SECRET_RE = /\b(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{36}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,})/g
-
-export function redact(value: string): string {
-  return value.replace(SECRET_RE, '[REDACTED]')
-}
+// Secrets are masked by the core on the way to any agent
+// (`bento_review::secrets`), and in what an agent reports it used.
 
 export function truncateHistory(history: AgentMessage[], budget = HISTORY_RESERVE): AgentMessage[] {
   let chars = 0
   const result: AgentMessage[] = []
   for (const message of [...history].reverse()) {
-    const clean = { role: message.role, content: redact(message.content) }
+    const clean = { role: message.role, content: message.content }
     const next = chars + clean.content.length
     if (next > budget) break
     chars = next
@@ -83,7 +80,7 @@ export function buildContext(params: AgentParams): { message: string; history: A
   const budget = MAX_CONTEXT_CHARS - HISTORY_RESERVE
   const pieces: string[] = []
   for (const raw of [params.message, params.diff ?? '', ...(params.lexisSnippets ?? [])]) {
-    const piece = redact(raw)
+    const piece = raw
     if (!piece) continue
     pieces.push(piece)
   }

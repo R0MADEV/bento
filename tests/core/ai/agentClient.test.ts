@@ -13,7 +13,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   }),
 }))
 
-import { buildContext, redact, truncateHistory, resolvePersistedSessionId, buildReviewMessage, type AgentParams } from '../../../src/core/ai/agentClient'
+import { buildContext, truncateHistory, resolvePersistedSessionId, buildReviewMessage, type AgentParams } from '../../../src/core/ai/agentClient'
 import { } from '../../../src/core/ai/agentClient'
 
 describe('review session helpers', () => {
@@ -50,10 +50,6 @@ const params = (overrides: Partial<AgentParams> = {}): AgentParams => ({
 
 describe('Agent client context', () => {
   beforeEach(() => { mocks.listeners.clear(); mocks.invoke.mockClear() })
-  it('redacts known secret formats', () => {
-    expect(redact('sk-12345678901234567890')).toBe('[REDACTED]')
-  })
-
   it('keeps the newest history within its budget', () => {
     const history = truncateHistory([
       { role: 'user', content: 'old'.repeat(10_000) },

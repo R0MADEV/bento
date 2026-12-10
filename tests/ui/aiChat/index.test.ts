@@ -74,7 +74,6 @@ vi.mock('../../../src/adapters/aiKeys', () => ({
 vi.mock('../../../src/adapters/agentRunner', () => ({ startAgent: mocks.startAgent }))
 vi.mock('../../../src/core/ai/agentClient', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/ai/agentClient')>()),
-  redact: (value: string) => value,
 }))
 
 import { createAiChat } from '../../../src/ui/aiChat/index'

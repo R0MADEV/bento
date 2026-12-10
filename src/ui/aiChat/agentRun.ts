@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { t as i18nT } from '../../i18n'
 import { agentLabel, toAgentType, type AgentType, type ChatMessage } from '../../core/ai/config'
 import { expandInput } from '../../core/ai/prompts'
-import { redact, resolvePersistedSessionId, buildReviewMessage } from '../../core/ai/agentClient'
+import { resolvePersistedSessionId, buildReviewMessage } from '../../core/ai/agentClient'
 import { startAgent } from '../../adapters/agentRunner'
 import { pinnedFollowUpHistory, type ChatConversationContext } from '../../core/ai/chatHistory'
 
@@ -149,7 +149,7 @@ export function buildAgentRun(deps: AgentRunDeps): (text: string) => Promise<voi
       }, error => {
         attemptError = error
       }, tool => {
-        const safeTool = redact(tool).slice(0, 1_000)
+        const safeTool = tool.slice(0, 1_000)
         if (conversationContext?.branch && !conversationContext.evidence?.includes(safeTool)) {
           conversationContext.evidence = [...(conversationContext.evidence ?? []), safeTool].slice(-100)
           deps.persistHistory()

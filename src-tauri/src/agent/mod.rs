@@ -106,7 +106,8 @@ pub async fn start_agent(
         if let Some(custom_args) = args.custom_args.as_ref() {
             command.args(custom_args);
         }
-        command.arg(&prompt);
+        // Not through `invocation`: masked here, as every agent's prompt is.
+        command.arg(bento_review::secrets::redact(&prompt));
         command
     } else {
         let invocation = agent_invocation(
