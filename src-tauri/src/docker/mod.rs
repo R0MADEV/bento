@@ -41,11 +41,6 @@ pub fn docker_task_containers(path: String, containers: Vec<bento_docker::Contai
     bento_docker::task_containers(&path, &containers)
 }
 
-#[tauri::command]
-pub fn docker_running_tasks(paths: Vec<String>, containers: Vec<bento_docker::Container>) -> Vec<bool> {
-    bento_docker::running_tasks(&paths, &containers)
-}
-
 async fn run_action(action: &'static str, id: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || bento_docker::action(action, &id))
         .await

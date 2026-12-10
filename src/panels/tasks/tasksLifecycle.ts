@@ -3,14 +3,13 @@ import { loadTaskRepos } from '../../core/git/taskRepos'
 import { confirm as askConfirm } from '@tauri-apps/plugin-dialog'
 import type { Worktree } from '../../core/git/worktree'
 import { fetchTaskIssue } from './taskJiraClient'
-import type { BackupStatus, PrStatus, RebaseStatus, UpstreamStatus } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
 import { taskGit } from './taskGitClient'
 import type { IsolateResult } from './TaskDockerView'
 import { loadTaskData } from './TaskDataLoader'
-import { loadContainers, runningTaskPaths } from '../../core/docker/containers'
+import { applyOverview, loadTaskOverview } from './taskOverview'
 import type { TasksPanelCtx } from './tasksPanelContext'
-import { baseFor, prepareTaskDevcontainer, repositoryFor, selectRow, selectWorktree } from './tasksPanelContext'
+import { prepareTaskDevcontainer, repositoryFor, selectRow, selectWorktree, taskStateOf } from './tasksPanelContext'
 import { note, showDetail } from './tasksPanelHelpers'
 import { renderList, refreshCreateForm } from './tasksListView'
 import { showChanges } from './tasksDiffView'
@@ -73,38 +72,14 @@ async function loadRepo(repo: string) {
   }
 }
 
-// Fills the panel's per-task maps (and `statuses`) with one worktree's git, PR and issue state.
-async function loadWorktreeState(ctx: TasksPanelCtx, wt: Worktree, statuses: Map<string, number>): Promise<void> {
-  const base = baseFor(ctx, wt)
-  const [status, aheadBehind, issue, pr, backup, rebase, upstream] = await Promise.all([
-    taskGit.safeStatus(wt.path),
-    taskGit.aheadBehind(wt.path, base),
-    fetchTaskIssue(wt.branch),
-    invoke<PrStatus | null>('git_pr_status', { path: wt.path }).catch(() => null),
-    invoke<BackupStatus>('git_backup_status', { path: wt.path }).catch(() => ({ available: false, different: null, hash: null, short: null, subject: null })),
-    invoke<RebaseStatus>('git_rebase_status', { path: wt.path }).catch(() => ({ active: false } as RebaseStatus)),
-    invoke<UpstreamStatus | null>('git_upstream_status', { path: wt.path }).catch(() => null),
-  ])
-  statuses.set(wt.path, status.total)
-  ctx.aheadBehindMap.set(wt.path, aheadBehind)
-  ctx.issueMap.set(wt.path, issue)
-  ctx.prStatusMap.set(wt.path, pr)
-  ctx.backupStatusMap.set(wt.path, backup)
-  ctx.rebaseStatusMap.set(wt.path, rebase)
-  if (upstream) ctx.upstreamStatusMap.set(wt.path, upstream)
-}
-
 export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promise<void> {
   ctx.listWrap.replaceChildren(note(taskT('loading'), 'db-detail-loading'))
   ctx.repoOf.clear()
   ctx.baseOf.clear()
-  ;[ctx.issueMap, ctx.prStatusMap, ctx.backupStatusMap, ctx.rebaseStatusMap, ctx.upstreamStatusMap].forEach(m => m.clear())
+  for (const map of [ctx.issueMap, ctx.prStatusMap, ctx.backupStatusMap, ctx.rebaseStatusMap, ctx.upstreamStatusMap, ctx.factsMap]) map.clear()
   ctx.aheadBehindMap.clear()
   try {
-    const [repoData, containers] = await Promise.all([
-      Promise.all(repos.map(loadRepo)),
-      loadContainers(),
-    ])
+    const repoData = await Promise.all(repos.map(loadRepo))
     const worktrees = []
     for (const { repo, base, worktrees: items } of repoData) {
       for (const wt of items) {
@@ -114,9 +89,14 @@ export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promis
       }
     }
     ctx.worktrees = worktrees
-    const statuses = new Map<string, number>()
-    await Promise.all(ctx.worktrees.map(wt => loadWorktreeState(ctx, wt, statuses)))
-    const runningPaths = await runningTaskPaths(ctx.worktrees.map(wt => wt.path), containers)
+    // Everything the rows show, one answer per project from the core; the
+    // issue each branch names comes from Jira on its own.
+    const state = taskStateOf(ctx)
+    const [overviews] = await Promise.all([
+      Promise.all(repoData.map(({ repo, base }) => loadTaskOverview(repo, base).catch(() => []))),
+      Promise.all(worktrees.map(async wt => { ctx.issueMap.set(wt.path, await fetchTaskIssue(wt.branch)) })),
+    ])
+    const { statuses, running: runningPaths } = applyOverview(overviews.flat(), state)
     await renderList(ctx, statuses, runningPaths)
   } catch (error) {
     ctx.listWrap.replaceChildren(note(String(error), 'db-detail-error'))
@@ -162,7 +142,7 @@ export async function load(ctx: TasksPanelCtx): Promise<void> {
     note,
     setBaseBranch: value => { ctx.baseBranch = value },
     setWorktrees: value => { ctx.worktrees = value },
-    maps: { issue: ctx.issueMap, aheadBehind: ctx.aheadBehindMap, pr: ctx.prStatusMap, backup: ctx.backupStatusMap, rebase: ctx.rebaseStatusMap, upstream: ctx.upstreamStatusMap },
+    maps: { ...taskStateOf(ctx), issue: ctx.issueMap },
     renderList: (statuses, runningPaths) => renderList(ctx, statuses, runningPaths),
     shouldRestoreSelection: () => ctx.selectionVersion === selectionVersionAtLoad,
     selectRow: row => selectRow(ctx, row),

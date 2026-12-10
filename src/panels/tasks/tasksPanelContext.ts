@@ -4,7 +4,9 @@ import { TauriAppSettingsRepository } from '../../adapters/TauriAppSettingsRepos
 import { TaskPanelStore } from './TaskPanelStore'
 import { createTaskDockerView } from './TaskDockerView'
 import type { TaskIssue } from './taskJiraClient'
-import type { BackupStatus, PrStatus, RebaseStatus, UpstreamStatus } from '../../core/git/gitTypes'
+import type { BackupStatus, PrStatus, RebaseStatus } from '../../core/git/gitTypes'
+import type { TaskFacts } from '../../generated/bindings/TaskFacts'
+import type { TaskState, TaskUpstream } from './taskOverview'
 import type { DetailLifecycle } from '../docker/containerDetail'
 
 // The former single closure over `createTasksPanel` split into a mutable
@@ -44,7 +46,9 @@ export interface TasksPanelCtx {
   prStatusMap: Map<string, PrStatus | null>
   backupStatusMap: Map<string, BackupStatus>
   rebaseStatusMap: Map<string, RebaseStatus>
-  upstreamStatusMap: Map<string, UpstreamStatus>
+  upstreamStatusMap: Map<string, TaskUpstream>
+  /// What each task's badges are worked out from, as the core put it.
+  factsMap: Map<string, TaskFacts>
   diffRefreshInterval: ReturnType<typeof setInterval> | null
   worktreeTerminals: Map<string, WorktreeHub>
 
@@ -111,6 +115,7 @@ export function createTasksPanelCtx(panelId: string): TasksPanelCtx {
     backupStatusMap: new Map(),
     rebaseStatusMap: new Map(),
     upstreamStatusMap: new Map(),
+    factsMap: new Map(),
     diffRefreshInterval: null,
     worktreeTerminals: new Map(),
 
@@ -172,6 +177,14 @@ export function stopDiffRefresh(ctx: TasksPanelCtx): void {
 
 export function repositoryFor(ctx: TasksPanelCtx, wt: Worktree): string {
   return ctx.repoOf.get(wt.path) ?? ctx.repoPath
+}
+
+/// The panel's per-task state, as the overview fills it.
+export function taskStateOf(ctx: TasksPanelCtx): TaskState {
+  return {
+    aheadBehind: ctx.aheadBehindMap, pr: ctx.prStatusMap, backup: ctx.backupStatusMap,
+    rebase: ctx.rebaseStatusMap, upstream: ctx.upstreamStatusMap, facts: ctx.factsMap,
+  }
 }
 
 export function baseFor(ctx: TasksPanelCtx, wt: Worktree): string {

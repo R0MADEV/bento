@@ -1,9 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { Worktree } from '../../core/git/worktree'
-import { loadContainers, runningTaskPaths } from '../../core/docker/containers'
 import { mapWithConcurrency } from '../../core/git/rebaseWorkflow'
 import { fetchTaskIssue, type TaskIssue } from './taskJiraClient'
-import type { BackupStatus, PrStatus, RebaseStatus, UpstreamStatus } from '../../core/git/gitTypes'
+import type { RebaseStatus } from '../../core/git/gitTypes'
+import { applyOverview, loadTaskOverview, type TaskState } from './taskOverview'
 import { taskT } from './i18n'
 import { taskGit } from './taskGitClient'
 
@@ -17,14 +17,7 @@ export async function loadTaskData(options: {
   note: (text: string, cls?: string) => HTMLElement
   setBaseBranch: (base: string) => void
   setWorktrees: (items: Worktree[]) => void
-  maps: {
-    issue: Map<string, TaskIssue | null>
-    aheadBehind: Map<string, { ahead: number; behind: number }>
-    pr: Map<string, PrStatus | null>
-    backup: Map<string, BackupStatus>
-    rebase: Map<string, RebaseStatus>
-    upstream: Map<string, UpstreamStatus>
-  }
+  maps: TaskState & { issue: Map<string, TaskIssue | null> }
   renderList: (statuses: Map<string, number>, runningPaths: Set<string>) => void | Promise<void>
   shouldRestoreSelection: () => boolean
   selectRow: (row: HTMLElement) => void
@@ -63,20 +56,13 @@ export async function loadTaskData(options: {
       fetchAgeEl.textContent = ageMinutes < 1 ? taskT('fetchNow') : ageMinutes < 60 ? taskT('fetchMinutes', { count: ageMinutes }) : taskT('fetchHours', { count: Math.floor(ageMinutes / 60) })
       fetchAgeEl.classList.toggle('tasks-fetch-age--stale', ageMinutes > 60); fetchAgeEl.title = new Date(fetchedAt * 1000).toLocaleString()
     } else { fetchAgeEl.textContent = taskT('noFetch'); fetchAgeEl.classList.add('tasks-fetch-age--stale') }
-    const [statuses, allContainers] = await Promise.all([
-      mapWithConcurrency(worktrees, 6, async wt => [wt.path, (await taskGit.safeStatus(wt.path)).total] as [string, number]).then(entries => new Map(entries)),
-      loadContainers(),
+    // Everything the rows show, in one answer from the core; the issue each
+    // branch names comes from Jira on its own.
+    const [{ statuses, running: runningPaths }] = await Promise.all([
+      // Without the daemon the rows stay as drawn, with nothing more on them.
+      loadTaskOverview(repoPath, baseBranch).catch(() => []).then(rows => applyOverview(rows, maps)),
+      mapWithConcurrency(worktrees, 4, async wt => { maps.issue.set(wt.path, await fetchTaskIssue(wt.branch)) }),
     ])
-    await mapWithConcurrency(worktrees, 4, async wt => {
-      maps.aheadBehind.set(wt.path, await taskGit.aheadBehind(wt.path, baseBranch))
-      maps.issue.set(wt.path, await fetchTaskIssue(wt.branch))
-      maps.pr.set(wt.path, await invoke<PrStatus | null>('git_pr_status', { path: wt.path }).catch(() => null))
-      maps.backup.set(wt.path, await invoke<BackupStatus>('git_backup_status', { path: wt.path }).catch(() => ({ available: false, different: null, hash: null, short: null, subject: null })))
-      maps.rebase.set(wt.path, await invoke<RebaseStatus>('git_rebase_status', { path: wt.path }).catch(() => ({ active: false } as RebaseStatus)))
-      const upstream = await invoke<UpstreamStatus | null>('git_upstream_status', { path: wt.path }).catch(() => null)
-      if (upstream) maps.upstream.set(wt.path, upstream); else maps.upstream.delete(wt.path)
-    })
-    const runningPaths = await runningTaskPaths(worktrees.map(wt => wt.path), allContainers)
     // The rows must be on screen before the saved one is looked up among them.
     await renderList(statuses, runningPaths)
     const selectedWt = shouldRestoreSelection()

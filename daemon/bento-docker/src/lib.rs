@@ -81,11 +81,6 @@ pub fn task_containers(path: &str, containers: &[Container]) -> Vec<Container> {
     containers.iter().filter(is_its).cloned().collect()
 }
 
-/// For each task path, whether it runs.
-pub fn running_tasks(paths: &[String], containers: &[Container]) -> Vec<bool> {
-    paths.iter().map(|path| task_is_running(path, containers)).collect()
-}
-
 #[cfg(test)]
 mod running_tests {
     use super::*;
@@ -109,7 +104,6 @@ mod running_tests {
         assert!(!task_is_running("/r/deitu-996", &containers), "stopped");
         assert!(!task_is_running("/r/otra", &containers));
         assert!(task_is_running("/r/deitu", &containers), "the app's prefix quirk, kept");
-        assert_eq!(running_tasks(&["/r/deitu-1646".into(), "/r/otra".into()], &containers), [true, false]);
         assert_eq!(task_containers("/r/deitu-996/", &containers), [container("deitu-996-app-1", "exited")], "stopped ones too");
     }
 }

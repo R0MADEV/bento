@@ -19,7 +19,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         // rail shows, in one answer instead of one request per task.
         "tasks.overview" => match &req.cwd {
             Some(cwd) => {
-                let mut rows = super::task_overview::overview(cwd, &bento_docker::list());
+                let mut rows = super::task_overview::overview(cwd, &bento_docker::list(), req.base.as_deref());
                 crate::task_agents::fill(&mut rows, manager);
                 send(ok(&req.id, json!(rows)))
             }

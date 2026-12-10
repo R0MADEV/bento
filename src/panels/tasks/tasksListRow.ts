@@ -85,12 +85,14 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
   // here so the row's clicks and flashes have something to hold on to.
   const slots = badgeSlots()
   const badge = slots.changes
-  const facts = {
-    changes, ahead: ab?.ahead ?? 0, behind: ab?.behind ?? 0, upstreamState: upstream?.state ?? '', upstreamBehind: upstream?.behind ?? 0,
-    pr: pr ?? undefined, rebaseActive: !!rebase?.active, rebaseCurrent: rebase?.current ?? undefined, rebaseTotal: rebase?.total ?? undefined,
-    backupDiffers: !!(backup?.available && backup.different),
+  // The facts are the core's (`tasks.overview`); only the counts this window
+  // refreshes itself after a commit are newer than them. Until the overview
+  // is in, the row carries no badges rather than guessed ones.
+  const coreFacts = ctx.factsMap.get(wt.path)
+  if (coreFacts) {
+    const facts = { ...coreFacts, changes, ahead: ab?.ahead ?? coreFacts.ahead, behind: ab?.behind ?? coreFacts.behind }
+    void loadTaskBadges(facts).then(list => paintBadges(slots, list, { base: worktreeBase, pr, upstream, backup })).catch(() => {})
   }
-  void loadTaskBadges(facts).then(list => paintBadges(slots, list, { base: worktreeBase, pr, upstream, backup })).catch(() => {})
   const recipeEl = document.createElement('span')
   if (!isMain) {
     void invoke<RecipeApplyResult | null>('devcontainer_recipe_status', {
@@ -194,14 +196,14 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     }
     if (upstream?.state === 'diverged') {
       const force = await askConfirm(
-        taskT('divergedQuestion', { upstream: upstream.upstream ?? 'origin', local: upstream.ahead, remote: upstream.behind }),
+        taskT('divergedQuestion', { upstream: upstream.name ?? 'origin', local: upstream.ahead, remote: upstream.behind }),
         { title: taskT('rewrittenHistoryTitle'), kind: 'warning' },
       )
       if (!force) return
       flashBadge(taskT('pushingLease'), '', 60000)
       try {
         await invoke('git_push', { path: wt.path, forceWithLease: true })
-        recordOperation(ctx, wt, 'push --force-with-lease', 'success', upstream.upstream ?? 'origin')
+        recordOperation(ctx, wt, 'push --force-with-lease', 'success', upstream.name ?? 'origin')
         flashBadge(taskT('leaseOk'), 'tasks-badge--ok', 3500)
         void load(ctx)
       } catch (e) {
@@ -214,7 +216,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     flashBadge(taskT('pushing'), '', 60000)
     try {
       await invoke('git_push', { path: wt.path })
-      recordOperation(ctx, wt, 'push', 'success', upstream?.upstream ?? 'origin')
+      recordOperation(ctx, wt, 'push', 'success', upstream?.name ?? 'origin')
       flashBadge(taskT('pushOk'), 'tasks-badge--ok', 3000)
       void load(ctx)
     } catch (e) {
@@ -227,7 +229,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
         if (force) {
           try {
             await invoke('git_push', { path: wt.path, forceWithLease: true })
-            recordOperation(ctx, wt, 'push --force-with-lease', 'success', upstream?.upstream ?? 'origin')
+            recordOperation(ctx, wt, 'push --force-with-lease', 'success', upstream?.name ?? 'origin')
             flashBadge(taskT('leaseOk'), 'tasks-badge--ok', 3500)
             void load(ctx)
             return

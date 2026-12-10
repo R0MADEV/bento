@@ -19,13 +19,6 @@ export async function taskContainers(path: string): Promise<Container[]> {
   return Array.isArray(mine) ? mine : []
 }
 
-// Which of `paths` (tasks) have their stack up, by the rule every client uses
-// (`bento_docker::task_is_running`).
-export async function runningTaskPaths(paths: string[], containers: Container[]): Promise<Set<string>> {
-  const running = await invoke<boolean[]>('docker_running_tasks', { paths, containers }).catch(() => [] as boolean[])
-  return new Set(Array.isArray(running) ? paths.filter((_, index) => running[index]) : [])
-}
-
 export function isRunning(c: Container): boolean {
   return c.state === 'running'
 }

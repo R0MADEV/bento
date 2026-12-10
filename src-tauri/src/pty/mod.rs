@@ -85,6 +85,13 @@ pub async fn task_agents(paths: Vec<String>, state: tauri::State<'_, Arc<PtyMana
     state.request(json!({ "cmd": "tasks.agents", "paths": paths })).await
 }
 
+/// A project's tasks with everything their rows show (`tasks.overview`),
+/// counted against `base` on origin, or the repo's default branch.
+#[tauri::command]
+pub async fn task_overview(repo: String, base: Option<String>, state: tauri::State<'_, Arc<PtyManager>>) -> Result<Value, String> {
+    state.request(json!({ "cmd": "tasks.overview", "cwd": repo, "base": base })).await
+}
+
 /// The agent a terminal is running (`{ agent, sessionId, configDir, cwd }`), or
 /// null while it's just the shell.
 #[tauri::command]

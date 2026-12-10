@@ -3,7 +3,9 @@
 //! request per task for its ahead/behind, then the containers.
 
 use bento_docker::Container;
-use bento_review::task_badges::TaskFacts;
+use bento_review::backup::BackupStatus;
+use bento_review::rebase::RebaseStatus;
+use bento_review::task_badges::{active_rebase, moved_backup, TaskFacts};
 use bento_review::tasks::Task;
 
 /// A task and what its row shows beyond the list: the facts its badges are
@@ -19,12 +21,18 @@ pub(crate) struct TaskOverview {
     pub facts: TaskFacts,
     /// The agents at work in it (`task_agents::fill`).
     pub agents: Vec<crate::task_agents::TaskAgent>,
+    /// The rebase stopped halfway in it, whole: what the desktop opens on.
+    pub rebase: Option<RebaseStatus>,
+    /// The backup its branch moved away from, whole: what the badge names.
+    pub backup: Option<BackupStatus>,
 }
 
 impl TaskOverview {
     /// A task's row, with the facts its badges are worked out from. The pull
     /// request is the one last asked to GitHub (`pull_requests`), not asked here.
     pub(crate) fn new(task: Task, ahead: u32, behind: u32, running: bool) -> TaskOverview {
+        let rebase = active_rebase(&task.path);
+        let backup = moved_backup(&task.path);
         let facts = TaskFacts {
             changes: task.status.total,
             ahead,
@@ -34,18 +42,19 @@ impl TaskOverview {
             pr: crate::pull_requests::of(&task.path),
             ..TaskFacts::default()
         }
-        .with_worktree_state(&task.path);
-        TaskOverview { task, running, facts, agents: Vec::new() }
+        .with_states(rebase.as_ref(), backup.as_ref());
+        TaskOverview { task, running, facts, agents: Vec::new(), rebase, backup }
     }
 }
 
-/// The tasks of the repo at `cwd`, given the containers docker has.
-pub(crate) fn overview(cwd: &str, containers: &[Container]) -> Vec<TaskOverview> {
+/// The tasks of the repo at `cwd`, given the containers docker has, counted
+/// against `base` on origin (the repo's default branch when none is given).
+pub(crate) fn overview(cwd: &str, containers: &[Container], base: Option<&str>) -> Vec<TaskOverview> {
     crate::pull_requests::follow(cwd);
     let mut overviews = Vec::new();
     for task in bento_review::tasks::list(cwd) {
         // No origin/<base> to count against is no badge, as in the app.
-        let (ahead, behind) = bento_review::tasks::ahead_behind_of(&task.path, None).unwrap_or_default();
+        let (ahead, behind) = bento_review::tasks::ahead_behind_of(&task.path, base).unwrap_or_default();
         let running = bento_docker::task_is_running(&task.path, containers);
         overviews.push(TaskOverview::new(task, ahead, behind, running));
     }
@@ -76,7 +85,7 @@ mod tests {
         let folder = root.file_name().unwrap().to_string_lossy().to_string();
         let containers = [Container { name: format!("{folder}-web-1"), state: "running".into(), ..Container::default() }];
 
-        let tasks = overview(&root.to_string_lossy(), &containers);
+        let tasks = overview(&root.to_string_lossy(), &containers, None);
 
         assert_eq!(tasks.len(), 1);
         let row = serde_json::to_value(&tasks[0]).expect("json");
@@ -93,7 +102,7 @@ mod tests {
         let root = repo("facts");
         std::fs::write(root.join("new.txt"), "x").unwrap();
 
-        let tasks = overview(&root.to_string_lossy(), &[]);
+        let tasks = overview(&root.to_string_lossy(), &[], None);
 
         let facts = &serde_json::to_value(&tasks[0]).expect("json")["facts"];
         assert_eq!(facts["changes"], 1);
@@ -111,9 +120,41 @@ mod tests {
         bento_review::backup::create_history_backup(&path).unwrap();
         git(&root, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "second"]);
 
-        let tasks = overview(&path, &[]);
+        let tasks = overview(&path, &[], None);
 
-        assert_eq!(serde_json::to_value(&tasks[0]).expect("json")["facts"]["backupDiffers"], true);
+        let row = serde_json::to_value(&tasks[0]).expect("json");
+        assert_eq!(row["facts"]["backupDiffers"], true);
+        assert!(row["backup"]["short"].is_string(), "what the badge's tooltip names");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_task_without_a_backup_or_a_rebase_carries_neither() {
+        let root = repo("plain");
+        let row = serde_json::to_value(&overview(&root.to_string_lossy(), &[], None)[0]).expect("json");
+        assert!(row["backup"].is_null());
+        assert!(row["rebase"].is_null());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The desktop counts against the base its panel has chosen; without
+    /// one, the repo's default branch, as the CLI and the phone do.
+    #[test]
+    fn it_counts_against_the_base_it_is_given() {
+        let root = repo("base");
+        let path = root.to_string_lossy().to_string();
+        git(&root, &["branch", "other"]);
+        git(&root, &["checkout", "-q", "other"]);
+        git(&root, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "on other"]);
+        git(&root, &["checkout", "-q", "main"]);
+        git(&root, &["remote", "add", "origin", &path]);
+        git(&root, &["fetch", "-q", "origin"]);
+
+        let against_other = serde_json::to_value(&overview(&path, &[], Some("other"))[0]).expect("json");
+        let against_default = serde_json::to_value(&overview(&path, &[], None)[0]).expect("json");
+
+        assert_eq!(against_other["facts"]["behind"], 1);
+        assert_eq!(against_default["facts"]["behind"], 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -136,10 +177,10 @@ mod tests {
             checks: Default::default(),
         };
         // As git names the task (the temp folder's real path, on macOS).
-        let task_path = overview(&path, &[])[0].task.path.clone();
+        let task_path = overview(&path, &[], None)[0].task.path.clone();
         crate::pull_requests::remember(&task_path, Some(pr));
 
-        let tasks = overview(&path, &[]);
+        let tasks = overview(&path, &[], None);
 
         assert_eq!(serde_json::to_value(&tasks[0]).expect("json")["facts"]["pr"]["number"], 7);
         crate::pull_requests::remember(&task_path, None);
@@ -149,7 +190,7 @@ mod tests {
     #[test]
     fn a_task_without_containers_is_not_running() {
         let root = repo("idle");
-        let tasks = overview(&root.to_string_lossy(), &[]);
+        let tasks = overview(&root.to_string_lossy(), &[], None);
         assert!(!tasks[0].running);
         let _ = std::fs::remove_dir_all(&root);
     }

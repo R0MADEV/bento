@@ -66,7 +66,7 @@ pub(super) async fn tasks_handler(
         let repos = bento_core::task_repos::list().unwrap_or_default();
         let containers = bento_docker::list();
         task_projects(&repos, |repo| {
-            let mut rows = overview(repo, &containers);
+            let mut rows = overview(repo, &containers, None);
             crate::task_agents::fill(&mut rows, &manager);
             rows
         })

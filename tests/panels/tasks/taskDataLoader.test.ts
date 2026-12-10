@@ -33,6 +33,7 @@ describe('loadTaskData', () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === 'git_default_branch') return Promise.resolve('main')
       if (command === 'git_fetch_info') return Promise.resolve({ fetchedAt: 0 })
+      if (command === 'task_overview') return Promise.resolve([])
       if (command === 'docker_list') return dockerNeverCompletes
       return Promise.resolve(null)
     })
@@ -60,6 +61,7 @@ describe('loadTaskData', () => {
         backup: new Map(),
         rebase: new Map(),
         upstream: new Map(),
+        facts: new Map(),
       },
       renderList,
       shouldRestoreSelection: () => true,
@@ -78,8 +80,8 @@ describe('loadTaskData', () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === 'git_default_branch') return Promise.resolve('main')
       if (command === 'git_fetch_info') return Promise.resolve({ fetchedAt: 0 })
+      if (command === 'task_overview') return Promise.resolve([])
       if (command === 'docker_list') return Promise.resolve([])
-      if (command === 'docker_running_tasks') return Promise.resolve([false, false])
       if (command === 'git_backup_status') return Promise.resolve({ available: false, different: null, hash: null, short: null, subject: null })
       if (command === 'git_rebase_status') return Promise.resolve({ active: false })
       return Promise.resolve(null)
@@ -116,7 +118,7 @@ describe('loadTaskData', () => {
       setWorktrees: () => {},
       maps: {
         issue: new Map(), aheadBehind: new Map(), pr: new Map(),
-        backup: new Map(), rebase: new Map(), upstream: new Map(),
+        backup: new Map(), rebase: new Map(), upstream: new Map(), facts: new Map(),
       },
       renderList,
       shouldRestoreSelection: () => !interacted,
@@ -134,8 +136,8 @@ describe('loadTaskData', () => {
     invokeMock.mockImplementation((command: string, args?: { branch?: string }) => {
       if (command === 'git_default_branch') return Promise.resolve('main')
       if (command === 'git_fetch_info') return Promise.resolve({ fetchedAt: 0 })
+      if (command === 'task_overview') return Promise.resolve([])
       if (command === 'docker_list') return Promise.resolve([])
-      if (command === 'docker_running_tasks') return Promise.resolve([false, false])
       if (command === 'git_rebase_status') return Promise.resolve({ active: false })
       if (command === 'jira_task_issue') return Promise.resolve(args?.branch === 'task/e2e' ? taskIssue : null)
       return Promise.resolve(null)
@@ -152,7 +154,7 @@ describe('loadTaskData', () => {
       note: text => Object.assign(document.createElement('div'), { textContent: text }),
       setBaseBranch: () => {},
       setWorktrees: () => {},
-      maps: { issue, aheadBehind: new Map(), pr: new Map(), backup: new Map(), rebase: new Map(), upstream: new Map() },
+      maps: { issue, aheadBehind: new Map(), pr: new Map(), backup: new Map(), rebase: new Map(), upstream: new Map(), facts: new Map() },
       renderList: () => {},
       shouldRestoreSelection: () => false,
       selectRow: () => {},
@@ -162,5 +164,44 @@ describe('loadTaskData', () => {
 
     expect(issue.get('C:/tarea unicode ñ')).toEqual(taskIssue)
     expect(issue.get('C:/repo')).toBeNull()
+  })
+
+  it('asks the core for every task at once, against the chosen base, and not GitHub per task', async () => {
+    const pr = { number: 9, state: 'OPEN' }
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'git_default_branch') return Promise.resolve('main')
+      if (command === 'git_fetch_info') return Promise.resolve({ fetchedAt: 0 })
+      if (command === 'task_overview') return Promise.resolve([
+        { path: 'C:/repo', branch: 'main', head: 'abc', is_main: true, status: { total: 2 }, upstream: { name: null, state: 'synced', ahead: 0, behind: 0 }, running: true, facts: { changes: 2, ahead: 1, behind: 0, upstreamState: 'synced', upstreamBehind: 0, pr, rebaseActive: false, rebaseCurrent: null, rebaseTotal: null, backupDiffers: false }, agents: [], rebase: null, backup: null },
+      ])
+      return Promise.resolve(null)
+    })
+    const pr_ = new Map()
+    const renderList = vi.fn()
+
+    await loadTaskData({
+      repoPath: 'C:\\repo',
+      panelStore: { savedBase: () => null, setBase: () => {}, selected: () => null, setSelected: () => {} },
+      baseSelect: document.createElement('select'),
+      filterInput: document.createElement('input'),
+      listWrap: document.createElement('div'),
+      fetchAgeEl: document.createElement('span'),
+      note: text => Object.assign(document.createElement('div'), { textContent: text }),
+      setBaseBranch: () => {},
+      setWorktrees: () => {},
+      maps: { issue: new Map(), aheadBehind: new Map(), pr: pr_, backup: new Map(), rebase: new Map(), upstream: new Map(), facts: new Map() },
+      renderList,
+      shouldRestoreSelection: () => false,
+      selectRow: () => {},
+      showChanges: () => {},
+      showRebasePaused: () => {},
+    })
+
+    expect(invokeMock).toHaveBeenCalledWith('task_overview', { repo: 'C:\\repo', base: 'main' })
+    expect(invokeMock).not.toHaveBeenCalledWith('git_pr_status', expect.anything())
+    expect(pr_.get('C:/repo')).toEqual(pr)
+    const [statuses, running] = renderList.mock.calls.at(-1)!
+    expect(statuses.get('C:/repo')).toBe(2)
+    expect([...running]).toEqual(['C:/repo'])
   })
 })

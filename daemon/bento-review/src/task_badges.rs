@@ -63,16 +63,42 @@ impl TaskFacts {
     /// backup the branch has moved away from. What cannot be read counts as
     /// nothing to show.
     pub fn with_worktree_state(self, cwd: &str) -> TaskFacts {
-        let rebase = crate::rebase::status(cwd).ok().filter(|status| status.active);
-        let backup_differs = crate::backup::status(cwd).is_ok_and(|backup| backup.available && backup.different == Some(true));
+        let rebase = active_rebase(cwd);
+        let backup = moved_backup(cwd);
+        self.with_states(rebase.as_ref(), backup.as_ref())
+    }
+
+    /// Adds a rebase stopped halfway and a backup the branch moved away from,
+    /// already read (`active_rebase`, `moved_backup`).
+    pub fn with_states(self, rebase: Option<&crate::rebase::RebaseStatus>, backup: Option<&crate::backup::BackupStatus>) -> TaskFacts {
         TaskFacts {
             rebase_active: rebase.is_some(),
-            rebase_current: rebase.as_ref().and_then(|status| status.current),
-            rebase_total: rebase.as_ref().and_then(|status| status.total),
-            backup_differs,
+            rebase_current: rebase.and_then(|status| status.current),
+            rebase_total: rebase.and_then(|status| status.total),
+            backup_differs: backup.is_some(),
             ..self
         }
     }
+}
+
+/// The rebase stopped halfway in `cwd`, if any. What cannot be read counts as
+/// nothing to show.
+pub fn active_rebase(cwd: &str) -> Option<crate::rebase::RebaseStatus> {
+    let status = crate::rebase::status(cwd).ok()?;
+    if !status.active {
+        return None;
+    }
+    Some(status)
+}
+
+/// The backup the branch in `cwd` has moved away from, if any.
+pub fn moved_backup(cwd: &str) -> Option<crate::backup::BackupStatus> {
+    let backup = crate::backup::status(cwd).ok()?;
+    let moved_away = backup.available && backup.different == Some(true);
+    if !moved_away {
+        return None;
+    }
+    Some(backup)
 }
 
 pub fn task_badges(facts: &TaskFacts) -> Vec<TaskBadge> {
