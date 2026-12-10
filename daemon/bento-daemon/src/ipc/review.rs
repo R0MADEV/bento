@@ -152,7 +152,7 @@ pub(crate) fn dispatch(
             (Some(cwd), Some(question)) => {
                 let cwd = cwd.clone();
                 let base = req.base.clone();
-                let agent = req.agent.clone().unwrap_or_else(|| "claude".into());
+                let agent = bento_review::agents::or_default(req.agent.as_deref()).to_string();
                 let question = question.clone();
                 let run_id = req.run_id.clone();
                 send(ok(&req.id, json!({ "started": true })));

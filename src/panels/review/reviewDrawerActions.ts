@@ -1,7 +1,7 @@
 import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import { askAboutReview } from '../../ui/askAi'
 import { techReviewCheckpointKey, techReviewConversationKey } from '../../core/ai/chatHistory'
-import type { AgentType } from '../../core/ai/config'
+import { toAgentType } from '../../core/ai/config'
 import type { ReviewCheckpoint } from '../../core/ai/techReview'
 import { invoke } from '@tauri-apps/api/core'
 import { staleReviewWarning } from './reviewFormat'
@@ -52,7 +52,7 @@ export function buildReviewDrawerActions(dom: DrawerDom, deps: DrawerDeps): {
     void warnIfStale(checkpoint)
     showReviewDrawer()
     const projectName = repoPath.replace(/\\/g, '/').replace(/\/$/, '').split('/').pop() ?? repoPath
-    const followUpAgent = (checkpoint.sessionAgent ?? 'claude') as AgentType
+    const followUpAgent = toAgentType(checkpoint.sessionAgent ?? '')
     askAboutReview({
       content: checkpoint.content,
       repoPath,

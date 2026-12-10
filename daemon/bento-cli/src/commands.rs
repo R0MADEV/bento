@@ -176,7 +176,8 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                 Some(question) => {
                     let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
                     // Without --base, the review asked about is the checked-out branch's.
-                    let agent = flag(args, "--agent").unwrap_or_else(|| "claude".to_string());
+                    // Without --agent, the daemon picks (`bento_review::agents::or_default`).
+                    let agent = flag(args, "--agent");
                     stream_review(json!({
                         "id": "1", "cmd": "review.ask", "cwd": cwd, "base": flag(args, "--base"), "agent": agent, "question": question,
                     })).await

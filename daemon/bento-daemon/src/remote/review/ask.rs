@@ -151,11 +151,7 @@ pub async fn ask_handler(
         Some(v) => v,
         None => return bad_request("question requerida"),
     };
-    let agent = match q.agent.as_deref() {
-        Some("opencode") => "opencode",
-        Some("codex") => "codex",
-        _ => "claude",
-    }.to_string();
+    let agent = bento_review::agents::or_default(q.agent.as_deref()).to_string();
 
     let (tx, rx) = tokio::sync::mpsc::channel::<String>(64);
     tokio::spawn(async move {

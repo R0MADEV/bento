@@ -16,6 +16,19 @@ describe('buildReviewAgentControls', () => {
     expect(reviewAgentBadge.textContent).toContain('Claude')
   })
 
+  it('offers the agents in the order of the core list (`bento_review::agents::AGENTS`), as the cli and the phone do', () => {
+    setup()
+    const { reviewAgentSelect } = buildReviewAgentControls()
+    expect(Array.from(reviewAgentSelect.options).map(option => option.value)).toEqual(['claude', 'codex', 'opencode'])
+  })
+
+  it('falls back to the first agent when the saved one is unknown', () => {
+    setup()
+    localStorage.setItem('bento.review.agent', 'gone')
+    const { selectedReviewAgents } = buildReviewAgentControls()
+    expect(selectedReviewAgents()).toEqual(['claude'])
+  })
+
   it('keeps secondary/tertiary rows hidden until compare mode is enabled', () => {
     setup()
     const { reviewSecondaryRow, reviewTertiaryRow } = buildReviewAgentControls()

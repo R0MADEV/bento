@@ -1,4 +1,4 @@
-import { agentLabel, type AgentType } from '../../core/ai/config'
+import { agentLabel, KNOWN_AGENTS, type AgentType } from '../../core/ai/config'
 import { reviewT } from './i18n'
 import { t as i18nT } from '../../i18n'
 
@@ -6,7 +6,6 @@ const REVIEW_AGENT_KEY = 'bento.review.agent'
 const REVIEW_COMPARE_AGENTS_KEY = 'bento.review.compare-agents'
 const REVIEW_SECONDARY_AGENT_KEY = 'bento.review.agent.secondary'
 const REVIEW_TERTIARY_AGENT_KEY = 'bento.review.agent.tertiary'
-const REVIEW_AGENT_TYPES: AgentType[] = ['claude', 'opencode', 'codex']
 
 export interface ReviewAgentControls {
   reviewAgentSelect: HTMLSelectElement
@@ -22,12 +21,14 @@ export interface ReviewAgentControls {
 export function buildReviewAgentControls(): ReviewAgentControls {
   const reviewAgentSelect = document.createElement('select')
   reviewAgentSelect.className = 'review-agent-select'
-  ;(['claude', 'opencode', 'codex'] as const).forEach(val => {
+  for (const agent of KNOWN_AGENTS) {
     reviewAgentSelect.appendChild(Object.assign(document.createElement('option'), {
-      value: val, textContent: agentLabel(val),
+      value: agent, textContent: agentLabel(agent),
     }))
-  })
-  reviewAgentSelect.value = localStorage.getItem(REVIEW_AGENT_KEY) ?? 'claude'
+  }
+  const savedAgent = localStorage.getItem(REVIEW_AGENT_KEY) as AgentType | null
+  const isSavedAgentKnown = savedAgent !== null && KNOWN_AGENTS.includes(savedAgent)
+  reviewAgentSelect.value = isSavedAgentKnown ? savedAgent : KNOWN_AGENTS[0]
   const reviewCompareAgentsToggle = Object.assign(document.createElement('input'), {
     type: 'checkbox',
     className: 'review-agent-toggle-input',
@@ -46,10 +47,10 @@ export function buildReviewAgentControls(): ReviewAgentControls {
     select.className = 'review-agent-select review-agent-select--optional'
     select.dataset.testid = testid
     select.appendChild(Object.assign(document.createElement('option'), { value: '', textContent: i18nT('common.reviewAgentNone') }))
-    REVIEW_AGENT_TYPES.forEach(agent => {
+    KNOWN_AGENTS.forEach(agent => {
       select.appendChild(Object.assign(document.createElement('option'), { value: agent, textContent: agentLabel(agent) }))
     })
-    select.value = value && REVIEW_AGENT_TYPES.includes(value as AgentType) ? value : ''
+    select.value = value && KNOWN_AGENTS.includes(value as AgentType) ? value : ''
     return select
   }
 
@@ -70,7 +71,7 @@ export function buildReviewAgentControls(): ReviewAgentControls {
     const selected: AgentType[] = [reviewAgentSelect.value as AgentType]
     if (!reviewCompareAgentsToggle.checked) return selected
     for (const value of [reviewSecondaryAgentSelect.value, reviewTertiaryAgentSelect.value]) {
-      if (!REVIEW_AGENT_TYPES.includes(value as AgentType)) continue
+      if (!KNOWN_AGENTS.includes(value as AgentType)) continue
       selected.push(value as AgentType)
     }
     return selected

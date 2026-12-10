@@ -25,7 +25,8 @@ function sendAsk(){
 
   const dir=cwd();
   const base=(document.getElementById('rv-base').value||'').trim();
-  const agent=document.getElementById('rv-agent')?.value||'claude';
+  // None picked: the daemon chooses (`bento_review::agents::or_default`).
+  const agent=document.getElementById('rv-agent')?.value||'';
 
   const msgs=document.getElementById('rv-chat-msgs');
   const qEl=document.createElement('div');

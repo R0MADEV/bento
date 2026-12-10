@@ -4,6 +4,7 @@
 //! (`src/core/ai/techReview.ts`), and the two had already drifted.
 
 mod gh_account;
+pub mod agent_list;
 pub mod agents;
 pub mod backup;
 pub mod branches;

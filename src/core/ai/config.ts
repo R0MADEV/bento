@@ -9,15 +9,22 @@ import type { AgentId } from '../../generated/bindings/AgentId'
 // name: that's what keeps the four lists there used to be from drifting apart again.
 export type AgentType = AgentId
 
+// In the order of `bento_review::agents::AGENTS`, the order every client offers them in.
 const AGENT_LABELS: Record<AgentType, string> = {
   claude: 'Claude',
-  opencode: 'OpenCode',
   codex: 'Codex',
+  opencode: 'OpenCode',
   custom: 'Agent',
 }
 
 /** The available agents, to paint a selector or validate what comes in. */
 export const AGENT_TYPES = Object.keys(AGENT_LABELS) as AgentType[]
+
+/** The agents Bento launches itself: all but a custom executable. */
+export const KNOWN_AGENTS: AgentType[] = []
+for (const agent of AGENT_TYPES) {
+  if (agent !== 'custom') KNOWN_AGENTS.push(agent)
+}
 
 export function agentLabel(agent: AgentType): string {
   return AGENT_LABELS[agent]
@@ -28,9 +35,10 @@ export function isAgentType(value: unknown): value is AgentType {
 }
 
 // Normalizes an untrusted string (a <select> value, persisted config) into a
-// known AgentType, defaulting to claude for anything unexpected.
+// known AgentType, defaulting to the first of the list for anything
+// unexpected (`bento_review::agents::or_default`).
 export function toAgentType(value: string): AgentType {
-  return value in AGENT_LABELS ? value as AgentType : 'claude'
+  return value in AGENT_LABELS ? value as AgentType : KNOWN_AGENTS[0]
 }
 
 export interface AgentConfig {

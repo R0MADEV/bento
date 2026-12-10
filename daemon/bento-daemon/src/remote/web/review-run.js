@@ -33,7 +33,7 @@ function fillAgentSelects(){
 fillAgentSelects();
 
 function selectedAgents(){
-  const primary=document.getElementById('rv-agent').value||'claude';
+  const primary=document.getElementById('rv-agent').value||AGENT_TYPES[0];
   const toggle=document.getElementById('rv-compare-toggle').checked;
   if(!toggle)return[primary];
   const sec=document.getElementById('rv-agent-secondary').value;
@@ -43,7 +43,7 @@ function selectedAgents(){
 }
 
 function normalizeAgentSelects(){
-  const primary=document.getElementById('rv-agent').value||'claude';
+  const primary=document.getElementById('rv-agent').value||AGENT_TYPES[0];
   const sec=document.getElementById('rv-agent-secondary');
   const ter=document.getElementById('rv-agent-tertiary');
   if(!sec.value)sec.value=primary;
@@ -70,7 +70,7 @@ function syncAgentUi(){
 }
 
 function initAgentUi(){
-  const primary=localStorage.getItem('bento.review.agent')||'claude';
+  const primary=localStorage.getItem('bento.review.agent')||AGENT_TYPES[0];
   const compare=localStorage.getItem('bento.review.compare-agents')==='1';
   const sec=localStorage.getItem('bento.review.agent.secondary')||'';
   const ter=localStorage.getItem('bento.review.agent.tertiary')||'';

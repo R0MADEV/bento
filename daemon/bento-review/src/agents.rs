@@ -25,49 +25,7 @@ pub enum AgentId {
     Custom,
 }
 
-/// An agent Bento knows how to launch: its identifier and what it's called in
-/// the UI.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-pub struct Agent {
-    pub id: &'static str,
-    pub label: &'static str,
-}
-
-/// The supported agents, in the order they're offered. It's the only list:
-/// the panel, the TUI and the phone take it from here, and `invocation` has to
-/// know how to launch all of them (a test checks it).
-pub const AGENTS: [Agent; 3] = [
-    Agent { id: "claude", label: "Claude" },
-    Agent { id: "codex", label: "Codex" },
-    Agent { id: "opencode", label: "OpenCode" },
-];
-
-/// The identifiers, for whoever only needs to pick one.
-pub fn ids() -> Vec<&'static str> {
-    AGENTS.iter().map(|agent| agent.id).collect()
-}
-
-/// Whether it's an agent from the list. Anything that isn't can still be
-/// launched as a custom executable, but it isn't offered.
-pub fn is_known(id: &str) -> bool {
-    AGENTS.iter().any(|agent| agent.id == id)
-}
-
-/// What it's called in the UI. Anything unknown keeps its own id, which
-/// says more than a made-up name.
-pub fn label(id: &str) -> &str {
-    AGENTS
-        .iter()
-        .find(|agent| agent.id == id)
-        .map(|agent| agent.label)
-        .unwrap_or(id)
-}
-
-/// The next one in the list, for cycling with a key.
-pub fn next_id(current: &str) -> &'static str {
-    let index = AGENTS.iter().position(|agent| agent.id == current).unwrap_or(0);
-    AGENTS[(index + 1) % AGENTS.len()].id
-}
+pub use crate::agent_list::{ids, is_known, label, next_id, or_default, Agent, AGENTS};
 
 /// What one line of an agent's output means.
 #[derive(Debug, PartialEq)]
@@ -504,6 +462,8 @@ pub async fn find_opencode_session(cwd: &str, since_ms: u64) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+
+
     use super::*;
 
     fn args_of(inv: &Invocation) -> Vec<&str> {
