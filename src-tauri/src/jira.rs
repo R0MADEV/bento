@@ -8,6 +8,13 @@ use bento_jira::detail::{Comment, IssueDetail};
 use bento_jira::issue::Issue;
 use bento_jira::transition::{self, Transition};
 
+/// Jira's wiki markup as markdown, as the CLI and the phone read it
+/// (`bento_jira::wiki`).
+#[tauri::command]
+pub fn jira_wiki_markdown(wiki: String) -> String {
+    bento_jira::wiki::to_markdown(&wiki)
+}
+
 #[tauri::command]
 pub fn jira_accounts_get() -> Result<Vec<Account>, String> {
     account::list()

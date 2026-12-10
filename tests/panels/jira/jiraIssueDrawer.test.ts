@@ -3,6 +3,12 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ openUrl: vi.fn(async () => {}) }))
 vi.mock('@tauri-apps/plugin-shell', () => ({ open: mocks.openUrl }))
+// The core's reading of the wiki markup (`bento_jira::wiki`), for the headings
+// these tests write.
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(async (command: string, args: { wiki: string }) =>
+    command === 'jira_wiki_markdown' ? args.wiki.replace(/^h1\. /gm, '# ') : undefined),
+}))
 
 import { showIssueDetail } from '../../../src/panels/jira/jiraIssueDrawer'
 // The panel draws in the active language: looking up a button by its Spanish text
@@ -306,6 +312,19 @@ describe('comments', () => {
     await flush()
     expect(q('.jira-comment-body').textContent).toBe('Hi')
     expect(q('.jira-comment-meta').textContent).toContain('Ana')
+  })
+
+  it("opens a comment's link in the browser, not inside the app", async () => {
+    const fetchComments = vi.fn(async () => [{ author: 'Ana', created: '', body: '[the doc](https://docs.example/a)' }])
+    const { promise } = setup({ jira: { fetchComments } })
+    await promise
+    await flush()
+    await flush()
+    const link = q<HTMLAnchorElement>('.jira-comment-body a')
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(click)
+    expect(click.defaultPrevented).toBe(true)
+    expect(mocks.openUrl).toHaveBeenCalledWith('https://docs.example/a')
   })
 
   it('says so when there are none', async () => {

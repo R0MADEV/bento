@@ -224,6 +224,7 @@ fn main() {
             db::redis::db_docker_redis_ttl,
             db::redis::db_docker_redis_command,
             jira::jira_accounts_get,
+            jira::jira_wiki_markdown,
             jira::jira_account_set,
             jira::jira_account_delete,
             jira::jira_search,

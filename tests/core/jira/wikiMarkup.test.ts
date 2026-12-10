@@ -1,46 +1,25 @@
-import { describe, it, expect } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const invoke = vi.hoisted(() => vi.fn())
+vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+
 import { jiraWikiToHtml } from '../../../src/core/jira/wikiMarkup'
 
+// Jira's wiki markup is read by the core (`bento_jira::wiki`), as the CLI and
+// the phone read it: here its markdown is only drawn.
 describe('jiraWikiToHtml', () => {
-  it('renders bullet lists', () => {
-    const html = jiraWikiToHtml('* item one\n* item two')
-    expect(html).toContain('<li>item one</li>')
-    expect(html).toContain('<li>item two</li>')
-    expect(html).toContain('<ul>')
+  beforeEach(() => { invoke.mockReset() })
+
+  it('asks the core for the markdown and draws it', async () => {
+    invoke.mockResolvedValue('## Title\n\n- **one**')
+    const html = await jiraWikiToHtml('h2. Title\n\n* *one*')
+    expect(invoke).toHaveBeenCalledWith('jira_wiki_markdown', { wiki: 'h2. Title\n\n* *one*' })
+    expect(html).toContain('<h2>Title</h2>')
+    expect(html).toContain('<li><strong>one</strong></li>')
   })
 
-  it('renders nested bullets', () => {
-    const html = jiraWikiToHtml('* parent\n** child')
-    expect(html).toContain('<ul>')
-    expect(html).toContain('<li>parent</li>')
-    expect(html).toContain('<li>child</li>')
-  })
-
-  it('renders bold and italic inline', () => {
-    expect(jiraWikiToHtml('hello *world*')).toContain('<strong>world</strong>')
-    expect(jiraWikiToHtml('hello _world_')).toContain('<em>world</em>')
-  })
-
-  it('renders noformat block as code', () => {
-    const html = jiraWikiToHtml('{noformat}\nsome code\n{noformat}')
-    expect(html).toContain('<pre>')
-    expect(html).toContain('some code')
-  })
-
-  it('renders links', () => {
-    const html = jiraWikiToHtml('[Click here|https://example.com]')
-    expect(html).toContain('<a')
-    expect(html).toContain('https://example.com')
-    expect(html).toContain('Click here')
-  })
-
-  it('renders headings', () => {
-    expect(jiraWikiToHtml('h1. Title')).toContain('<h1>Title</h1>')
-    expect(jiraWikiToHtml('h2. Section')).toContain('<h2>Section</h2>')
-  })
-
-  it('preserves plain text lines', () => {
-    const html = jiraWikiToHtml('just plain text')
-    expect(html).toContain('just plain text')
+  it('draws the markup as text when the core cannot read it', async () => {
+    invoke.mockRejectedValue(new Error('down'))
+    expect(await jiraWikiToHtml('<b>x</b>')).toContain('&lt;b&gt;x&lt;/b&gt;')
   })
 })

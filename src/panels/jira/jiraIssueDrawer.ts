@@ -70,7 +70,6 @@ export interface JiraIssueDrawerDeps {
 
     jira.fetchIssueDetail(it.key).then(async d => {
       // Render description: use Jira's pre-rendered HTML if available, else parse wiki markup
-      const attachMap = new Map(d.attachments.map(a => [a.filename, a.content]))
       if (d.isRenderedHtml) {
         descEl.innerHTML = d.description || '<em>(sin descripción)</em>'
         // Replace image srcs with authenticated data URLs
@@ -80,24 +79,17 @@ export interface JiraIssueDrawerDeps {
         })
       } else {
         descEl.innerHTML = d.description
-          ? jiraWikiToHtml(d.description, attachMap)
+          ? await jiraWikiToHtml(d.description)
           : '<em>(sin descripción)</em>'
       }
 
-      // Wire all links to open in browser
-      descEl.querySelectorAll('a').forEach(a => {
-        a.addEventListener('click', e => {
-          e.preventDefault()
-          const href = a.getAttribute('href') || (a as HTMLElement).dataset.href
-          if (href && href !== '#') openUrl(href).catch(() => {})
-        })
-      })
-      descEl.querySelectorAll('.jira-wiki-link').forEach(a => {
-        a.addEventListener('click', e => {
-          e.preventDefault()
-          const href = (a as HTMLElement).dataset.href
-          if (href) openUrl(href).catch(() => {})
-        })
+      // Links open in the browser, those drawn after an edit too.
+      descEl.addEventListener('click', e => {
+        const link = (e.target as HTMLElement).closest('a')
+        if (!link) return
+        e.preventDefault()
+        const href = link.getAttribute('href')
+        if (href && href !== '#') openUrl(href).catch(() => {})
       })
 
       // Metadata sidebar
@@ -286,8 +278,8 @@ export interface JiraIssueDrawerDeps {
         row.style.cssText = 'display:flex;gap:6px;margin-top:6px'
         row.append(saveDesc, cancelDesc)
         descEl.replaceChildren(ta, row)
-        cancelDesc.addEventListener('click', () => {
-          descEl.innerHTML = d.isRenderedHtml ? d.description : jiraWikiToHtml(d.description, attachMap)
+        cancelDesc.addEventListener('click', async () => {
+          descEl.innerHTML = d.isRenderedHtml ? d.description : await jiraWikiToHtml(d.description)
         })
         saveDesc.addEventListener('click', async () => {
           saveDesc.disabled = true
@@ -296,7 +288,7 @@ export interface JiraIssueDrawerDeps {
             d.description = ta.value
             d.rawDescription = ta.value
             d.isRenderedHtml = false
-            descEl.innerHTML = jiraWikiToHtml(ta.value, attachMap)
+            descEl.innerHTML = await jiraWikiToHtml(ta.value)
           } catch { saveDesc.disabled = false }
         })
       })
@@ -309,6 +301,14 @@ export interface JiraIssueDrawerDeps {
       const commentList = document.createElement('div')
       commentList.className = 'jira-comment-list'
       commentList.textContent = i18nT('jira.loadingComments')
+      // A comment's links open in the browser, never inside the app.
+      commentList.addEventListener('click', e => {
+        const link = (e.target as HTMLElement).closest('a')
+        if (!link) return
+        e.preventDefault()
+        const href = link.getAttribute('href')
+        if (href) openUrl(href).catch(() => {})
+      })
 
       const commentInput = document.createElement('textarea')
       commentInput.className = 'jira-textarea'
@@ -339,7 +339,7 @@ export interface JiraIssueDrawerDeps {
           cMeta.textContent = `${c.author || 'Anónimo'} · ${c.created ? new Date(c.created).toLocaleDateString() : ''}`
           const cBody = document.createElement('div')
           cBody.className = 'jira-comment-body jira-wiki-body'
-          cBody.innerHTML = jiraWikiToHtml(c.body)
+          void jiraWikiToHtml(c.body).then(html => { cBody.innerHTML = html })
           item.append(cMeta, cBody)
           commentList.append(item)
         })
