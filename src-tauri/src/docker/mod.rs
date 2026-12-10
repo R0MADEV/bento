@@ -148,30 +148,13 @@ pub fn docker_exec_argv(container: String) -> Result<Vec<String>, String> {
 
 // --- docker-compose isolation: per-worktree override with remapped subnet + container names ---
 
-/// Runs `docker compose up -d` in the given worktree directory.
+/// Starts a task's stack, as the core does for every client
+/// (`bento_docker::compose::up_task`): `no-compose` when it has none.
 #[tauri::command]
 pub async fn docker_compose_up(worktree_path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let compose_file = format!("{}/docker-compose.yml", worktree_path);
-        if !std::path::Path::new(&compose_file).exists() {
-            return Err("no-compose".into());
-        }
-        let bin = match docker_bin() {
-            Some(b) => b,
-            None => return Err("docker not found".into()),
-        };
-        let out = Command::new(&bin)
-            .args(["compose", "up", "-d", "--remove-orphans"])
-            .current_dir(&worktree_path)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || bento_docker::compose::up_task(&worktree_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Runs `docker compose down` in the given worktree directory to stop and remove
