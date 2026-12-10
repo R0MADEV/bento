@@ -46,6 +46,8 @@ data class TaskBadge(
     val state: String = "",
     val failed: Int = 0,
     val pending: Int = 0,
+    /** What the pull request's badge says first (`failed`, `pending`, `state`): the core's call. */
+    val headline: String = "state",
     val attention: Boolean = false,
 )
 

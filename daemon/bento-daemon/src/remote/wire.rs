@@ -141,7 +141,7 @@ mod tests {
             running: true,
             badges: vec![
                 TaskBadge::AheadBehind { ahead: 2, behind: 1 },
-                TaskBadge::Pr { state: "OPEN".into(), failed: 1, pending: 0, attention: true },
+                TaskBadge::Pr { state: "OPEN".into(), failed: 1, pending: 0, attention: true, headline: bento_review::task_badges::PrHeadline::Failed },
                 TaskBadge::Rebase { current: Some(2), total: Some(5) },
                 TaskBadge::Unpublished,
                 TaskBadge::Backup,

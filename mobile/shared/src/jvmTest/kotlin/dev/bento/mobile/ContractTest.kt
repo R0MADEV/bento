@@ -52,7 +52,7 @@ class ContractTest {
         assertEquals(listOf("main", "feat/login"), tasks.map { it.branch })
         assertEquals(TaskBadge(kind = "aheadBehind", ahead = 2, behind = 1), tasks[1].badges.first())
         assertEquals(TaskBadge(kind = "changes", count = 3), tasks[1].badges.last())
-        assertEquals(TaskBadge(kind = "pr", state = "OPEN", failed = 1, pending = 0, attention = true), tasks[1].badges[1])
+        assertEquals(TaskBadge(kind = "pr", state = "OPEN", failed = 1, pending = 0, attention = true, headline = "failed"), tasks[1].badges[1])
         assertEquals(TaskBadge(kind = "rebase", current = 2, total = 5), tasks[1].badges[2])
         assertEquals(TaskBadge(kind = "backup"), tasks[1].badges[4])
         assertEquals(TaskAgent(id = "pty-mobile-2", agent = "claude", activity = "waiting", attention = "bell"), tasks[1].agents.single())

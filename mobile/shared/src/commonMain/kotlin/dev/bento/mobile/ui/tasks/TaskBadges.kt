@@ -66,12 +66,13 @@ private fun worded(badge: TaskBadge): Pair<String, Color>? = when (badge.kind) {
     else -> null
 }
 
-/** What the pull request's badge says: failing checks first, then pending ones, then its
- *  state; as the desktop and the CLI word it. */
+/** What the pull request's badge says, by what the core headlines (failing checks, pending
+ *  ones or its state); as the desktop and the CLI word it. */
 @Composable
 private fun prWords(badge: TaskBadge): String {
-    if (badge.failed > 0) return pluralStringResource(Res.plurals.badge_pr_failed, badge.failed, badge.failed)
-    if (badge.pending > 0) return pluralStringResource(Res.plurals.badge_pr_pending, badge.pending, badge.pending)
+    // What it says first is the core's (`PrHeadline`).
+    if (badge.headline == "failed") return pluralStringResource(Res.plurals.badge_pr_failed, badge.failed, badge.failed)
+    if (badge.headline == "pending") return pluralStringResource(Res.plurals.badge_pr_pending, badge.pending, badge.pending)
     return when (badge.state) {
         "DRAFT" -> stringResource(Res.string.badge_pr_draft)
         "MERGED" -> stringResource(Res.string.badge_pr_merged)

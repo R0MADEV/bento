@@ -8,6 +8,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::pr::PrStatus;
 
+/// What a pull request's badge says first: failing checks, else pending
+/// ones, else its state. Decided here so every client headlines the same
+/// (`pr_headline`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
+pub enum PrHeadline {
+    Failed,
+    Pending,
+    State,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -19,7 +32,7 @@ pub enum TaskBadge {
     /// The pull request, by what matters most: failing checks, then pending
     /// ones, then its state (`OPEN`, `DRAFT`, `MERGED`, `CLOSED`).
     /// `attention` when checks fail or it conflicts with its base.
-    Pr { state: String, failed: u32, pending: u32, attention: bool },
+    Pr { state: String, failed: u32, pending: u32, attention: bool, headline: PrHeadline },
     /// A rebase stopped halfway, at step `current` of `total` when known.
     Rebase { current: Option<u32>, total: Option<u32> },
     /// The remote branch was rewritten under this one.
@@ -110,7 +123,8 @@ pub fn task_badges(facts: &TaskFacts) -> Vec<TaskBadge> {
     if let Some(pr) = &facts.pr {
         let conflicts = pr.mergeable.as_deref() == Some("CONFLICTING");
         let attention = pr.checks.failed > 0 || conflicts;
-        badges.push(TaskBadge::Pr { state: pr.state.clone(), failed: pr.checks.failed, pending: pr.checks.pending, attention });
+        let headline = pr_headline(pr.checks.failed, pr.checks.pending);
+        badges.push(TaskBadge::Pr { state: pr.state.clone(), failed: pr.checks.failed, pending: pr.checks.pending, attention, headline });
     }
     if facts.rebase_active {
         badges.push(TaskBadge::Rebase { current: facts.rebase_current, total: facts.rebase_total });
@@ -161,6 +175,16 @@ pub fn matches_filter(branch: Option<&str>, path: &str, query: &str) -> bool {
     in_branch || path.to_lowercase().contains(&needle)
 }
 
+fn pr_headline(failed: u32, pending: u32) -> PrHeadline {
+    if failed > 0 {
+        return PrHeadline::Failed;
+    }
+    if pending > 0 {
+        return PrHeadline::Pending;
+    }
+    PrHeadline::State
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,7 +230,7 @@ mod tests {
         };
         assert_eq!(task_badges(&row), [
             TaskBadge::AheadBehind { ahead: 19, behind: 32 },
-            TaskBadge::Pr { state: "OPEN".into(), failed: 0, pending: 0, attention: false },
+            TaskBadge::Pr { state: "OPEN".into(), failed: 0, pending: 0, attention: false, headline: PrHeadline::State },
             TaskBadge::Rebase { current: Some(2), total: Some(5) },
             TaskBadge::Unpublished,
             TaskBadge::Backup,
@@ -225,8 +249,19 @@ mod tests {
         let failing = pr("OPEN", 2, 1, None);
         let conflicting = pr("OPEN", 0, 0, Some("CONFLICTING"));
         let badge = |pr: &PrStatus| task_badges(&TaskFacts { pr: Some(pr.clone()), ..facts() })[0].clone();
-        assert_eq!(badge(&failing), TaskBadge::Pr { state: "OPEN".into(), failed: 2, pending: 1, attention: true });
-        assert_eq!(badge(&conflicting), TaskBadge::Pr { state: "OPEN".into(), failed: 0, pending: 0, attention: true });
+        assert_eq!(badge(&failing), TaskBadge::Pr { state: "OPEN".into(), failed: 2, pending: 1, attention: true, headline: PrHeadline::Failed });
+        assert_eq!(badge(&conflicting), TaskBadge::Pr { state: "OPEN".into(), failed: 0, pending: 0, attention: true, headline: PrHeadline::State });
+    }
+
+    #[test]
+    fn a_pr_headlines_failing_checks_then_pending_ones_then_its_state() {
+        let headline = |failed: u32, pending: u32| match &task_badges(&TaskFacts { pr: Some(pr("OPEN", failed, pending, None)), ..facts() })[0] {
+            TaskBadge::Pr { headline, .. } => *headline,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(headline(1, 3), PrHeadline::Failed);
+        assert_eq!(headline(0, 3), PrHeadline::Pending);
+        assert_eq!(headline(0, 0), PrHeadline::State);
     }
 
     #[test]

@@ -92,10 +92,10 @@ function paintBadge(slots: BadgeSlots, badge: TaskBadge, details: BadgeDetails):
   }
 }
 
-// The badge's own text: failing checks first, then pending ones, else the PR state.
+// The badge's own text, by what the core headlines (`PrHeadline`).
 function prBadgeText(badge: Extract<TaskBadge, { kind: 'pr' }>, label: Record<string, string>): string {
-  if (badge.failed) return taskT('failedChecks', { count: badge.failed })
-  if (badge.pending) return taskT('pendingChecks', { count: badge.pending })
+  if (badge.headline === 'failed') return taskT('failedChecks', { count: badge.failed })
+  if (badge.headline === 'pending') return taskT('pendingChecks', { count: badge.pending })
   return label[badge.state] ?? taskT('openPrShort')
 }
 

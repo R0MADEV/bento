@@ -26,7 +26,7 @@ describe('the badges of a task row', () => {
     const slots = badgeSlots()
     paintBadges(slots, [
       { kind: 'aheadBehind', ahead: 19, behind: 32 },
-      { kind: 'pr', state: 'MERGED', failed: 0, pending: 0, attention: false },
+      { kind: 'pr', state: 'MERGED', failed: 0, pending: 0, attention: false, headline: 'state' },
       { kind: 'unpublished' },
       { kind: 'changes', count: 3 },
     ], { base: 'main', pr })
@@ -50,10 +50,16 @@ describe('the badges of a task row', () => {
 
   it('a pr in trouble reads by its checks and is marked', () => {
     const slots = badgeSlots()
-    paintBadges(slots, [{ kind: 'pr', state: 'OPEN', failed: 2, pending: 1, attention: true }], { base: 'main', pr })
+    paintBadges(slots, [{ kind: 'pr', state: 'OPEN', failed: 2, pending: 1, attention: true, headline: 'failed' }], { base: 'main', pr })
     expect(slots.pr.textContent).toBe('PR · 2 fallo(s)')
     expect(slots.pr.classList.contains('tasks-pr-checks-failed')).toBe(true)
     expect(slots.pr.title).toContain('Arreglo')
+  })
+
+  it('a pr says first what the core headlines, not what it works out itself', () => {
+    const slots = badgeSlots()
+    paintBadges(slots, [{ kind: 'pr', state: 'OPEN', failed: 2, pending: 1, attention: true, headline: 'pending' }], { base: 'main', pr })
+    expect(slots.pr.textContent).toBe('PR · 1 pendiente(s)')
   })
 
   it('a rebase, the remote and a backup get their own slots', () => {

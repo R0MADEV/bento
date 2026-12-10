@@ -6,7 +6,7 @@
 
 pub(super) use bento_core::task_repos::project_name;
 use bento_review::changes::WorktreeChange;
-use bento_review::task_badges::{self, TaskBadge, TaskFacts};
+use bento_review::task_badges::{self, PrHeadline, TaskBadge, TaskFacts};
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 use serde_json::Value;
@@ -163,11 +163,12 @@ fn badge_span(badge: &TaskBadge) -> Span<'static> {
             let style = if *behind > 0 { Style::new().fg(ORANGE) } else { PLAIN };
             Span::styled(parts.join(" "), style)
         }
-        TaskBadge::Pr { state, failed, pending, attention } => {
-            let text = match (*failed, *pending) {
-                (0, 0) => pr_label(state).to_string(),
-                (0, pending) => tf("PR · {pending} pendiente(s)", &[("pending", &pending)]),
-                (failed, _) => tf("PR · {failed} fallo(s)", &[("failed", &failed)]),
+        TaskBadge::Pr { state, failed, pending, attention, headline } => {
+            // What it says first is the core's (`PrHeadline`).
+            let text = match headline {
+                PrHeadline::Failed => tf("PR · {failed} fallo(s)", &[("failed", failed)]),
+                PrHeadline::Pending => tf("PR · {pending} pendiente(s)", &[("pending", pending)]),
+                PrHeadline::State => pr_label(state).to_string(),
             };
             let style = match state.as_str() {
                 _ if *attention => RED_CHIP,
@@ -545,13 +546,16 @@ mod tests {
         let words = |badge: TaskBadge| text(&badge_spans(&[badge])).trim().to_string();
         assert_eq!(words(TaskBadge::AheadBehind { ahead: 5, behind: 0 }), "↑5");
         assert_eq!(words(TaskBadge::AheadBehind { ahead: 0, behind: 4 }), "↓4");
-        let pr = |state: &str, failed, pending| TaskBadge::Pr { state: state.into(), failed, pending, attention: failed > 0 };
-        assert_eq!(words(pr("OPEN", 0, 0)), "PR");
-        assert_eq!(words(pr("DRAFT", 0, 0)), "PR borrador");
-        assert_eq!(words(pr("MERGED", 0, 0)), "PR fusionada");
-        assert_eq!(words(pr("CLOSED", 0, 0)), "PR cerrada");
-        assert_eq!(words(pr("OPEN", 2, 1)), "PR · 2 fallo(s)");
-        assert_eq!(words(pr("OPEN", 0, 1)), "PR · 1 pendiente(s)");
+        let pr = |state: &str, failed, pending, headline| TaskBadge::Pr { state: state.into(), failed, pending, attention: failed > 0, headline };
+        use PrHeadline::{Failed, Pending, State};
+        assert_eq!(words(pr("OPEN", 0, 0, State)), "PR");
+        assert_eq!(words(pr("DRAFT", 0, 0, State)), "PR borrador");
+        assert_eq!(words(pr("MERGED", 0, 0, State)), "PR fusionada");
+        assert_eq!(words(pr("CLOSED", 0, 0, State)), "PR cerrada");
+        assert_eq!(words(pr("OPEN", 2, 1, Failed)), "PR · 2 fallo(s)");
+        assert_eq!(words(pr("OPEN", 0, 1, Pending)), "PR · 1 pendiente(s)");
+        // What it headlines is the core's call, not re-worked out here.
+        assert_eq!(words(pr("OPEN", 2, 1, State)), "PR");
         assert_eq!(words(TaskBadge::RewrittenHistory), "historial reescrito");
         assert_eq!(words(TaskBadge::RemoteAhead { count: 2 }), "remoto +2");
         assert_eq!(words(TaskBadge::Unpublished), "sin publicar");
@@ -567,8 +571,8 @@ mod tests {
         let behind = badge_spans(&[TaskBadge::AheadBehind { ahead: 1, behind: 4 }]);
         let ahead = badge_spans(&[TaskBadge::AheadBehind { ahead: 1, behind: 0 }]);
         assert_ne!(behind[0].style, ahead[0].style);
-        let merged = badge_spans(&[TaskBadge::Pr { state: "MERGED".into(), failed: 0, pending: 0, attention: false }]);
-        let open = badge_spans(&[TaskBadge::Pr { state: "OPEN".into(), failed: 0, pending: 0, attention: false }]);
+        let merged = badge_spans(&[TaskBadge::Pr { state: "MERGED".into(), failed: 0, pending: 0, attention: false, headline: PrHeadline::State }]);
+        let open = badge_spans(&[TaskBadge::Pr { state: "OPEN".into(), failed: 0, pending: 0, attention: false, headline: PrHeadline::State }]);
         assert_ne!(merged[0].style, open[0].style);
     }
 
