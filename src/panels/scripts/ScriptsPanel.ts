@@ -1,14 +1,14 @@
 import { t as i18nT } from '../../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
-import { scriptCommand } from '../../core/scripts/scriptCommand'
 import { createTerminalPanel, type TerminalPanelHandle } from '../terminal/TerminalPanel'
 import { icon } from '../../ui/helpers/icons'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 
 const DIRS_KEY = 'bento.scripts.dirs'
 
-interface ScriptFile { name: string; path: string; dir: string }
+// As the core finds them, with the line that runs each (`bento_core::scripts`).
+interface ScriptFile { name: string; path: string; dir: string; command: string }
 
 export interface ScriptsPanelHandle {
   element: HTMLElement
@@ -115,9 +115,9 @@ export function createScriptsPanel(projectPath = ''): ScriptsPanelHandle {
     requestAnimationFrame(() => term!.fit())
   }
 
-  const run = (path: string): void => {
+  const run = (command: string): void => {
     showTerm()
-    ensureTerm().sendInput(scriptCommand(path))
+    ensureTerm().sendInput(command)
   }
 
   // Fit the terminal to the right pane on any resize (sidebar drag, panel resize).
@@ -152,7 +152,7 @@ export function createScriptsPanel(projectPath = ''): ScriptsPanelHandle {
     shown.forEach(f => {
       const row = document.createElement('button')
       row.className = 'scripts-item'
-      row.title = i18nT('scripts.runCommand', { command: scriptCommand(f.path) })
+      row.title = i18nT('scripts.runCommand', { command: f.command })
       const iconSlot = document.createElement('span')
       iconSlot.innerHTML = icon('play')
       const name = document.createElement('span')
@@ -162,7 +162,7 @@ export function createScriptsPanel(projectPath = ''): ScriptsPanelHandle {
       directory.className = 'scripts-item-dir'
       directory.textContent = f.dir
       row.append(iconSlot, name, directory)
-      row.addEventListener('click', () => run(f.path))
+      row.addEventListener('click', () => run(f.command))
       listEl.appendChild(row)
     })
   }
