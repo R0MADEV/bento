@@ -17,7 +17,7 @@ use tokio::sync::broadcast;
 
 use super::wire::{FromDaemon, Opened, TerminalSummary, ToDaemon};
 use super::inventory::is_known_task;
-use super::{authorized, git_branch, Auth, RemoteState};
+use super::{authorized, branch_of, Auth, RemoteState};
 
 /// The general terminals, or with `task` the ones docked to that task: a
 /// terminal is listed only where it belongs (`bento_core::belongs`).
@@ -29,9 +29,20 @@ pub(super) async fn terminals(
     if !authorized(&state, &auth) {
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
-    let task = params.get("task").map(String::as_str);
-    let list: Vec<_> = state
-        .manager
+    let task = params.get("task").cloned();
+    // Each terminal's branch is a git call: off the async workers, or one git
+    // that hangs (a privacy prompt, a locked repo) stalls every other request.
+    let manager = state.manager.clone();
+    let listed = tokio::task::spawn_blocking(move || summaries(&manager, task.as_deref())).await;
+    let Ok(list) = listed else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "could not list the terminals").into_response();
+    };
+    Json(list).into_response()
+}
+
+/// The terminals listed where `task` (none: the general ones) has them.
+fn summaries(manager: &PtyManager, task: Option<&str>) -> Vec<TerminalSummary> {
+    manager
         .list()
         .into_iter()
         .filter(|info| bento_core::belongs(info.scope.as_deref(), task))
@@ -43,12 +54,11 @@ pub(super) async fn terminals(
             let branch = match agent.as_ref().and_then(|agent| agent.branch.clone()) {
                 Some(branch) => Some(branch),
                 None if cwd.is_empty() => None,
-                None => git_branch(&cwd),
+                None => branch_of(&cwd),
             };
             TerminalSummary { id: info.id, title: info.title, cwd, branch, agent: agent.map(|agent| agent.agent), scope: info.scope }
         })
-        .collect();
-    Json(list).into_response()
+        .collect()
 }
 
 // PATCH /api/terminals/:id  (body: { title })

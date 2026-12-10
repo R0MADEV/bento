@@ -14,7 +14,7 @@ use serde_json::json;
 use bento_review::task_badges::task_badges;
 
 use super::wire::{TaskProject, TaskSummary};
-use super::{authorized, git_branch, Auth, RemoteState};
+use super::{authorized, branch_of, Auth, RemoteState};
 use crate::ipc::task_overview::{overview, TaskOverview};
 
 // ── /api/projects ─────────────────────────────────────────────────────────────
@@ -31,7 +31,7 @@ pub(crate) fn list_projects(manager: &PtyManager) -> Vec<serde_json::Value> {
         .filter(|info| !info.cwd.is_empty())
         .filter(|info| seen.insert(info.cwd.clone()))
         .map(|info| {
-            let branch = git_branch(&info.cwd);
+            let branch = branch_of(&info.cwd);
             json!({ "cwd": info.cwd, "branch": branch })
         })
         .collect()
@@ -97,7 +97,12 @@ pub(super) async fn projects_handler(
     if !authorized(&state, &auth) {
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
-    Json(list_projects(&state.manager)).into_response()
+    // A git call per project: off the async workers.
+    let manager = state.manager.clone();
+    match tokio::task::spawn_blocking(move || list_projects(&manager)).await {
+        Ok(projects) => Json(projects).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "could not list the projects").into_response(),
+    }
 }
 
 /// Whether `path` is one of the tasks of the projects shared with the app.

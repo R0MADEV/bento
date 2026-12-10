@@ -264,17 +264,10 @@ pub(super) fn authorized(state: &RemoteState, auth: &Auth) -> bool {
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
 
-pub(super) fn git_branch(cwd: &str) -> Option<String> {
-    let out = std::process::Command::new("git")
-        .args(["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"])
-        .output()
-        .ok()?;
-    if out.status.success() {
-        let b = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if !b.is_empty() && b != "HEAD" { Some(b) } else { None }
-    } else {
-        None
-    }
+/// The branch checked out in `cwd`, as the core reads it; none outside a repo
+/// or on a detached HEAD.
+pub(super) fn branch_of(cwd: &str) -> Option<String> {
+    bento_review::vcs::current_branch(cwd).ok()
 }
 
 #[derive(Deserialize)]
