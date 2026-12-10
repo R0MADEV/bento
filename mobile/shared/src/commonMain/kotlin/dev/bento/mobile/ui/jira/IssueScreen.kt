@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.bento.mobile.domain.JiraComment
 import dev.bento.mobile.domain.JiraIssueView
@@ -51,6 +52,7 @@ import dev.bento.mobile.resources.jira_send
 import dev.bento.mobile.resources.jira_sprint
 import dev.bento.mobile.resources.retry
 import dev.bento.mobile.resources.terminals_refresh
+import dev.bento.mobile.ui.markdown
 import dev.bento.mobile.ui.BackButton
 import dev.bento.mobile.ui.ProblemText
 import org.jetbrains.compose.resources.StringResource
@@ -105,7 +107,10 @@ private fun Issue(issue: JiraIssueView, model: IssueModel, isActing: Boolean) {
         problem?.let { item { ProblemText(it) } }
         item { Fields(issue) }
         item { Heading(Res.string.jira_description) }
-        item { Text(issue.description.ifBlank { stringResource(Res.string.jira_no_description) }, style = MaterialTheme.typography.bodyMedium) }
+        item {
+            val description = issue.description.takeIf { it.isNotBlank() }?.let(::markdown) ?: AnnotatedString(stringResource(Res.string.jira_no_description))
+            Text(description, style = MaterialTheme.typography.bodyMedium)
+        }
         item { Heading(Res.string.jira_comments) }
         if (issue.comments.isEmpty()) item { Text(stringResource(Res.string.jira_no_comments), style = MaterialTheme.typography.bodyMedium) }
         items(issue.comments) { comment -> Comment(comment) }
@@ -163,7 +168,7 @@ private fun Heading(text: StringResource) {
 private fun Comment(comment: JiraComment) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text("${comment.author} · ${shortDate(comment.created)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(comment.body, style = MaterialTheme.typography.bodyMedium)
+        Text(markdown(comment.body), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
