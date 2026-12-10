@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  KIND_LABEL, isMongo, isPg, isRedis, envValue, sqlCmd, creds, target, sqlEscQ, parseRedisLines,
+  KIND_LABEL, isMongo, isPg, isRedis, envValue, sqlCmd, creds, target,
 } from '../../../src/core/db/dbEngine'
 import type { DbServer, DbKind } from '../../../src/core/db/dbServer'
 
@@ -50,27 +50,5 @@ describe('envValue', () => {
   it('returns empty for a missing key and does not match a key that merely shares a prefix', () => {
     expect(envValue(['REDIS_PASSWORD_FILE=/x'], 'REDIS_PASSWORD')).toBe('')
     expect(envValue([], 'ANY')).toBe('')
-  })
-})
-
-describe('sqlEscQ', () => {
-  it('doubles single quotes so a value cannot break out of a literal', () => {
-    expect(sqlEscQ("O'Brien")).toBe("O''Brien")
-    expect(sqlEscQ("'; DROP TABLE t; --")).toBe("''; DROP TABLE t; --")
-  })
-})
-
-describe('parseRedisLines', () => {
-  it('keeps only numbered lines and unwraps quoted values', () => {
-    const raw = 'some header\n1) "hello"\n2) 42\nnot numbered\n3) "a\\"b"'
-    expect(parseRedisLines(raw)).toEqual(['hello', '42', 'a"b'])
-  })
-
-  it('unescapes backslashes inside quoted values', () => {
-    expect(parseRedisLines('1) "a\\\\b"')).toEqual(['a\\b'])
-  })
-
-  it('returns nothing when no line is numbered', () => {
-    expect(parseRedisLines('(empty array)')).toEqual([])
   })
 })

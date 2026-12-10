@@ -108,7 +108,7 @@ describe('Mongo collections', () => {
 describe('Redis keys', () => {
   it('reads the value and its TTL and renders them', async () => {
     mocks.invoke.mockImplementation(async (cmd: string) => {
-      if (cmd === 'db_docker_redis_value') return { kind: 'string', value: 'hello' }
+      if (cmd === 'db_docker_redis_value') return { kind: 'string', value: 'hello', entries: [] }
       if (cmd === 'db_docker_redis_ttl') return 30
       return undefined
     })
@@ -119,7 +119,7 @@ describe('Redis keys', () => {
 
   it('still shows the value when the TTL lookup fails', async () => {
     mocks.invoke.mockImplementation(async (cmd: string) => {
-      if (cmd === 'db_docker_redis_value') return { kind: 'string', value: 'hello' }
+      if (cmd === 'db_docker_redis_value') return { kind: 'string', value: 'hello', entries: [] }
       throw new Error('no TTL')
     })
     await open(server({ kind: 'redis' }), 'k1')

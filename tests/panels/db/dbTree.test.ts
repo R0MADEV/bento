@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', makeLocalStorage())
   localStorage.setItem('bento.locale', 'en')
   mocks.invoke.mockReset()
-  mocks.invoke.mockResolvedValue(undefined)
+  mocks.invoke.mockResolvedValue([])
 })
 
 describe('server list', () => {

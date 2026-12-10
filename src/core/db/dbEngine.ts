@@ -25,28 +25,6 @@ export const creds = (s: DbServer): { user: string; password: string } =>
 export const target = (s: DbServer): { container: string; host: string; port: number } =>
   ({ container: s.container ?? '', host: s.host, port: s.port })
 
-export const sqlEscQ = (v: string): string => v.replace(/'/g, "''")
-
-export const parseRedisLines = (raw: string): string[] => {
-  const values: string[] = []
-  for (const rawLine of raw.split('\n')) {
-    const line = rawLine.trim()
-    if (!/^\d+\)/.test(line)) continue
-    values.push(redisLineValue(line))
-  }
-  return values
-}
-
-// The value of one numbered `redis-cli` reply line, unquoted.
-function redisLineValue(line: string): string {
-  const m = line.match(/^\d+\)\s+(.*)$/)
-  if (!m) return ''
-  const v = m[1]
-  const isQuoted = v.startsWith('"') && v.endsWith('"')
-  if (!isQuoted) return v
-  return v.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, '\\')
-}
-
 // Positions of the primary-key columns in a result (a key column it lacks is skipped).
 export function primaryKeyIndexes(pk: string[], columns: string[]): number[] {
   const indexes: number[] = []

@@ -7,7 +7,7 @@ import { note } from './dbWidgets'
 import type { DbDetailHost } from './dbDetailHost'
 import { renderGrid } from './dbTableGrid'
 import { renderDocs } from './dbDocsView'
-import { renderRedisValue } from './dbRedisView'
+import { renderRedisValue, type RedisValue } from './dbRedisView'
 
 /** Opens one table, collection or key in the detail pane, picking the view per engine. */
 export const openData = async (host: DbDetailHost, s: DbServer, db: string, name: string): Promise<void> => {
@@ -15,7 +15,7 @@ export const openData = async (host: DbDetailHost, s: DbServer, db: string, name
   try {
     if (isRedis(s)) {
       const [v, ttl] = await Promise.all([
-        invoke<{ kind: string; value: string }>('db_docker_redis_value', { ...target(s), db, key: name, password: s.password ?? '' }),
+        invoke<RedisValue>('db_docker_redis_value', { ...target(s), db, key: name, password: s.password ?? '' }),
         invoke<number>('db_docker_redis_ttl', { ...target(s), db, key: name, password: s.password ?? '' }).catch(() => -2),
       ])
       renderRedisValue(host, s, db, name, v, ttl)

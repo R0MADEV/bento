@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+pub mod columns;
 pub mod mysql;
 pub mod mongo;
 pub mod query;

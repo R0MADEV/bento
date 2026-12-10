@@ -32,7 +32,12 @@ const server = (): DbServer =>
   ({ kind: 'redis', source: 'docker', host: '127.0.0.1', port: 6379, container: 'r1', password: 'pw' })
 
 const show = (kind: string, value: string, ttl = -1): void => {
-  renderRedisValue(host(), server(), '0', 'k1', { kind, value }, ttl)
+  renderRedisValue(host(), server(), '0', 'k1', { kind, value, entries: [] }, ttl)
+}
+
+// A collection as the core reads it (`bento_db::redis`): its values in order.
+const showEntries = (kind: string, ...entries: string[]): void => {
+  renderRedisValue(host(), server(), '0', 'k1', { kind, value: entries.join('\n'), entries }, -1)
 }
 
 const head = (): HTMLElement => shown[0] as HTMLElement
@@ -78,21 +83,21 @@ describe('value shapes', () => {
   })
 
   it('renders a hash as a field/value table', () => {
-    show('hash', '1) "name"\n2) "ana"\n3) "age"\n4) "30"')
+    showEntries('hash', 'name', 'ana', 'age', '30')
     const rows = [...document.querySelectorAll('.db-redis-table tbody tr')]
       .map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent))
     expect(rows).toEqual([['name', 'ana'], ['age', '30']])
   })
 
   it('renders a list and a set as an ordered list', () => {
-    show('list', '1) "a"\n2) "b"')
+    showEntries('list', 'a', 'b')
     expect([...document.querySelectorAll('.db-redis-list li')].map(li => li.textContent)).toEqual(['a', 'b'])
-    show('set', '1) "x"')
+    showEntries('set', 'x')
     expect(document.querySelectorAll('.db-redis-list li')).toHaveLength(1)
   })
 
   it('renders a zset as member/score pairs', () => {
-    show('zset', '1) "ana"\n2) "10"')
+    showEntries('zset', 'ana', '10')
     const cells = [...document.querySelectorAll('.db-redis-table tbody td')].map(td => td.textContent)
     expect(cells).toEqual(['ana', '10'])
   })
@@ -116,26 +121,35 @@ describe('editing a hash field', () => {
   }
 
   it('only makes the value column editable', () => {
-    show('hash', '1) "name"\n2) "ana"')
+    showEntries('hash', 'name', 'ana')
     const tds = document.querySelectorAll('.db-redis-table tbody td')
     expect(tds[0].classList.contains('db-editable')).toBe(false)
     expect(tds[1].classList.contains('db-editable')).toBe(true)
   })
 
   it('sends HSET with the new value', async () => {
-    show('hash', '1) "name"\n2) "ana"')
+    showEntries('hash', 'name', 'ana')
+    const input = editFirst()
+    input.value = 'eva maría'
+    input.dispatchEvent(new FocusEvent('blur'))
+    await flush()
+    expect(mocks.invoke).toHaveBeenCalledWith('db_docker_redis_hset', expect.objectContaining({
+      key: 'k1', field: 'name', value: 'eva maría', password: 'pw',
+    }))
+    expect(document.querySelectorAll('.db-redis-table tbody td')[1].textContent).toBe('eva maría')
+  })
+
+  it('edits again from what was just written', async () => {
+    showEntries('hash', 'name', 'ana')
     const input = editFirst()
     input.value = 'eva'
     input.dispatchEvent(new FocusEvent('blur'))
     await flush()
-    expect(mocks.invoke).toHaveBeenCalledWith('db_docker_redis_command', expect.objectContaining({
-      command: 'HSET k1 name eva', password: 'pw',
-    }))
-    expect(document.querySelectorAll('.db-redis-table tbody td')[1].textContent).toBe('eva')
+    expect(editFirst().value).toBe('eva')
   })
 
   it('does not write when the value is unchanged or on Escape', async () => {
-    show('hash', '1) "name"\n2) "ana"')
+    showEntries('hash', 'name', 'ana')
     editFirst().dispatchEvent(new FocusEvent('blur'))
     await flush()
     expect(mocks.invoke).not.toHaveBeenCalled()
@@ -150,7 +164,7 @@ describe('editing a hash field', () => {
 
   it('puts the old value back when the write fails', async () => {
     mocks.invoke.mockRejectedValue(new Error('WRONGTYPE'))
-    show('hash', '1) "name"\n2) "ana"')
+    showEntries('hash', 'name', 'ana')
     const input = editFirst()
     input.value = 'eva'
     input.dispatchEvent(new FocusEvent('blur'))
@@ -169,7 +183,7 @@ describe('editing a string value', () => {
   it('is offered for strings but not for lists', () => {
     show('string', 'hello')
     expect(openEditor()).not.toBeNull()
-    show('list', '1) "a"')
+    showEntries('list', 'a')
     ;(document.querySelector('.db-doc') as HTMLElement | null)?.dispatchEvent(new MouseEvent('dblclick'))
     expect(document.querySelector('.db-doc-edit')).toBeNull()
   })
@@ -198,8 +212,8 @@ describe('copy', () => {
   it('copies the raw value rather than the rendered table', async () => {
     const writeText = vi.fn(async () => {})
     vi.stubGlobal('navigator', { clipboard: { writeText } })
-    show('hash', '1) "name"\n2) "ana"')
+    showEntries('hash', 'name', 'ana')
     ;(document.querySelector('.db-result-toolbar .db-action') as HTMLButtonElement).click()
-    expect(writeText).toHaveBeenCalledWith('1) "name"\n2) "ana"')
+    expect(writeText).toHaveBeenCalledWith('name\nana')
   })
 })

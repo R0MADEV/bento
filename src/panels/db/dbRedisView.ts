@@ -2,19 +2,22 @@ import { t as i18nT } from '../../i18n'
 import { invoke } from '@tauri-apps/api/core'
 import type { DbServer } from '../../core/db/dbServer'
 import { parseStructuredJson } from '../../core/db/jsonValues'
-import { target, parseRedisLines } from '../../core/db/dbEngine'
+import { target } from '../../core/db/dbEngine'
 import { prettyJson, highlightJson } from './dbCellRender'
 import { note, copyToClipboard } from './dbWidgets'
 import type { DbDetailHost } from './dbDetailHost'
 
+/** A key's value as the core reads it (`bento_db::redis`); `entries` are a collection's. */
+export interface RedisValue { kind: string; value: string; entries: string[] }
+
 export const renderRedisValue = (
   host: DbDetailHost, s: DbServer, db: string, key: string,
-  v: { kind: string; value: string }, ttl: number,
+  v: RedisValue, ttl: number,
 ): void => {
   const { showDetail, detailHead } = host
   const ttlLabel = ttl > 0 ? i18nT('db.ttlSeconds', { ttl }) : ttl === -1 ? i18nT('db.ttlPersists') : ''
   const kindStr = ttlLabel ? `${v.kind} · ${ttlLabel}` : v.kind
-  const lines = v.value ? parseRedisLines(v.value) : []
+  const lines = v.entries
   const rawValue = v.value || ''
 
   const buildContent = (): HTMLElement => {
@@ -29,7 +32,8 @@ export const renderRedisValue = (
       thead.appendChild(htr)
       const tbody = document.createElement('tbody')
       for (let i = 0; i < lines.length - 1; i += 2) {
-        const field = lines[i], val = lines[i + 1]
+        const field = lines[i]
+        let val = lines[i + 1]
         const tr = document.createElement('tr')
         const keyTd = document.createElement('td'); keyTd.textContent = field; tr.appendChild(keyTd)
         const valTd = document.createElement('td'); valTd.textContent = val
@@ -43,8 +47,9 @@ export const renderRedisValue = (
             if (done) return; done = true
             if (inp.value === val) { valTd.textContent = val; return }
             try {
-              await invoke('db_docker_redis_command', { ...target(s), db, command: `HSET ${key} ${field} ${inp.value}`, password: s.password ?? '' })
-              valTd.textContent = inp.value
+              await invoke('db_docker_redis_hset', { ...target(s), db, key, field, value: inp.value, password: s.password ?? '' })
+              val = inp.value
+              valTd.textContent = val
             } catch (e2) { alert(String(e2)); valTd.textContent = val }
           })
         })

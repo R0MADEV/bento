@@ -36,6 +36,21 @@ pub fn db_docker_redis_value(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn db_docker_redis_hset(
+    container: String,
+    host: String,
+    port: u16,
+    db: String,
+    key: String,
+    field: String,
+    value: String,
+    password: String,
+) -> Result<(), String> {
+    bento_db::redis::db_docker_redis_hset(container, host, port, db, key, field, value, password)
+}
+
+#[tauri::command]
 pub fn db_docker_redis_set(
     container: String,
     host: String,

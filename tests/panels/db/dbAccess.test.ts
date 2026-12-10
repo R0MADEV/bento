@@ -78,37 +78,13 @@ describe('fetchRelations', () => {
 })
 
 describe('fetchColumns', () => {
-  it('reads Mongo keys from the first document', async () => {
-    mocks.invoke.mockResolvedValue('_id\nname\n')
-    expect(await fetchColumns(server({ kind: 'mongodb' }), 'app', 'users')).toEqual(['_id', 'name'])
-  })
-
-  // Pre-existing quirk kept by this refactor: the mongosh script is escaped
-  // SQL-style (doubling quotes) rather than with backslashes.
-  it('escapes quotes in the Mongo script the SQL way', async () => {
-    mocks.invoke.mockResolvedValue('')
-    await fetchColumns(server({ kind: 'mongodb' }), "a'b", 'users')
-    const script = (mocks.invoke.mock.calls[0][1] as { script: string }).script
-    expect(script).toContain("getSiblingDB('a''b')")
-  })
-
-  it('splits a qualified Postgres name into schema and table', async () => {
-    mocks.invoke.mockResolvedValue({ columns: ['column_name', 'data_type'], rows: [['id', 'integer']] })
-    expect(await fetchColumns(server({ kind: 'postgres' }), 'app', 'sales.orders')).toEqual(['id (integer)'])
-    const sql = (mocks.invoke.mock.calls[0][1] as { sql: string }).sql
-    expect(sql).toContain("table_schema='sales'")
-    expect(sql).toContain("table_name='orders'")
-  })
-
-  it('defaults the Postgres schema to public', async () => {
-    mocks.invoke.mockResolvedValue({ columns: [], rows: [] })
-    await fetchColumns(server({ kind: 'postgres' }), 'app', 'orders')
-    expect((mocks.invoke.mock.calls[0][1] as { sql: string }).sql).toContain("table_schema='public'")
-  })
-
-  it('queries information_schema for MySQL', async () => {
-    mocks.invoke.mockResolvedValue({ columns: [], rows: [['id', 'int']] })
-    expect(await fetchColumns(server({ kind: 'mysql' }), 'app', 'orders')).toEqual(['id (int)'])
+  // Looked up by the core (`bento_db::columns`), which knows how each engine is escaped.
+  it('asks the core for them, whatever the engine', async () => {
+    mocks.invoke.mockResolvedValue(['id (integer)'])
+    expect(await fetchColumns(server({ kind: 'postgres', user: 'u', password: 'pw' }), 'app', 'sales.orders')).toEqual(['id (integer)'])
+    expect(mocks.invoke).toHaveBeenCalledWith('db_columns', {
+      kind: 'postgres', container: 'db1', host: '127.0.0.1', port: 3306, db: 'app', table: 'sales.orders', user: 'u', password: 'pw',
+    })
   })
 
   it('returns no columns instead of throwing when the query fails', async () => {

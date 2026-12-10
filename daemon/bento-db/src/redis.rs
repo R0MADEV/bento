@@ -64,7 +64,11 @@ pub fn db_docker_redis_keys(
 #[derive(serde::Serialize)]
 pub struct RedisValue {
     kind: String,
+    /// The value as text; for a collection, one entry per line.
     value: String,
+    /// A collection's values in order: a hash's fields and a zset's members
+    /// each followed by theirs. Empty for what is not a collection.
+    entries: Vec<String>,
 }
 
 pub fn db_docker_redis_value(
@@ -75,40 +79,39 @@ pub fn db_docker_redis_value(
     key: String,
     password: String,
 ) -> Result<RedisValue, String> {
-    let kind = redis_cli(&container, &host, port, &db, &password, &["TYPE", &key])?
-        .trim()
-        .to_string();
-    let value = match kind.as_str() {
-        "string" => redis_cli(&container, &host, port, &db, &password, &["GET", &key])?,
-        "hash" => redis_cli(&container, &host, port, &db, &password, &["HGETALL", &key])?,
-        "list" => redis_cli(
-            &container,
-            &host,
-            port,
-            &db,
-            &password,
-            &["LRANGE", &key, "0", "-1"],
-        )?,
-        "set" => redis_cli(&container, &host, port, &db, &password, &["SMEMBERS", &key])?,
-        "zset" => redis_cli(
-            &container,
-            &host,
-            port,
-            &db,
-            &password,
-            &["ZRANGE", &key, "0", "-1", "WITHSCORES"],
-        )?,
-        "stream" => redis_cli(
-            &container,
-            &host,
-            port,
-            &db,
-            &password,
-            &["XRANGE", &key, "-", "+", "COUNT", "50"],
-        )?,
-        _ => String::new(),
+    let ask = |args: &[&str]| redis_cli(&container, &host, port, &db, &password, args);
+    let kind = ask(&["TYPE", &key])?.trim().to_string();
+    let collection: &[&str] = match kind.as_str() {
+        "hash" => &["HGETALL", &key],
+        "list" => &["LRANGE", &key, "0", "-1"],
+        "set" => &["SMEMBERS", &key],
+        "zset" => &["ZRANGE", &key, "0", "-1", "WITHSCORES"],
+        "string" => return Ok(RedisValue { kind, value: as_stored(ask(&["GET", &key])?), entries: Vec::new() }),
+        "stream" => return Ok(RedisValue { kind, value: ask(&["XRANGE", &key, "-", "+", "COUNT", "50"])?, entries: Vec::new() }),
+        _ => return Ok(RedisValue { kind, value: String::new(), entries: Vec::new() }),
     };
-    Ok(RedisValue { kind, value })
+    // Through a pipe `redis-cli` drops the numbers and the quotes, and then a
+    // value with a newline cannot be told from two.
+    let mut numbered = vec!["--no-raw"];
+    numbered.extend(collection);
+    let entries = entries_of(&ask(&numbered)?);
+    Ok(RedisValue { kind, value: entries.join("\n"), entries })
+}
+
+/// Writes one field of a hash. Its own command and not a typed one
+/// ([`db_docker_redis_command`]), which splits a value at its spaces.
+#[allow(clippy::too_many_arguments)]
+pub fn db_docker_redis_hset(
+    container: String,
+    host: String,
+    port: u16,
+    db: String,
+    key: String,
+    field: String,
+    value: String,
+    password: String,
+) -> Result<(), String> {
+    redis_cli(&container, &host, port, &db, &password, &["HSET", &key, &field, &value]).map(|_| ())
 }
 
 pub fn db_docker_redis_set(
@@ -157,4 +160,88 @@ pub fn db_docker_redis_command(
         return Err("comando vacío".into());
     }
     redis_cli(&container, &host, port, &db, &password, &args)
+}
+
+/// The values of a `redis-cli --no-raw` reply: one numbered, quoted line each.
+fn entries_of(reply: &str) -> Vec<String> {
+    let mut entries = Vec::new();
+    for line in reply.lines() {
+        let Some((number, value)) = line.trim().split_once(") ") else { continue };
+        let is_numbered = !number.is_empty() && number.chars().all(|c| c.is_ascii_digit());
+        if !is_numbered {
+            continue;
+        }
+        entries.push(unquoted(value.trim()));
+    }
+    entries
+}
+
+/// A value as it was before `redis-cli` quoted it; anything not quoted as it is.
+fn unquoted(value: &str) -> String {
+    let inside = value.strip_prefix('"').and_then(|rest| rest.strip_suffix('"'));
+    let Some(inside) = inside else { return value.to_string() };
+    // By bytes: every one of a letter outside ASCII is escaped on its own.
+    let mut bytes = Vec::with_capacity(inside.len());
+    let mut rest = inside.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        if byte != b'\\' {
+            bytes.push(byte);
+            rest = after;
+            continue;
+        }
+        let (unescaped, used) = escaped_byte(after);
+        bytes.push(unescaped);
+        rest = &after[used..];
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The byte an escape stands for, read after its backslash, and how long it is.
+fn escaped_byte(after: &[u8]) -> (u8, usize) {
+    let Some(&code) = after.first() else { return (b'\\', 0) };
+    let hex = after.get(1..3).and_then(|digits| std::str::from_utf8(digits).ok());
+    let in_hex = hex.and_then(|digits| u8::from_str_radix(digits, 16).ok());
+    match (code, in_hex) {
+        (b'x', Some(byte)) => (byte, 3),
+        (b'n', _) => (b'\n', 1),
+        (b'r', _) => (b'\r', 1),
+        (b't', _) => (b'\t', 1),
+        (b'a', _) => (0x07, 1),
+        (b'b', _) => (0x08, 1),
+        _ => (code, 1),
+    }
+}
+
+/// A string as it is: `redis-cli` ends every reply with a newline of its own.
+fn as_stored(reply: String) -> String {
+    match reply.strip_suffix('\n') {
+        Some(stored) => stored.to_string(),
+        None => reply,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_collection_s_reply_is_read_value_by_value() {
+        let reply = " 1) \"campo\"\n 2) \"uno dos\"\n10) \"\"\n";
+        assert_eq!(entries_of(reply), ["campo", "uno dos", ""]);
+        assert!(entries_of("(empty array)\n").is_empty());
+    }
+
+    /// What `redis-cli` really answered for a value with each of them in it.
+    #[test]
+    fn what_redis_cli_escapes_comes_back_as_it_was() {
+        assert_eq!(entries_of(r#"1) "a\n\xc3\xb1 \"q\" \\ x""#), ["a\nñ \"q\" \\ x"]);
+        assert_eq!(entries_of(r#"1) "\t\r\\n""#), ["\t\r\\n"], "an escaped backslash before an n is not a newline");
+    }
+
+    /// Editing a string saved the newline `redis-cli` adds along with it.
+    #[test]
+    fn a_string_loses_only_the_newline_redis_cli_added() {
+        assert_eq!(as_stored("hola\n".into()), "hola");
+        assert_eq!(as_stored("hola\n\n".into()), "hola\n");
+    }
 }
