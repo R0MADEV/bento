@@ -21,8 +21,10 @@ export interface ReviewEngineCallbacks {
   onTool: (tool: string) => void
   /** Agent output as it arrives, for the progress stream. */
   onChunk: (text: string) => void
-  /** The id the daemon files this run under, so saves land on its entry. */
+  /** The id the daemon files this run under. */
   onRunId?: (runId: string) => void
+  /** The engine's document, the one the daemon files, however the run ended. */
+  onDocument?: (document: string) => void
 }
 
 interface BatchPayload { index: number; total: number; agent: AgentType; label: string }
@@ -123,6 +125,7 @@ export function runReviewOnEngine(
         }),
         on<{ tool: string }>('tool', ({ tool }) => callbacks.onTool(tool)),
         on<{ runId: string }>('run', ({ runId }) => callbacks.onRunId?.(runId)),
+        on<{ document: string }>('document', ({ document }) => callbacks.onDocument?.(document)),
         on<{ sessionId: string }>('session', ({ sessionId }) => collector.setSession(sessionId)),
         on<{ message: string }>('error', ({ message }) => collector.fail(message, stageAgent)),
         on<Record<string, never>>('done', finish),

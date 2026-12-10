@@ -121,7 +121,6 @@ fn main() {
             agent::history::agent_history_load,
             agent::history::agent_history_save,
             agent::history::agent_history_clear,
-            review::review_checkpoint_save,
             review::review_checkpoint_get,
             review::review_moved_on,
             review::review_checkpoints_list,

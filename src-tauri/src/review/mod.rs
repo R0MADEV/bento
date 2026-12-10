@@ -4,35 +4,6 @@
 pub mod run;
 
 #[tauri::command]
-pub fn review_checkpoint_save(
-    cwd: String,
-    base: String,
-    content: String,
-    branch: Option<String>,
-    commit: Option<String>,
-    session_id: Option<String>,
-    session_agent: Option<String>,
-    // Which run this belongs to, so the saves one review makes as it goes
-    // land on one entry and a later review of the same branch keeps both.
-    run_id: Option<String>,
-) -> Result<(), String> {
-    if content.trim().is_empty() {
-        return Err("empty checkpoint".into());
-    }
-    bento_review::checkpoints::save_checkpoint(&bento_review::checkpoints::Checkpoint {
-        cwd,
-        base,
-        content,
-        saved_at: bento_review::checkpoints::now_iso8601(),
-        session_id,
-        session_agent,
-        branch,
-        commit,
-        run_id,
-    })
-}
-
-#[tauri::command]
 /// The review to reopen: the run named, or the newest of that branch when the
 /// caller does not name one — which is all this app could ask for before it
 /// could list them.

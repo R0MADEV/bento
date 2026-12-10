@@ -92,7 +92,7 @@ function makeHarness(overrides: Partial<Data> = {}): Harness {
   return { dom, data, state, showReviewDrawer }
 }
 
-const CHECKPOINT_COMMANDS = ['review_checkpoint_save', 'review_checkpoint_get']
+const CHECKPOINT_COMMANDS = ['review_checkpoint_get']
 
 interface FakeRun { label: string; agent?: string | null; sessionId?: string | null; report?: string | null; error?: string | null }
 
@@ -134,7 +134,7 @@ function currentRunId(): string {
 
 /// Stands in for the Rust command: replays a whole review as the engine would
 /// report it, one stage per agent plus the verification when there are two.
-function engineRun(reports: string[], options: { fail?: string; tools?: string[]; runId?: string } = {}) {
+function engineRun(reports: string[], options: { fail?: string; tools?: string[]; runId?: string; document?: string } = {}) {
   return async () => {
     await Promise.resolve()
     const id = currentRunId()
@@ -149,6 +149,7 @@ function engineRun(reports: string[], options: { fail?: string; tools?: string[]
       emitReview(id, 'chunk', { text: 'consolidado' })
     }
     emitReview(id, 'session', { agent: 'claude', sessionId: 'sess-1' })
+    if (options.document) emitReview(id, 'document', { document: options.document })
     if (options.fail) emitReview(id, 'error', { message: options.fail })
     emitReview(id, 'done', {})
   }
@@ -244,9 +245,6 @@ describe('happy path', () => {
     expect(called).not.toContain('review_branch_context_prepare')
     expect(called).not.toContain('review_branch_context_release')
     expect(called).not.toContain('review_snapshot')
-    // The sha is still needed: it is what the review is archived under.
-    const saved = mocks.invoke.mock.calls.find(([cmd]) => cmd === 'review_checkpoint_save')
-    expect(saved![1]).toMatchObject({ commit: 'abc1234567890' })
   })
 
   it('says why the review failed instead of just that it did', async () => {
@@ -302,12 +300,24 @@ describe('happy path', () => {
     expect(mocks.invoke.mock.calls.some(([cmd]) => cmd === 'review_run')).toBe(true)
     expect(mocks.askAboutReview).toHaveBeenCalled()
     expect(h.dom.aiReviewBtn.disabled).toBe(false)
-    // Saved in the store shared with the daemon and the CLI, not in localStorage.
-    const saved = mocks.invoke.mock.calls.find(([cmd]) => cmd === 'review_checkpoint_save')
-    expect(saved).toBeTruthy()
-    expect(saved![1]).toMatchObject({ cwd: h.data.repoPath, base: h.data.selectedBranch, commit: 'abc1234' })
-    expect((saved![1] as { content: string }).content).toContain('All good.')
+    // The daemon files the run, as for every client (`remote::review::filing`):
+    // the panel no longer saves a second copy of its own.
+    expect(mocks.invoke.mock.calls.some(([cmd]) => cmd === 'review_checkpoint_save')).toBe(false)
     expect(localStorage.getItem(techReviewCheckpointKey(h.data.repoPath, h.data.selectedBranch))).toBeNull()
+  })
+
+  it("shows the engine's document, the one the daemon filed", async () => {
+    setup()
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    const runEngine = engineRun(['All good.'], { document: '# The filed review' })
+    const loader = makeLoader(h)
+    await loader.handleAiReviewClick()
+    h.dom.reviewDrawerBody.querySelector<HTMLButtonElement>('.review-context-run')!.click()
+    await vi.waitFor(() => expect(listeners.size).toBeGreaterThan(0))
+    await runEngine()
+    await vi.waitFor(() => expect(h.dom.reviewDrawerBody.querySelector('.review-drawer-result')).toBeTruthy())
+    expect(h.dom.reviewDrawerBody.querySelector('.review-drawer-result')?.textContent).toContain('The filed review')
   })
 
   it('synthesizes a final report when two agents both succeed', async () => {

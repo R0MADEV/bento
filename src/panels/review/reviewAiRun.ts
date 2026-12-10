@@ -183,10 +183,9 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
       })
     }
     let reviewCommit = ''
-    // Identifies this run among the project's saved reviews: the daemon names
-    // it and files the finished document; the saves this panel makes per
-    // stage go to that same entry once the name arrives.
-    let reviewRunId = `${Date.now()}`
+    // Which of the project's saved reviews this run is: the daemon names it
+    // and files its document; the follow-up chat asks about that one.
+    let reviewRunId: string | undefined
     // Declared outside the try so the catch can salvage whatever completed.
     const reviewRuns: MultiAgentReviewRun[] = []
     // In-flight batches of the current agent, used to salvage a crash that
@@ -200,31 +199,11 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
       fallbackAgentLabel: agentLabel(reviewAgent),
     })
     const outputRuns = (): MultiAgentReviewRun[] => (reviewRuns.length ? reviewRuns : lastBatchRuns)
-    // Persist the document after every stage so a crash/reload never loses findings.
-    const saveReviewCheckpoint = async (): Promise<void> => {
-      const runs = outputRuns().filter(run => run.report || run.error)
-      if (!runs.length || !reviewCommit) return
-      const [content, followUpSession] = await Promise.all([
-        buildReviewDocument(reviewMeta(), runs),
-        resolveReviewFollowUpSession(runs, runs.length),
-      ])
-      // Saved to the store shared with the daemon and the CLI, so the review
-      // also shows up in the TUI's history and on the phone.
-      await invoke('review_checkpoint_save', {
-        cwd: reviewRepoPath,
-        base: reviewBranch,
-        content,
-        branch: reviewBranch,
-        commit: reviewCommit,
-        sessionId: followUpSession.sessionId,
-        sessionAgent: followUpSession.sessionAgent,
-        // Shared by every save this run makes, so they land on one entry and
-        // a later review of the same branch does not overwrite it.
-        runId: reviewRunId,
-      })
-    }
-    // Persisting runs in the background: if it fails, everything is still on screen.
-    const persistReviewCheckpoint = (): void => { void saveReviewCheckpoint().catch(() => {}) }
+    // The document the engine built and the daemon filed: the one every client
+    // reopens. Built here only when the engine sent none.
+    let engineDocument: string | null = null
+    const documentOf = async (runs: MultiAgentReviewRun[]): Promise<string> =>
+      engineDocument ?? await buildReviewDocument(reviewMeta(), runs)
     try {
       // Only the sha, which is what files the review. The worktree the agents
       // read is the engine's own: this panel used to build a second one,
@@ -252,10 +231,10 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
           context: reviewOverview,
         },
         {
-          // Checkpointed per stage, as before: a crash or a reload never costs
-          // the findings that were already in.
-          onRun: (_run, runs) => { lastBatchRuns = runs; persistReviewCheckpoint() },
+          // Kept per stage, so a failure halfway still shows what was in.
+          onRun: (_run, runs) => { lastBatchRuns = runs },
           onRunId: runId => { reviewRunId = runId },
+          onDocument: document => { engineDocument = document },
           onStatus: text => { progressStatus.textContent = text },
           // What the agent is looking at, as the progress line.
           onTool: tool => { progressStatus.textContent = tool.slice(0, 1_000) },
@@ -275,7 +254,6 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
         stopReviewBtn.disabled = true
       }
       lastBatchRuns = reviewRuns
-      persistReviewCheckpoint()
 
       if (reviewStopped) throw new Error('Review stopped')
       const successfulRuns = reviewRuns.filter(run => run.report)
@@ -293,19 +271,17 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
       }
 
       const [content, followUpSession] = await Promise.all([
-        buildReviewDocument(reviewMeta(), reviewRuns),
+        documentOf(reviewRuns),
         resolveReviewFollowUpSession(reviewRuns, reviewRuns.length),
       ])
-      persistReviewCheckpoint()
       showResult(content, reviewCommit, followUpSession)
     } catch (error) {
       // Never discard completed findings on failure/stop: render + persist what
       // we have and show the error as a note, instead of wiping the drawer.
       const salvaged = outputRuns().filter(run => run.report)
       if (salvaged.length) {
-        persistReviewCheckpoint()
         const [content, followUpSession] = await Promise.all([
-          buildReviewDocument(reviewMeta(), salvaged),
+          documentOf(salvaged),
           resolveReviewFollowUpSession(salvaged, salvaged.length),
         ])
         showResult(content, reviewCommit, followUpSession)

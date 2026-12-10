@@ -3,6 +3,7 @@ mod checkpoints;
 mod diff;
 mod file_filter;
 mod file_tree;
+mod filing;
 mod sse;
 mod threads;
 
@@ -159,68 +160,21 @@ pub(crate) async fn run_review(cwd: String, base: String, branch: Option<String>
     // The run is named and filed here, for every client: they used to make
     // up its id and save the document themselves, each its own way.
     let run_id = bento_review::checkpoints::new_run_id();
-    let filing = Filing { cwd: cwd.clone(), base: base.clone(), branch: branch.clone(), run_id: run_id.clone() };
+    let filing = filing::Filing { cwd: cwd.clone(), base: base.clone(), branch: branch.clone(), run_id: run_id.clone() };
     let request = ReviewRequest {
         cwd,
         base,
         context,
         agents: bento_review::engine::parse_agents(&agents_raw),
     };
-    let (event_tx, mut event_rx) = tokio::sync::mpsc::channel::<ReviewEvent>(64);
+    let (event_tx, event_rx) = tokio::sync::mpsc::channel::<ReviewEvent>(64);
     let cancel = bento_review::engine::CancelToken::default();
     let on_disconnect = cancel.clone();
     let _ = tx.send(bento_review::stream::run_line(&run_id)).await;
-    let forwarding = tokio::spawn(async move {
-        let mut session: Option<(String, String)> = None;
-        while let Some(event) = event_rx.recv().await {
-            match &event {
-                ReviewEvent::Session { agent, id } => session = Some((agent.clone(), id.clone())),
-                ReviewEvent::Document(document) => filing.file(document, session.clone()),
-                _ => {}
-            }
-            let line = bento_review::stream::line_of(&event);
-            if tx.send(line).await.is_err() {
-                // The client is gone: stop the agents rather than finish a
-                // report nobody will read.
-                on_disconnect.cancel();
-                break;
-            }
-        }
-    });
+    let forwarding = tokio::spawn(filing::forward(event_rx, tx, on_disconnect, move |document, session| filing.file(document, session)));
     engine_run(&request, branch.as_deref(), &Agents, &event_tx, &cancel).await;
     drop(event_tx);
     let _ = forwarding.await;
-}
-
-/// Where a run's document is filed: its repo, what it compared, its id.
-struct Filing {
-    cwd: String,
-    base: String,
-    branch: Option<String>,
-    run_id: String,
-}
-
-impl Filing {
-    /// Saves the finished document, with the session that can answer
-    /// questions about it. A blank one would hide the branch's last review.
-    fn file(&self, document: &str, session: Option<(String, String)>) {
-        if document.trim().is_empty() {
-            return;
-        }
-        let (session_agent, session_id) = session.unzip();
-        let cp = Checkpoint {
-            cwd: self.cwd.clone(),
-            base: self.base.clone(),
-            content: document.to_string(),
-            saved_at: now_iso8601(),
-            session_id,
-            session_agent,
-            branch: self.branch.clone(),
-            commit: None,
-            run_id: Some(self.run_id.clone()),
-        };
-        let _ = save_checkpoint(&cp);
-    }
 }
 
 // ── /api/review/files ─────────────────────────────────────────────────────────
