@@ -60,7 +60,6 @@ export interface TerminalPanelHandle {
   onReady?: (api: PanelApi) => void
   getCwd: () => string | undefined
   sendInput: (text: string) => void
-  onInput: (cb: (line: string) => void) => () => void
   onBell: (cb: () => void) => () => void
   getSnapshot: () => string
   writeSnapshot: (data: string) => void
@@ -306,30 +305,10 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   })
   listenTo(`pty-exit-${id}`, () => { if (!disposed) onExit?.() })
 
-  let inputCallback: ((line: string) => void) | undefined
-  let inputBuffer = ''
-
   term.onData(data => {
     claimSize()
     invoke('pty_write', { id, data }).catch(() => {})
-    if (!inputCallback) return
-    if (data === '\r' || data === '\n') {
-      const line = inputBuffer.trim()
-      if (line) inputCallback(line)
-      inputBuffer = ''
-    } else if (data === '\x7f' || data === '\b') {
-      inputBuffer = inputBuffer.slice(0, -1)
-    } else if (data === '\x15') {
-      inputBuffer = '' // Ctrl+U clears line
-    } else if (data.length === 1 && data >= ' ') {
-      inputBuffer += data
-    }
   })
-
-  const onInput = (cb: (line: string) => void): (() => void) => {
-    inputCallback = cb
-    return () => { inputCallback = undefined; inputBuffer = '' }
-  }
 
   // Terminal bell (\a): agents like Claude Code ring it when a turn finishes or
   // they need input/permission — a precise "this agent wants you" signal.
@@ -546,7 +525,7 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
 
   return {
     element: root, fit, focus: () => term.focus(), dispose: () => teardown('pty_kill'), detach: () => teardown('pty_detach'), onTitleChange,
-    getCwd: () => lastCwd || undefined, sendInput, onInput, onBell,
+    getCwd: () => lastCwd || undefined, sendInput, onBell,
     getSnapshot: () => { try { return serializeAddon.serialize({ scrollback: 500 }) } catch { return '' } },
     // A malformed/huge restored snapshot must not throw — that would drop the
     // agent from restore. Worst case the scrollback isn't painted; the agent

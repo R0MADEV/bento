@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { createListenerScope } from '../../adapters/listenerScope'
 import { createAgentStore } from '../../core/terminal/agentStore'
 import { createTerminalPanel, forgetTerminalCwd, type TerminalPanelHandle } from '../terminal/TerminalPanel'
-import { detectAgentCmd, resolveAgentIdentity } from '../../core/ai/detectAgent'
+import { resolveAgentIdentity } from '../../core/ai/agentIdentity'
 import { emitAgentDock, AGENT_ACTIVATE_EVENT, type AgentAttention } from '../../core/terminal/agentDockState'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { buildResumeCmd } from './agentResume'
@@ -438,22 +438,6 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
       })
     }
 
-    // Detect known agent CLIs from what the user types.
-    // Rename only if still at the default name; always (re)capture the session.
-    handle.onInput(line => {
-      const cmd = detectAgentCmd(line)
-      if (!cmd) return
-      // cmd ALWAYS follows the latest agent run in this terminal, so it stays
-      // consistent with the session captured for it (else you get e.g.
-      // `opencode --session <codex-id>`). Name auto-updates only while default.
-      renameForAgent(agentSlot, cmd)
-      agentSlot.cmd = cmd
-      // Restart session capture so the stored sessionId reflects this agent.
-      if (agentSlot.sessionId) claimedSessionIds.delete(agentSlot.sessionId)
-      agentSlot.sessionId = undefined
-      captureSession(agentSlot, cmd, handle.getCwd() || savedCwd || projectPath, Date.now())
-    })
-
     slots.push(agentSlot)
 
     activateAgent(slots.length - 1)
@@ -598,10 +582,10 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     return true
   }
 
-  // Ask the daemon which agent each terminal runs and on which session. Read
-  // from the process, so it catches agents launched any way (an alias like
-  // `claude20`, history, autocomplete), which typed-input detection misses —
-  // and without it nothing is saved to resume them after a restart.
+  // Ask the daemon which agent each terminal runs and on which session: the one
+  // source of it, shared with the CLI and the phone. Read from the process, so
+  // it catches agents launched any way (an alias like `claude20`, history,
+  // autocomplete), and without it nothing is saved to resume them after a restart.
   const probeRunningAgents = async () => {
     if (!initialized) return
     for (const agentSlot of slots.filter(s => !s.exited)) {

@@ -18,7 +18,9 @@ pub struct RunningAgent {
     pub cwd: Option<String>,
 }
 
-const AGENTS: [&str; 3] = ["claude", "codex", "opencode"];
+/// The agents Bento names in every client. Only the first three can be
+/// resumed (`registry::resume_argv`); the rest start again by their name.
+const AGENTS: [&str; 9] = ["claude", "codex", "opencode", "cursor", "aider", "gemini", "continue", "cline", "goose"];
 
 /// The agent a process is, from its argv. Looks past an interpreter
 /// (`node /opt/homebrew/bin/codex`) to the script it runs.
@@ -102,6 +104,16 @@ mod tests {
     fn detects_an_agent_run_through_an_interpreter() {
         assert_eq!(agent_from_argv(&args(&["node", "/opt/homebrew/bin/codex"])), Some("codex"));
         assert_eq!(agent_from_argv(&args(&["node", "/usr/lib/node_modules/@openai/codex/bin/codex.js"])), Some("codex"));
+    }
+
+    /// Every agent the clients name, not only those Bento can resume: the
+    /// desktop used to spot these from what was typed, and only there.
+    #[test]
+    fn detects_the_agents_it_cannot_resume_too() {
+        for agent in ["cursor", "aider", "gemini", "continue", "cline", "goose"] {
+            assert_eq!(agent_from_argv(&args(&[agent])), Some(agent));
+        }
+        assert_eq!(agent_from_argv(&args(&["python3", "/Users/x/.local/bin/aider"])), Some("aider"));
     }
 
     #[test]
