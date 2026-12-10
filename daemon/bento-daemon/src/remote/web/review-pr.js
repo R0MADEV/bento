@@ -183,34 +183,23 @@ async function loadPRComments(){
   try{
     const r=await fetch('/api/review/pr/comments'+q+'&cwd='+encodeURIComponent(dir)+'&pr='+currentPR);
     if(!r.ok){el.innerHTML='<div class="empty err-msg">'+esc(await r.text())+'</div>';return}
-    const data=await r.json();
-
-    const all=[];
-    for(const c of data.comments||[])all.push({...c,kind:'comment'});
-    for(const r of data.reviews||[]){
-      const hasContent=r.body||r.state;
-      if(!hasContent)continue;
-      all.push({...r,kind:'review'});
-    }
-    const at=c=>c.created_at||c.submitted_at||'';
-    all.sort((a,b)=>new Date(at(a))-new Date(at(b)));
-
-    if(!all.length){el.innerHTML='<div class="empty">Sin comentarios aún.</div>';return}
+    // Qué se enseña y en qué orden lo decide el daemon
+    // (`bento_review::pr_discussion`), igual que para el escritorio y el cli.
+    const thread=await r.json();
+    if(!thread.length){el.innerHTML='<div class="empty">Sin comentarios aún.</div>';return}
 
     let html='';
-    for(const c of all){
-      const author=c.user?.login||'unknown';
-      const date=at(c)?fmtDate(at(c)):'';
-      const isSubmittedReview=c.kind==='review' && c.state && c.state!=='PENDING';
-      const stateTag=isSubmittedReview
-        ? `<span class="comment-state state-${c.state}">${esc(c.state.replace('_',' '))}</span>` : '';
+    for(const entry of thread){
+      const date=entry.time?fmtDate(entry.time):'';
+      const stateTag=entry.decision
+        ? `<span class="comment-state state-${esc(entry.decision)}">${esc(entry.decision.replace('_',' '))}</span>` : '';
       html+=`<div class="comment-item">
         <div class="comment-header">
-          <span class="comment-author">@${esc(author)}</span>
+          <span class="comment-author">@${esc(entry.author)}</span>
           <span class="comment-date">${esc(date)}</span>
           ${stateTag}
         </div>
-        <div class="comment-body-text">${esc(c.body||'')}</div>
+        <div class="comment-body-text">${esc(entry.body)}</div>
       </div>`;
     }
     el.innerHTML=html;

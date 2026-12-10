@@ -8,6 +8,7 @@ import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import type { ReviewChangeFile, GhComment, GhPr, SidebarMode, FileTypeFilter } from './reviewFormat'
 import { renderReviewPrStateBadge, describeReviewNoBranchChanges, relativeTime } from './reviewFormat'
 import { prCheckReport } from './prChecks'
+import type { DiscussionEntry } from '../../generated/bindings/DiscussionEntry'
 
 export type StatusRollupEntry = { name?: string; workflowName?: string; conclusion?: string | null; state?: string; context?: string; targetUrl?: string }
 
@@ -227,21 +228,11 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
 
         // ── Discussion thread — loaded separately so a failure doesn't break PR info ──
         const myDiscSeq = state.nextDiscSeq()
-        invoke<{ comments: any[]; reviews: any[] }>('gh_pr_list_discussion', { path: repoPath, prNumber: pr.number })
-          .then(disc => {
+        // Which entries show and in what order is the core's
+        // (`bento_review::pr_discussion`), as for the CLI and the phone.
+        invoke<DiscussionEntry[]>('gh_pr_conversation', { path: repoPath, prNumber: pr.number })
+          .then(discItems => {
             if (state.getDiscSeq() !== myDiscSeq) return // newer loadPrInfo started
-            type DiscItem = { author: string; body: string; time: string; decision?: { text: string; cls: string } }
-            const discItems: DiscItem[] = []
-            for (const r of disc.reviews ?? []) {
-              const isSubmittedWithBody = r.state !== 'PENDING' && r.body?.trim()
-              if (!isSubmittedWithBody) continue
-              discItems.push({ author: r.user?.login ?? '?', body: r.body, time: r.submitted_at ?? '', decision: decMap[r.state] })
-            }
-            for (const c of disc.comments ?? []) {
-              if (!c.body?.trim()) continue
-              discItems.push({ author: c.user?.login ?? '?', body: c.body, time: c.created_at ?? '' })
-            }
-            discItems.sort((a, b) => a.time.localeCompare(b.time))
             if (discItems.length === 0) return
             const hdr = Object.assign(document.createElement('div'), {
               className: 'review-discussion-header',
@@ -254,7 +245,8 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
               const meta = document.createElement('div')
               meta.className = 'review-discussion-meta'
               meta.append(Object.assign(document.createElement('span'), { className: 'review-comment-author', textContent: item.author }))
-              if (item.decision) meta.append(Object.assign(document.createElement('span'), { className: `review-decision ${item.decision.cls} review-decision--sm`, textContent: item.decision.text }))
+              const decision = item.decision ? decMap[item.decision] : undefined
+              if (decision) meta.append(Object.assign(document.createElement('span'), { className: `review-decision ${decision.cls} review-decision--sm`, textContent: decision.text }))
               if (item.time) meta.append(Object.assign(document.createElement('span'), { className: 'review-comment-time', textContent: relativeTime(item.time) }))
               const bodyDiv = Object.assign(document.createElement('div'), { className: 'review-discussion-body' })
               bodyDiv.innerHTML = renderMarkdown(item.body)

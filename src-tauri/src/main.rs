@@ -299,7 +299,7 @@ fn main() {
             git::pr::gh_pr_comment,
             git::pr::gh_pr_inline_comment,
             git::pr::gh_pr_list_open,
-            git::pr::gh_pr_list_discussion,
+            git::pr::gh_pr_conversation,
             git::pr::gh_pr_list_comments,
             git::pr::gh_pr_update_comment,
             git::pr::gh_pr_delete_comment,

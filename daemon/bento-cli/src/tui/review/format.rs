@@ -111,20 +111,18 @@ fn author_of(entry: &Value) -> &str {
     bento_review::pr::author_login(entry).unwrap_or("?")
 }
 
-/// Renders `{"comments": [...], "reviews": [...]}` (as returned by
-/// `review.pr_comments`) as readable text — reviews first (they carry the
-/// approve/request-changes verdict), then conversation comments, each
-/// defaulting to `?`/empty for whatever fields an entry happens to lack.
+/// Words the PR's thread (`review.pr_comments`, `bento_review::pr_discussion`)
+/// as readable text, in the order the core gives it, each review with its
+/// verdict.
 pub(super) fn format_pr_comments(data: &Value) -> String {
     let mut out = String::new();
-    for r in data.get("reviews").and_then(Value::as_array).into_iter().flatten() {
-        let state = r.get("state").and_then(Value::as_str).unwrap_or("");
-        let body = r.get("body").and_then(Value::as_str).unwrap_or("");
-        out.push_str(&format!("**{}** ({state})\n{body}\n\n", author_of(r)));
-    }
-    for c in data.get("comments").and_then(Value::as_array).into_iter().flatten() {
-        let body = c.get("body").and_then(Value::as_str).unwrap_or("");
-        out.push_str(&format!("**{}**\n{body}\n\n", author_of(c)));
+    for entry in data.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
+        let verdict = match entry.get("decision").and_then(Value::as_str) {
+            Some(decision) => format!(" ({decision})"),
+            None => String::new(),
+        };
+        out.push_str(&format!("**{}**{verdict}\n{}\n\n", text("author"), text("body")));
     }
     if out.is_empty() {
         out.push_str(t("(sin comentarios)\n"));
@@ -343,24 +341,23 @@ mod tests {
         assert_eq!(next_agent("bogus"), "codex");
     }
 
+    /// The thread is the core's (`bento_review::pr_discussion`): this only
+    /// words it, in its order, with each review's verdict.
     #[test]
-    fn format_pr_comments_lists_reviews_before_comments() {
-        let data = json!({
-            "reviews": [{ "user": { "login": "ada" }, "state": "APPROVED", "body": "lgtm" }],
-            "comments": [{ "user": { "login": "bob" }, "body": "nit: rename this" }],
-        });
+    fn format_pr_comments_words_the_core_thread_in_its_order() {
+        let data = json!([
+            { "author": "bob", "body": "nit: rename this", "time": "2026-01-01T00:00:00Z", "decision": null },
+            { "author": "ada", "body": "lgtm", "time": "2026-01-02T00:00:00Z", "decision": "APPROVED" },
+        ]);
         let text = format_pr_comments(&data);
-        let review_pos = text.find("ada").unwrap();
-        let comment_pos = text.find("bob").unwrap();
-        assert!(review_pos < comment_pos);
-        assert!(text.contains("APPROVED"));
-        assert!(text.contains("nit: rename this"));
+        assert!(text.find("bob").unwrap() < text.find("ada").unwrap(), "oldest first, as given");
+        assert!(text.contains("**ada** (APPROVED)\nlgtm"));
+        assert!(text.contains("**bob**\nnit: rename this"));
     }
 
     #[test]
     fn format_pr_comments_handles_empty_lists() {
-        let data = json!({ "reviews": [], "comments": [] });
-        assert_eq!(format_pr_comments(&data), "(sin comentarios)\n");
+        assert_eq!(format_pr_comments(&json!([])), "(sin comentarios)\n");
     }
 
     #[test]

@@ -200,6 +200,26 @@ function loadPr(): PrClient {
 }
 
 describe('los PRs desde el móvil', () => {
+  it('pinta la conversación del PR tal y como la decide el daemon', async () => {
+    const client = loadPr() as unknown as { loadPRComments: () => Promise<void> }
+    // What `/api/review/pr/comments` answers (`bento_review::pr_discussion`).
+    const thread = [
+      { author: 'eva', body: 'cambia esto', time: '2026-01-01T00:00:00Z', decision: 'CHANGES_REQUESTED' },
+      { author: 'ana', body: 'hecho', time: '2026-01-02T00:00:00Z', decision: null },
+    ]
+    vi.stubGlobal('fmtDate', (iso: string) => iso.slice(0, 10))
+    fetchSpy({ json: () => Promise.resolve(thread) })
+
+    await client.loadPRComments()
+
+    const items = document.querySelectorAll('#rv-comments-list .comment-item')
+    expect(items).toHaveLength(2)
+    expect(items[0].textContent).toContain('@eva')
+    expect(items[0].querySelector('.state-CHANGES_REQUESTED')?.textContent).toBe('CHANGES REQUESTED')
+    expect(items[1].querySelector('.comment-state')).toBeNull()
+    expect(items[1].textContent).toContain('hecho')
+  })
+
   it('no manda un comentario vacío', async () => {
     const client = loadPr()
     const fetched = fetchSpy()

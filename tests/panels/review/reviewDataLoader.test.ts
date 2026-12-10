@@ -268,13 +268,35 @@ describe('loadPrInfo', () => {
     reviewDecision: 'APPROVED',
   }
 
+  it('paints the PR thread the core decided, in its order and with its verdicts', async () => {
+    setup()
+    const h = makeHarness({ selectedBranch: 'origin/feat' })
+    mockInvoke({
+      gh_pr_view_branch: pr,
+      gh_pr_list_comments: [],
+      // What `bento_review::pr_discussion::conversation` answers.
+      gh_pr_conversation: [
+        { author: 'eva', body: 'fix it', time: '2026-01-01T00:00:00Z', decision: 'CHANGES_REQUESTED' },
+        { author: 'ana', body: 'done', time: '2026-01-02T00:00:00Z', decision: null },
+      ],
+      gh_pr_check_report: { verdicts: ['passed'], failed: 0, pending: 0, total: 1 },
+    })
+    const loader = buildReviewDataLoader(h.dom, h.state)
+    await loader.loadPrInfo()
+    await vi.waitFor(() => expect(h.dom.discussionEl.querySelectorAll('.review-discussion-item')).toHaveLength(2))
+    const items = h.dom.discussionEl.querySelectorAll('.review-discussion-item')
+    expect(items[0].textContent).toContain('eva')
+    expect(items[0].querySelector('.review-decision--changes')).toBeTruthy()
+    expect(items[1].querySelector('.review-decision')).toBeNull()
+  })
+
   it('populates PR metadata, comments and CI status on success', async () => {
     setup()
     const h = makeHarness({ selectedBranch: 'origin/feat' })
     mockInvoke({
       gh_pr_view_branch: pr,
       gh_pr_list_comments: [{ id: 1, path: 'a.ts', line: 3, body: 'x', user: { login: 'u' }, html_url: '' }],
-      gh_pr_list_discussion: { comments: [], reviews: [] },
+      gh_pr_conversation: [],
       // Cómo van los checks lo cuenta `bento_review::pr`.
       gh_pr_check_report: { verdicts: ['passed'], failed: 0, pending: 0, total: 1 },
     })
@@ -298,7 +320,7 @@ describe('loadPrInfo', () => {
     mockInvoke({
       gh_pr_view_branch: pr,
       gh_pr_list_comments: [],
-      gh_pr_list_discussion: { comments: [], reviews: [] },
+      gh_pr_conversation: [],
       gh_pr_check_report: { verdicts: [], ...counts },
     })
     await buildReviewDataLoader(h.dom, h.state).loadPrInfo()
@@ -311,7 +333,7 @@ describe('loadPrInfo', () => {
     mockInvoke({
       gh_pr_view_branch: pr,
       gh_pr_list_comments: [],
-      gh_pr_list_discussion: { comments: [], reviews: [] },
+      gh_pr_conversation: [],
       gh_pr_check_report: { verdicts: [], failed: 0, pending: 0, total: 0 },
     })
     await buildReviewDataLoader(h.dom, h.state).loadPrInfo()
@@ -326,7 +348,7 @@ describe('loadPrInfo', () => {
     mocks.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'gh_pr_view_branch') return h.data.prInfoSeq === 1 ? firstPr : { ...pr, number: 99 }
       if (cmd === 'gh_pr_list_comments') return []
-      if (cmd === 'gh_pr_list_discussion') return { comments: [], reviews: [] }
+      if (cmd === 'gh_pr_conversation') return []
       throw new Error(`unmocked: ${cmd}`)
     })
     const loader = buildReviewDataLoader(h.dom, h.state)

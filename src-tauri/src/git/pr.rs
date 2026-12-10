@@ -37,10 +37,10 @@ pub async fn gh_pr_diff_number(path: String, pr_number: u64) -> Result<String, S
     blocking(move || Ok(bento_review::pr::diff(&path, pr_number).unwrap_or_default())).await
 }
 
-// PR conversation: issue comments + submitted reviews.
+// The PR's thread as every client shows it (`bento_review::pr_discussion`).
 #[tauri::command]
-pub async fn gh_pr_list_discussion(path: String, pr_number: u64) -> Result<serde_json::Value, String> {
-    blocking(move || bento_review::pr::discussion(&path, pr_number)).await
+pub async fn gh_pr_conversation(path: String, pr_number: u64) -> Result<Vec<bento_review::pr_discussion::DiscussionEntry>, String> {
+    blocking(move || bento_review::pr_discussion::conversation(&path, pr_number)).await
 }
 
 // Posts a comment on the PR conversation and returns its URL.

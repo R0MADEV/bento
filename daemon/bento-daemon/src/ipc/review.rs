@@ -84,7 +84,7 @@ pub(crate) fn dispatch(
 
         "review.pr_comments" => match (&req.cwd, req.pr) {
             (Some(cwd), Some(pr)) => match crate::remote::review::pr_comments(cwd, pr) {
-                Ok(data) => send(ok(&req.id, data)),
+                Ok(thread) => send(ok(&req.id, json!(thread))),
                 Err(e) => send(fail(&req.id, e)),
             },
             _ => send(fail(&req.id, "cwd and pr required".into())),
