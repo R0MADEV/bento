@@ -341,10 +341,11 @@ fn parse_opencode(value: &Value) -> AgentEvent {
 // ── Running one agent ────────────────────────────────────────────────────────
 
 /// A single line longer than this means the agent is emitting something we
-/// don't understand (or a runaway); stop rather than buffer it.
-const MAX_LINE: usize = 1 << 20;
-/// Total text a single run may produce.
-const MAX_OUTPUT: usize = 8 << 20;
+/// don't understand (or a runaway); stop rather than buffer it. Every runner
+/// of an agent holds to it, the desktop's chat included.
+pub const MAX_LINE: usize = 1 << 20;
+/// Total text a single run may produce, for every runner alike.
+pub const MAX_OUTPUT: usize = 8 << 20;
 /// How long to wait for the next line before giving the run up for dead.
 const LINE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 

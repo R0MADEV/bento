@@ -25,9 +25,9 @@ const AGENT_TIMEOUT: Duration = Duration::from_secs(120);
 // A review is now one full-change analysis per agent (it reads files via tools),
 // so a single call legitimately needs longer than the old 5-minute cap.
 const REVIEW_TIMEOUT: Duration = Duration::from_secs(1200);
-pub(super) const MAX_OUTPUT: usize = 4 * 1024 * 1024;
+// The output limits are the core's, the same for every runner of an agent.
+pub(super) use bento_review::agents::{MAX_LINE, MAX_OUTPUT};
 pub(super) const MAX_STDERR: usize = 64 * 1024;
-pub(super) const MAX_LINE: usize = 512 * 1024;
 const MAX_PRE_CANCELLED: usize = 1024;
 pub(super) const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
