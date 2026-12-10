@@ -13,17 +13,6 @@ const VIEW_KEY = 'bento.notes.view'
 
 interface Entry { name: string; note: Note }
 
-// "a, b,, c" → ["a", "b", "c"]
-function splitTags(text: string): string[] {
-  const tags: string[] = []
-  for (const raw of text.split(',')) {
-    const tag = raw.trim()
-    if (!tag) continue
-    tags.push(tag)
-  }
-  return tags
-}
-
 export function createNotesPanel() {
   const root = document.createElement('div')
   root.className = 'notes-panel'
@@ -275,7 +264,8 @@ export function createNotesPanel() {
   const currentNote = (): Note => ({
     title: titleInput.value,
     category: categoryInput.value,
-    tags: splitTags(tagsInput.value),
+    // As typed: the core splits them (`bento_notes::note::tags_of`).
+    tags: [tagsInput.value],
     body: body.value,
   })
 

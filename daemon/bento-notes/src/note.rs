@@ -59,21 +59,38 @@ pub fn parse(markdown: &str) -> Note {
         return Note { body: markdown.to_string(), ..Note::default() };
     };
     let mut note = Note { body: body.to_string(), ..Note::default() };
-    for (key, value) in meta.lines().filter_map(|line| line.split_once(':')) {
+    for line in meta.lines() {
+        let Some((key, value)) = line.split_once(':') else { continue };
         let value = value.trim();
         match key.trim() {
             "title" => note.title = value.to_string(),
             "category" => note.category = value.to_string(),
-            "tags" => note.tags = value.split(',').map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect(),
+            "tags" => note.tags = tags_of(value),
             _ => {}
         }
     }
     note
 }
 
-/// The note as its file: the frontmatter, then the body.
+/// The tags in `text`, separated by commas: "a, b,, c" is a, b and c. The one
+/// rule for reading them from a file and from what a client typed.
+pub fn tags_of(text: &str) -> Vec<String> {
+    let mut tags = Vec::new();
+    for raw in text.split(',') {
+        let tag = raw.trim();
+        if tag.is_empty() {
+            continue;
+        }
+        tags.push(tag.to_string());
+    }
+    tags
+}
+
+/// The note as its file: the frontmatter, then the body. Its tags go through
+/// `tags_of`, so a client may hand them over as typed.
 pub fn serialize(note: &Note) -> String {
-    format!("---\ntitle: {}\ncategory: {}\ntags: {}\n---\n{}", note.title, note.category, note.tags.join(", "), note.body)
+    let tags = tags_of(&note.tags.join(",")).join(", ");
+    format!("---\ntitle: {}\ncategory: {}\ntags: {}\n---\n{}", note.title, note.category, tags, note.body)
 }
 
 /// The title a list shows: its own, or else the body's first line without
@@ -133,6 +150,14 @@ pub fn new_name(millis: u128) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The tags are split once, here, however a client typed them.
+    #[test]
+    fn tags_typed_as_one_text_are_saved_one_by_one() {
+        let note = Note { tags: vec!["a, b,, c ".into()], ..Note::default() };
+        assert!(serialize(&note).contains("tags: a, b, c\n"), "{}", serialize(&note));
+        assert_eq!(parse(&serialize(&note)).tags, ["a", "b", "c"]);
+    }
+
     use super::*;
 
     const WITH_META: &str = "---\ntitle: varias cuentas\ncategory: Ia\ntags: claude, cuentas\n---\nQuiero **dos** cuentas.\n";
