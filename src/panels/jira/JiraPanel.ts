@@ -5,7 +5,7 @@ import { statusCategoryClass } from '../../core/jira/board'
 import { note, mkBtn, detailHeader, field } from './jiraWidgets'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import {
-  assigneesOf, boardView, createJiraClient, MY_OPEN_ISSUES,
+  assigneesOf, boardView, choose, chosenBoard, createJiraClient, lastAccount, MY_OPEN_ISSUES,
   type AgileBoard, type AgileColumn, type BoardLane, type JiraAccount, type JiraIssue, type NewIssue,
 } from './jiraClient'
 import { buildJiraAccountForm } from './jiraAccountForm'
@@ -52,7 +52,7 @@ export function createJiraPanel(): { element: HTMLElement } {
     list: cs.list,
     accounts: () => accounts,
     selectedAccountId: () => selectedAccountId,
-    selectAccount: acc => { activeAccount = acc; highlightAccount(acc.id); showIssues() },
+    selectAccount: acc => { void openAccount(acc) },
     editAccount: acc => showConfig(acc),
     removeAccount: acc => { void removeAccount(acc) },
   })
@@ -93,6 +93,25 @@ export function createJiraPanel(): { element: HTMLElement } {
   let cachedIssues: JiraIssue[] = []
   let agileBoards: AgileBoard[] = []
   let selectedBoardId: number | null = null
+  let chosen: AgileBoard | null = null
+
+  /** The account in use, on the board it was showing in any client, or on its open issues. */
+  const openAccount = async (acc: JiraAccount): Promise<void> => {
+    activeAccount = acc
+    highlightAccount(acc.id)
+    chosen = await chosenBoard(acc.id).catch(() => null)
+    selectedBoardId = chosen?.id ?? null
+    viewMode = chosen ? 'board' : 'list'
+    showIssues(chosen ? lastJql : MY_OPEN_ISSUES)
+    keepChoice()
+  }
+
+  /** What is shown now, kept for every client: a board, or (the list) the open issues. */
+  const keepChoice = (): void => {
+    if (!activeAccount) return
+    const board = viewMode === 'board' ? chosen : null
+    void choose(activeAccount.id, board).catch(() => {})
+  }
   let agileColumns: AgileColumn[] = []
 
   const { fetchAgileBoards, fetchBoardColumns, fetchBoardIssues } = jira
@@ -108,7 +127,7 @@ export function createJiraPanel(): { element: HTMLElement } {
     const toggleBtn = mkBtn(
       viewMode === 'list' ? 'kanban' : 'list',
       viewMode === 'list' ? i18nT('jira.boardView') : i18nT('jira.listView'),
-      () => { viewMode = viewMode === 'list' ? 'board' : 'list'; showIssues(search.value) },
+      () => { viewMode = viewMode === 'list' ? 'board' : 'list'; keepChoice(); showIssues(search.value) },
     )
 
     // Board search input with live suggestions — only shown in board mode
@@ -181,6 +200,8 @@ export function createJiraPanel(): { element: HTMLElement } {
         item.textContent = b.name
         item.addEventListener('click', () => {
           selectedBoardId = b.id
+          chosen = b
+          keepChoice()
           boardInput.value = b.name
           boardDropdown.classList.remove('open')
           loadBoard(b.id)
@@ -425,12 +446,11 @@ export function createJiraPanel(): { element: HTMLElement } {
   }
 
   // ---- boot ----
-  loadAccounts().then(() => {
-    if (accounts.length === 1) {
-      activeAccount = accounts[0]
-      highlightAccount(accounts[0].id)
-      showIssues()
-    }
+  // On the account used last (in any client) or the only one, showing its board.
+  loadAccounts().then(async () => {
+    const last = await lastAccount().catch(() => null)
+    const opening = accounts.find(a => a.id === last) ?? (accounts.length === 1 ? accounts[0] : undefined)
+    if (opening) void openAccount(opening)
   })
 
   return { element: root }

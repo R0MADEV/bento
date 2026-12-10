@@ -30,7 +30,7 @@ pub fn board_category(status_category: &str) -> BoardCategory {
 pub const CATEGORIES: [BoardCategory; 3] = [BoardCategory::Todo, BoardCategory::InProgress, BoardCategory::Done];
 
 /// An agile board.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
 pub struct AgileBoard {

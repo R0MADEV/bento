@@ -107,6 +107,21 @@ pub fn jira_assignees(issues: Vec<Issue>) -> Vec<Assignee> {
 }
 
 #[tauri::command]
+pub fn jira_last_account() -> Option<String> {
+    bento_jira::choice::last_account()
+}
+
+#[tauri::command]
+pub fn jira_chosen_board(account_id: String) -> Option<AgileBoard> {
+    bento_jira::choice::board(&account_id)
+}
+
+#[tauri::command]
+pub fn jira_choose(account_id: String, board: Option<AgileBoard>) -> Result<(), String> {
+    bento_jira::choice::choose(&account_id, board.as_ref())
+}
+
+#[tauri::command]
 pub fn jira_browse_url(account_id: String, key: String) -> Result<String, String> {
     Ok(client::client_for(&account_id)?.browse_url(&key))
 }

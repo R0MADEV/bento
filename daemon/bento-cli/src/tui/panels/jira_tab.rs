@@ -10,30 +10,23 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
 use super::jira_form;
-use super::jira_state::{self, Arrival, Ask, Choices, Focus, JiraEdit, JiraState, Picker, Source};
-use super::{editor, remembered, Panel};
+use super::jira_state::{Arrival, Ask, Choices, Focus, JiraEdit, JiraState, Picker, Source};
+use super::{editor, Panel};
 use crate::i18n::{t, tf};
 use crate::tui::{delete_task::{self, Answer}, listing};
 
-/// Where the account last used is kept, to open on it next time.
-const REMEMBERED: &str = "jira-account";
-
-/// Where an account's last board is kept.
-fn board_kept_as(account_id: &str) -> String {
-    format!("jira-board:{account_id}")
-}
-
-/// Where the account's issues come from on opening it: its last board, or mine.
+/// Where the account's issues come from on opening it: its last board, or
+/// mine. Kept in the core (`bento_jira::choice`), shared with the app and the
+/// phone.
 fn source_of(account_id: &str) -> Source {
-    let board = remembered::picked(&board_kept_as(account_id)).as_deref().and_then(jira_state::board_of);
-    board.map_or(Source::Mine, Source::Board)
+    bento_jira::choice::board(account_id).map_or(Source::Mine, Source::Board)
 }
 
 /// The tab's state on opening: the saved accounts, on the one used last and
 /// its last board.
 pub(super) fn opened_state() -> JiraState {
     let mut state = JiraState::new(bento_jira::account::list().unwrap_or_default());
-    let last = remembered::picked(REMEMBERED);
+    let last = bento_jira::choice::last_account();
     state.account = last.and_then(|id| state.accounts.iter().position(|a| a.id == id)).unwrap_or(0);
     if let Some(account) = state.active() {
         state.source = source_of(&account.id);
@@ -78,8 +71,16 @@ impl Panel {
     /// The issues now come from elsewhere: read them, from the first card.
     pub(super) fn jira_new_source(&mut self, source: Source) {
         let Some(jira) = &mut self.jira else { return };
-        if let (Source::Board(board), Some(account)) = (&source, jira.active()) {
-            remembered::pick(&board_kept_as(&account.id), &jira_state::board_note(board));
+        // Best effort: a choice not kept only means the next run opens elsewhere.
+        if let Some(account) = jira.active() {
+            let kept = match &source {
+                Source::Board(board) => Some(Some(board)),
+                Source::Mine => Some(None),
+                Source::Jql(_) => None,
+            };
+            if let Some(board) = kept {
+                let _ = bento_jira::choice::choose(&account.id, board);
+            }
         }
         jira.source = source;
         jira.cursor = (0, 0);
@@ -322,10 +323,8 @@ impl Panel {
         jira.columns.clear();
         jira.assignee.clear();
         jira.me = None;
-        let source = jira.active().map(|account| {
-            remembered::pick(REMEMBERED, &account.id);
-            source_of(&account.id)
-        });
+        // Opening it keeps it as the account in use (`jira_new_source`).
+        let source = jira.active().map(|account| source_of(&account.id));
         self.jira_rebuild();
         if let Some(source) = source {
             self.jira_new_source(source);

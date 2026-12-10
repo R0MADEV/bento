@@ -167,17 +167,6 @@ impl Picker {
     }
 }
 
-/// A board kept as text, to open on it next time: "id|name".
-pub(in crate::tui) fn board_note(board: &AgileBoard) -> String {
-    format!("{}|{}", board.id, board.name)
-}
-
-/// The board a note keeps, if it is one.
-pub(in crate::tui) fn board_of(note: &str) -> Option<AgileBoard> {
-    let (id, name) = note.split_once('|')?;
-    Some(AgileBoard { id: id.parse().ok()?, name: name.to_string() })
-}
-
 /// The nearest lane past `from` towards `direction` (-1 or 1) that has cards.
 fn next_lane_with_cards(lanes: &[BoardLane], from: usize, direction: isize) -> Option<usize> {
     let mut lane = from;
@@ -599,13 +588,6 @@ mod tests {
         assert_eq!(picker.rows().len(), 2);
         picker.filter = "comms".into();
         assert_eq!(picker.rows(), [(1, "COMMS DEV".to_string())]);
-    }
-
-    #[test]
-    fn a_board_is_kept_as_text_and_read_back() {
-        let board = AgileBoard { id: 42, name: "COMMS DEV | open sprints".into() };
-        assert_eq!(board_of(&board_note(&board)), Some(board));
-        assert_eq!(board_of("nope"), None);
     }
 
     #[tokio::test]

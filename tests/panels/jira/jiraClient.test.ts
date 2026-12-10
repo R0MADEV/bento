@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 
-import { assigneesOf, boardView, createJiraClient } from '../../../src/panels/jira/jiraClient'
+import { assigneesOf, boardView, chosenBoard, choose, createJiraClient, lastAccount } from '../../../src/panels/jira/jiraClient'
 import type { JiraIssue } from '../../../src/generated/bindings/JiraIssue'
 import type { NewIssue } from '../../../src/generated/bindings/NewIssue'
 
@@ -81,5 +81,28 @@ describe('the board as the core lays it out', () => {
   it('asks for the people on the board', async () => {
     await assigneesOf([issue])
     expect(lastCall()).toEqual(['jira_assignees', { issues: [issue] }])
+  })
+})
+
+// The account in use and each account's board are kept in the core
+// (`bento_jira::choice`), shared with the CLI and the phone.
+describe('what was chosen last, shared with the other clients', () => {
+  it('reads the account in use and an account\'s board', async () => {
+    mocks.invoke.mockResolvedValueOnce('a1')
+    expect(await lastAccount()).toBe('a1')
+    expect(lastCall()).toEqual(['jira_last_account', {}])
+
+    const board = { id: 12, name: 'COMMS DEV open sprints' }
+    mocks.invoke.mockResolvedValueOnce(board)
+    expect(await chosenBoard('a1')).toEqual(board)
+    expect(lastCall()).toEqual(['jira_chosen_board', { accountId: 'a1' }])
+  })
+
+  it('keeps a board, or none for the open issues', async () => {
+    await choose('a1', { id: 12, name: 'COMMS DEV open sprints' })
+    expect(lastCall()).toEqual(['jira_choose', { accountId: 'a1', board: { id: 12, name: 'COMMS DEV open sprints' } }])
+
+    await choose('a1', null)
+    expect(lastCall()).toEqual(['jira_choose', { accountId: 'a1', board: null }])
   })
 })

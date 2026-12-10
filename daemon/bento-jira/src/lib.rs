@@ -4,6 +4,7 @@
 
 pub mod account;
 pub mod board;
+pub mod choice;
 pub mod bulk;
 pub mod client;
 pub mod detail;

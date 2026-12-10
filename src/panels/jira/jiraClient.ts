@@ -74,3 +74,15 @@ export const boardView = (issues: JiraIssue[], columns: AgileColumn[], assignee:
 
 /** The people with issues on the board, each once. */
 export const assigneesOf = (issues: JiraIssue[]): Promise<JiraAssignee[]> => invoke('jira_assignees', { issues })
+
+// What was chosen last, kept in the core (`bento_jira::choice`) and shared with
+// the CLI and the phone: the account in use and each account's board.
+
+/** The account used last, if any was. */
+export const lastAccount = (): Promise<string | null> => invoke('jira_last_account', {})
+
+/** The board the account was showing; null is its own open issues. */
+export const chosenBoard = (accountId: string): Promise<AgileBoard | null> => invoke('jira_chosen_board', { accountId })
+
+/** The account is now the one in use, showing `board` (null: its open issues). */
+export const choose = (accountId: string, board: AgileBoard | null): Promise<void> => invoke('jira_choose', { accountId, board })
