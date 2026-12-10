@@ -41,7 +41,7 @@ fn stay_awake() {}
 #[tokio::main]
 async fn main() {
     std::sync::LazyLock::force(&STARTED_AT);
-    let addr = std::env::var("BENTO_DAEMON_ADDR").unwrap_or_else(|_| "127.0.0.1:7877".into());
+    let addr = bento_core::daemon_process::addr();
     let manager = PtyManager::new();
     let remote = RemoteControl::default();
 

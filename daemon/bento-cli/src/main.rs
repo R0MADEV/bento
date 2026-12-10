@@ -8,7 +8,7 @@ use tokio::net::TcpStream;
 use i18n::n_;
 
 pub(crate) fn addr() -> String {
-    std::env::var("BENTO_DAEMON_ADDR").unwrap_or_else(|_| "127.0.0.1:7877".into())
+    bento_core::daemon_process::addr()
 }
 
 #[tokio::main]

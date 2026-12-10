@@ -40,7 +40,7 @@ pub struct PtyManager {
 impl Default for PtyManager {
     fn default() -> Self {
         Self {
-            addr: std::env::var("BENTO_DAEMON_ADDR").unwrap_or_else(|_| "127.0.0.1:7877".into()),
+            addr: bento_core::daemon_process::addr(),
             tx: Arc::new(Mutex::new(None)),
             pending: Arc::new(Mutex::new(HashMap::new())),
             counter: AtomicU64::new(0),
@@ -166,13 +166,8 @@ impl PtyManager {
     /// Leave a current daemon alone; stop an outdated one; start one when none
     /// is answering.
     async fn start_daemon_unless_current(&self) {
-        match decide(&probe(&self.addr).await) {
-            Action::Reuse => return,
-            Action::Replace { pid } => stop_daemon(&self.addr, pid).await,
-            Action::Start => {}
-        }
-        spawn_daemon();
-        wait_until(&self.addr, true).await;
+        // Reused, replaced or started by the rule every client follows.
+        bento_core::daemon_process::ensure_running(&self.addr, spawn_daemon).await;
     }
 
     /// Reconnect to the daemon if the connection is gone. No-op when already connected.
@@ -248,100 +243,10 @@ fn flush_output(app: &AppHandle, batch: &mut OutputBatch) {
     }
 }
 
-/// What a look at the daemon's port found.
-#[derive(Debug, PartialEq)]
-enum Probe {
-    /// Nothing is listening.
-    Absent,
-    /// Something is listening but did not answer `daemon.status` in time.
-    NoReply,
-    /// Its `daemon.status`.
-    Answered(Value),
-}
-
-#[derive(Debug, PartialEq)]
-enum Action {
-    Reuse,
-    Replace { pid: Option<u32> },
-    Start,
-}
-
-/// Reuse a daemon that speaks this app's protocol on a current binary. Replace
-/// one running a rebuilt binary, another protocol, or too old to say. A daemon
-/// that is slow to answer is never replaced: it may be busy, and replacing it
-/// would take the user's terminals with it.
-fn decide(probe: &Probe) -> Action {
-    let status = match probe {
-        Probe::Absent => return Action::Start,
-        Probe::NoReply => return Action::Reuse,
-        Probe::Answered(status) => status,
-    };
-    let is_stale = status.get("stale").and_then(Value::as_bool).unwrap_or(true);
-    let protocol = status.get("protocol").and_then(Value::as_u64);
-    let speaks_our_protocol = protocol == Some(u64::from(bento_core::daemon_process::PROTOCOL));
-    if !is_stale && speaks_our_protocol {
-        return Action::Reuse;
-    }
-    let pid = status.get("pid").and_then(Value::as_u64).and_then(|pid| u32::try_from(pid).ok());
-    Action::Replace { pid }
-}
-
-/// Ask the daemon on `addr` for its status, giving a busy one a few chances.
-async fn probe(addr: &str) -> Probe {
-    for _ in 0..3 {
-        let Ok(mut stream) = TcpStream::connect(addr).await else { return Probe::Absent };
-        let ask = async {
-            stream.write_all(b"{\"id\":\"status\",\"cmd\":\"daemon.status\"}\n").await.ok()?;
-            let line = BufReader::new(&mut stream).lines().next_line().await.ok()??;
-            serde_json::from_str::<Value>(&line).ok()?.get("data").cloned()
-        };
-        if let Ok(Some(status)) = tokio::time::timeout(Duration::from_secs(2), ask).await {
-            return Probe::Answered(status);
-        }
-    }
-    Probe::NoReply
-}
-
-/// Ask the daemon to exit and wait for its port to free; kill that one process
-/// if it will not go. Its terminals go with it: they are its child processes.
-async fn stop_daemon(addr: &str, pid: Option<u32>) {
-    if let Ok(mut stream) = TcpStream::connect(addr).await {
-        let _ = stream.write_all(b"{\"id\":\"stop\",\"cmd\":\"daemon.shutdown\"}\n").await;
-    }
-    if wait_until(addr, false).await {
-        return;
-    }
-    let Some(pid) = pid else {
-        eprintln!("bento: the old daemon did not stop and did not say its pid");
-        return;
-    };
-    kill_process(pid);
-    wait_until(addr, false).await;
-}
-
-fn kill_process(pid: u32) {
-    #[cfg(unix)]
-    let _ = std::process::Command::new("kill").args(["-9", &pid.to_string()]).status();
-    #[cfg(windows)]
-    let _ = std::process::Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).status();
-}
-
-/// Poll for up to four seconds until the daemon is answering (or has
-/// stopped answering); reports whether it got there.
-async fn wait_until(addr: &str, answering: bool) -> bool {
-    for _ in 0..40 {
-        if TcpStream::connect(addr).await.is_ok() == answering {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    false
-}
-
 /// Launch the daemon detached, so it keeps serving the CLI and the phone after
 /// the app quits.
 fn spawn_daemon() {
-    let Some(binary) = daemon_binary() else {
+    let Some(binary) = bento_core::daemon_process::binary() else {
         eprintln!("bento: bento-daemon binary not found");
         return;
     };
@@ -352,94 +257,5 @@ fn spawn_daemon() {
             std::thread::spawn(move || child.wait());
         }
         Err(error) => eprintln!("bento: could not start bento-daemon ({error})"),
-    }
-}
-
-/// Locate the bento-daemon binary: explicit override → bundled sidecar → dev workspace.
-/// Tauri's `externalBin` staging needs the `-<target-triple>` suffix on the
-/// source file (see `scripts/build-daemon-sidecar.mjs`) to disambiguate
-/// multi-arch builds, but strips it when copying into the final per-platform
-/// bundle — so the packaged binary sits right next to the app executable
-/// under the plain name, same as `name` below.
-fn daemon_binary() -> Option<std::path::PathBuf> {
-    let name = if cfg!(windows) { "bento-daemon.exe" } else { "bento-daemon" };
-    if let Ok(explicit) = std::env::var("BENTO_DAEMON_BIN") {
-        let path = std::path::PathBuf::from(explicit);
-        if path.exists() {
-            return Some(path);
-        }
-    }
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    // El del árbol de desarrollo primero, cuando existe. Al lado del ejecutable
-    // hay una copia que solo se refresca al empaquetar (el sidecar), así que en
-    // desarrollo se quedaba vieja y la app resucitaba ese daemon: recompilabas,
-    // reiniciabas, y seguías hablando con el de hace tres horas. En una app
-    // instalada esta ruta no existe y manda la copia de al lado, que es la buena.
-    if let Some(dev) = dev_daemon(dir, name) {
-        return Some(dev);
-    }
-    let bundled = dir.join(name);
-    bundled.exists().then_some(bundled)
-}
-
-/// `<repo>/src-tauri/target/<profile>/` → `<repo>/daemon/target/<profile>/`.
-fn dev_daemon(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
-    let profile = dir.file_name()?.to_string_lossy().into_owned();
-    let candidate = dir
-        .parent()? // .../src-tauri/target
-        .parent()? // .../src-tauri
-        .parent()? // .../<repo>
-        .join("daemon")
-        .join("target")
-        .join(profile)
-        .join(name);
-    candidate.exists().then_some(candidate)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bento_core::daemon_process::PROTOCOL;
-
-    fn status(body: Value) -> Probe {
-        Probe::Answered(body)
-    }
-
-    #[test]
-    fn a_current_daemon_is_reused() {
-        let probe = status(json!({ "stale": false, "protocol": PROTOCOL, "pid": 7 }));
-        assert_eq!(decide(&probe), Action::Reuse);
-    }
-
-    #[test]
-    fn a_daemon_running_a_rebuilt_binary_is_replaced() {
-        let probe = status(json!({ "stale": true, "protocol": PROTOCOL, "pid": 7 }));
-        assert_eq!(decide(&probe), Action::Replace { pid: Some(7) });
-    }
-
-    /// A daemon started from another build (the CLI's, say) is not stale by
-    /// its own binary, but it may not understand what this app sends.
-    #[test]
-    fn a_daemon_speaking_another_protocol_is_replaced() {
-        let probe = status(json!({ "stale": false, "protocol": PROTOCOL - 1, "pid": 7 }));
-        assert_eq!(decide(&probe), Action::Replace { pid: Some(7) });
-    }
-
-    /// Daemons from before `stale`/`protocol` existed cannot say, and they are old code.
-    #[test]
-    fn a_daemon_that_cannot_tell_is_replaced() {
-        assert_eq!(decide(&status(json!({ "terminals": 2 }))), Action::Replace { pid: None });
-    }
-
-    /// Slow is not dead: a busy daemon holds the user's terminals.
-    #[test]
-    fn a_daemon_that_does_not_answer_in_time_is_left_alone() {
-        assert_eq!(decide(&Probe::NoReply), Action::Reuse);
-    }
-
-    #[test]
-    fn with_no_daemon_one_is_started() {
-        assert_eq!(decide(&Probe::Absent), Action::Start);
     }
 }

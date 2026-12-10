@@ -15,7 +15,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
 fn daemon_addr() -> String {
-    std::env::var("BENTO_DAEMON_ADDR").unwrap_or_else(|_| "127.0.0.1:7877".into())
+    bento_core::daemon_process::addr()
 }
 
 /// The connection of every review in flight. Dropping it closes the socket,

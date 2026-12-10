@@ -1,47 +1,28 @@
 //! Arrancar el daemon y registrarlo como servicio de sesión, que es lo único
 //! que cambia de verdad entre macOS, Linux y Windows.
 
-use tokio::net::TcpStream;
-
 use crate::addr;
 use crate::i18n::{t, tf};
 
 pub(crate) async fn daemon_start() -> std::io::Result<()> {
-    if TcpStream::connect(addr()).await.is_ok() {
-        println!("{}", tf("bento-daemon ya está en marcha en {addr}", &[("addr", &addr())]));
-        return Ok(());
-    }
+    use bento_core::daemon_process::{ensure_running, Running};
     let bin = daemon_binary()
         .ok_or_else(|| io_err(t("no se encuentra el binario bento-daemon junto a bento")))?;
-
-    bento_core::daemon_process::spawn_detached(std::process::Command::new(&bin))?;
-
-    for _ in 0..40 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        if TcpStream::connect(addr()).await.is_ok() {
-            println!("{}", tf("bento-daemon arrancado en {addr}", &[("addr", &addr())]));
-            return Ok(());
-        }
+    // Reused only when it is current and speaks this build's protocol, as the
+    // app decides (`bento_core::daemon_process::ensure_running`).
+    let spawn = || { let _ = bento_core::daemon_process::spawn_detached(std::process::Command::new(&bin)); };
+    match ensure_running(&addr(), spawn).await {
+        Running::Reused => println!("{}", tf("bento-daemon ya está en marcha en {addr}", &[("addr", &addr())])),
+        Running::Started => println!("{}", tf("bento-daemon arrancado en {addr}", &[("addr", &addr())])),
+        Running::NotAnswering => eprintln!("{}", tf("bento-daemon lanzado pero aún no responde — mira {log}", &[("log", &bento_core::daemon_process::LOG_PATH)])),
     }
-    eprintln!("{}", tf("bento-daemon lanzado pero aún no responde — mira {log}", &[("log", &bento_core::daemon_process::LOG_PATH)]));
     Ok(())
 }
 
 /// Para el daemon y lo vuelve a arrancar, que es lo que hace falta cada vez que
-/// se recompila: `start` con uno vivo no hace nada, y el que está corriendo
-/// sigue siendo el binario viejo.
+/// se recompila y se quiere el nuevo aunque el viejo aún sirva.
 pub(crate) async fn daemon_restart() -> std::io::Result<()> {
-    if TcpStream::connect(addr()).await.is_ok() {
-        let _ = crate::request_data(serde_json::json!({ "id": "1", "cmd": "daemon.shutdown" })).await;
-        // Un puerto tarda un momento en soltarse; arrancar antes de que lo
-        // suelte deja al nuevo sin escuchar y al viejo muerto.
-        for _ in 0..40 {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            if TcpStream::connect(addr()).await.is_err() {
-                break;
-            }
-        }
-    }
+    bento_core::daemon_process::stop(&addr(), None).await;
     daemon_start().await
 }
 
@@ -143,13 +124,9 @@ pub(crate) fn daemon_uninstall() -> std::io::Result<()> {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/// Locate the bento-daemon binary next to the current CLI binary.
+/// The daemon's binary, found as every client finds it (`bento_core::daemon_process::binary`).
 fn daemon_binary() -> Option<std::path::PathBuf> {
-    let name = if cfg!(windows) { "bento-daemon.exe" } else { "bento-daemon" };
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    let candidate = dir.join(name);
-    candidate.exists().then_some(candidate)
+    bento_core::daemon_process::binary()
 }
 
 fn home_dir() -> std::io::Result<std::path::PathBuf> {
