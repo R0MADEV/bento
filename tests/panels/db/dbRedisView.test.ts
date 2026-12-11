@@ -32,12 +32,14 @@ const server = (): DbServer =>
   ({ kind: 'redis', source: 'docker', host: '127.0.0.1', port: 6379, container: 'r1', password: 'pw' })
 
 const show = (kind: string, value: string, ttl = -1): void => {
-  renderRedisValue(host(), server(), '0', 'k1', { kind, value, entries: [] }, ttl)
+  renderRedisValue(host(), server(), '0', 'k1', { kind, value, binary: false, entries: [] }, ttl)
 }
 
 // A collection as the core reads it (`bento_db::redis`): its values in order.
 const showEntries = (kind: string, ...entries: string[]): void => {
-  renderRedisValue(host(), server(), '0', 'k1', { kind, value: entries.join('\n'), entries }, -1)
+  renderRedisValue(host(), server(), '0', 'k1', {
+    kind, value: entries.join('\n'), binary: false, entries: entries.map(text => ({ text, binary: false })),
+  }, -1)
 }
 
 const head = (): HTMLElement => shown[0] as HTMLElement
@@ -148,6 +150,22 @@ describe('editing a hash field', () => {
     expect(editFirst().value).toBe('eva')
   })
 
+  // Written back from what is shown it would be another value: LiveKit's
+  // nodes are protobuf, and an input drops a line break without being touched.
+  it('does not offer to edit what it could not write back as it was', () => {
+    const entry = (text: string, binary = false): { text: string; binary: boolean } => ({ text, binary })
+    renderRedisValue(host(), server(), '0', 'nodes', { kind: 'hash', value: 'x', binary: false, entries: [
+      entry('node'), entry('\\n\\x8b', true),
+      entry('\\xff', true), entry('plain'),
+      entry('multi'), entry('two\nlines'),
+    ] }, -1)
+    for (const td of document.querySelectorAll('.db-redis-table tbody td')) {
+      expect(td.classList.contains('db-editable')).toBe(false)
+      td.dispatchEvent(new MouseEvent('dblclick'))
+      expect(td.querySelector('input')).toBeNull()
+    }
+  })
+
   it('does not write when the value is unchanged or on Escape', async () => {
     showEntries('hash', 'name', 'ana')
     editFirst().dispatchEvent(new FocusEvent('blur'))
@@ -186,6 +204,11 @@ describe('editing a string value', () => {
     showEntries('list', 'a')
     ;(document.querySelector('.db-doc') as HTMLElement | null)?.dispatchEvent(new MouseEvent('dblclick'))
     expect(document.querySelector('.db-doc-edit')).toBeNull()
+  })
+
+  it('is not offered for one that is not text', () => {
+    renderRedisValue(host(), server(), '0', 'k1', { kind: 'string', value: '\\x8b', binary: true, entries: [] }, -1)
+    expect(openEditor()).toBeNull()
   })
 
   it('saves through SET and shows the new value', async () => {

@@ -61,14 +61,24 @@ pub fn db_docker_redis_keys(
     Ok(lines_of(out).into_iter().take(1000).collect())
 }
 
+/// One value as it can be shown. One that is not text keeps `redis-cli`'s
+/// escapes, and is not to be written back from what is shown.
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+pub struct RedisEntry {
+    text: String,
+    binary: bool,
+}
+
 #[derive(serde::Serialize)]
 pub struct RedisValue {
     kind: String,
     /// The value as text; for a collection, one entry per line.
     value: String,
+    /// Whether a string is not text ([`RedisEntry`]).
+    binary: bool,
     /// A collection's values in order: a hash's fields and a zset's members
     /// each followed by theirs. Empty for what is not a collection.
-    entries: Vec<String>,
+    entries: Vec<RedisEntry>,
 }
 
 pub fn db_docker_redis_value(
@@ -86,16 +96,23 @@ pub fn db_docker_redis_value(
         "list" => &["LRANGE", &key, "0", "-1"],
         "set" => &["SMEMBERS", &key],
         "zset" => &["ZRANGE", &key, "0", "-1", "WITHSCORES"],
-        "string" => return Ok(RedisValue { kind, value: as_stored(ask(&["GET", &key])?), entries: Vec::new() }),
-        "stream" => return Ok(RedisValue { kind, value: ask(&["XRANGE", &key, "-", "+", "COUNT", "50"])?, entries: Vec::new() }),
-        _ => return Ok(RedisValue { kind, value: String::new(), entries: Vec::new() }),
+        "string" => {
+            let RedisEntry { text, binary } = entry_of(&ask(&["--no-raw", "GET", &key])?);
+            return Ok(RedisValue { kind, value: text, binary, entries: Vec::new() });
+        }
+        "stream" => return Ok(RedisValue { kind, value: ask(&["XRANGE", &key, "-", "+", "COUNT", "50"])?, binary: false, entries: Vec::new() }),
+        _ => return Ok(RedisValue { kind, value: String::new(), binary: false, entries: Vec::new() }),
     };
     // Through a pipe `redis-cli` drops the numbers and the quotes, and then a
     // value with a newline cannot be told from two.
     let mut numbered = vec!["--no-raw"];
     numbered.extend(collection);
     let entries = entries_of(&ask(&numbered)?);
-    Ok(RedisValue { kind, value: entries.join("\n"), entries })
+    let mut lines = Vec::new();
+    for entry in &entries {
+        lines.push(entry.text.as_str());
+    }
+    Ok(RedisValue { kind, value: lines.join("\n"), binary: false, entries })
 }
 
 /// Writes one field of a hash. Its own command and not a typed one
@@ -163,7 +180,7 @@ pub fn db_docker_redis_command(
 }
 
 /// The values of a `redis-cli --no-raw` reply: one numbered, quoted line each.
-fn entries_of(reply: &str) -> Vec<String> {
+fn entries_of(reply: &str) -> Vec<RedisEntry> {
     let mut entries = Vec::new();
     for line in reply.lines() {
         let Some((number, value)) = line.trim().split_once(") ") else { continue };
@@ -171,29 +188,27 @@ fn entries_of(reply: &str) -> Vec<String> {
         if !is_numbered {
             continue;
         }
-        entries.push(unquoted(value.trim()));
+        entries.push(entry_of(value));
     }
     entries
 }
 
-/// A value as it was before `redis-cli` quoted it; anything not quoted as it is.
-fn unquoted(value: &str) -> String {
-    let inside = value.strip_prefix('"').and_then(|rest| rest.strip_suffix('"'));
-    let Some(inside) = inside else { return value.to_string() };
-    // By bytes: every one of a letter outside ASCII is escaped on its own.
-    let mut bytes = Vec::with_capacity(inside.len());
-    let mut rest = inside.as_bytes();
+/// The bytes of a value before `redis-cli` escaped it: bytes and not text, as
+/// every one of a letter outside ASCII is escaped on its own.
+fn unescaped(escaped: &str) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(escaped.len());
+    let mut rest = escaped.as_bytes();
     while let Some((&byte, after)) = rest.split_first() {
         if byte != b'\\' {
             bytes.push(byte);
             rest = after;
             continue;
         }
-        let (unescaped, used) = escaped_byte(after);
-        bytes.push(unescaped);
+        let (byte, used) = escaped_byte(after);
+        bytes.push(byte);
         rest = &after[used..];
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+    bytes
 }
 
 /// The byte an escape stands for, read after its backslash, and how long it is.
@@ -212,36 +227,51 @@ fn escaped_byte(after: &[u8]) -> (u8, usize) {
     }
 }
 
-/// A string as it is: `redis-cli` ends every reply with a newline of its own.
-fn as_stored(reply: String) -> String {
-    match reply.strip_suffix('\n') {
-        Some(stored) => stored.to_string(),
-        None => reply,
+/// One value of a `--no-raw` reply; anything not quoted (a number) as it is.
+fn entry_of(value: &str) -> RedisEntry {
+    let value = value.trim();
+    let quoted = value.strip_prefix('"').and_then(|rest| rest.strip_suffix('"'));
+    let Some(escaped) = quoted else { return RedisEntry { text: value.to_string(), binary: false } };
+    match String::from_utf8(unescaped(escaped)) {
+        Ok(text) if is_text(&text) => RedisEntry { text, binary: false },
+        _ => RedisEntry { text: escaped.to_string(), binary: true },
     }
+}
+
+/// Line breaks and tabs are typed; any other control character is data.
+fn is_text(value: &str) -> bool {
+    !value.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn text(value: &str) -> RedisEntry {
+        RedisEntry { text: value.into(), binary: false }
+    }
+
     #[test]
     fn a_collection_s_reply_is_read_value_by_value() {
         let reply = " 1) \"campo\"\n 2) \"uno dos\"\n10) \"\"\n";
-        assert_eq!(entries_of(reply), ["campo", "uno dos", ""]);
+        assert_eq!(entries_of(reply), [text("campo"), text("uno dos"), text("")]);
         assert!(entries_of("(empty array)\n").is_empty());
     }
 
     /// What `redis-cli` really answered for a value with each of them in it.
     #[test]
     fn what_redis_cli_escapes_comes_back_as_it_was() {
-        assert_eq!(entries_of(r#"1) "a\n\xc3\xb1 \"q\" \\ x""#), ["a\nñ \"q\" \\ x"]);
-        assert_eq!(entries_of(r#"1) "\t\r\\n""#), ["\t\r\\n"], "an escaped backslash before an n is not a newline");
+        assert_eq!(entries_of(r#"1) "a\n\xc3\xb1 \"q\" \\ x""#), [text("a\nñ \"q\" \\ x")]);
+        assert_eq!(entries_of(r#"1) "\t\r\\n""#), [text("\t\r\\n")], "an escaped backslash before an n is not a newline");
+        assert_eq!(entry_of("\"hola\\n\"\n"), text("hola\n"), "a string's own newline, not the one redis-cli ends with");
     }
 
-    /// Editing a string saved the newline `redis-cli` adds along with it.
+    /// LiveKit keeps its nodes as protobuf. Read as text it loses bytes, and
+    /// written back it would be another value: it stays as redis-cli shows it.
     #[test]
-    fn a_string_loses_only_the_newline_redis_cli_added() {
-        assert_eq!(as_stored("hola\n".into()), "hola");
-        assert_eq!(as_stored("hola\n\n".into()), "hola\n");
+    fn what_is_not_text_is_marked_and_keeps_every_byte() {
+        let node = entry_of(r#""\n\x0fND_sN3\x18\x0e\"\x8b\x01""#);
+        assert_eq!(node, RedisEntry { text: r#"\n\x0fND_sN3\x18\x0e\"\x8b\x01"#.into(), binary: true });
+        assert!(entry_of(r#""\x0fabc""#).binary, "valid as UTF-8, but nobody typed it");
     }
 }

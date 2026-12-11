@@ -8,7 +8,17 @@ import { note, copyToClipboard } from './dbWidgets'
 import type { DbDetailHost } from './dbDetailHost'
 
 /** A key's value as the core reads it (`bento_db::redis`); `entries` are a collection's. */
-export interface RedisValue { kind: string; value: string; entries: string[] }
+export interface RedisValue { kind: string; value: string; binary: boolean; entries: RedisEntry[] }
+
+/** One that is not text comes as `redis-cli` escapes it: to be read, never written back. */
+interface RedisEntry { text: string; binary: boolean }
+
+// An input drops line breaks, so a value with one would be saved as another
+// just by opening it and leaving.
+const isEditableField = (field: RedisEntry, value: RedisEntry): boolean => {
+  const fitsAnInput = !/[\r\n]/.test(value.text)
+  return fitsAnInput && !field.binary && !value.binary
+}
 
 export const renderRedisValue = (
   host: DbDetailHost, s: DbServer, db: string, key: string,
@@ -17,7 +27,7 @@ export const renderRedisValue = (
   const { showDetail, detailHead } = host
   const ttlLabel = ttl > 0 ? i18nT('db.ttlSeconds', { ttl }) : ttl === -1 ? i18nT('db.ttlPersists') : ''
   const kindStr = ttlLabel ? `${v.kind} · ${ttlLabel}` : v.kind
-  const lines = v.entries
+  const lines = v.entries.map(entry => entry.text)
   const rawValue = v.value || ''
 
   const buildContent = (): HTMLElement => {
@@ -37,6 +47,8 @@ export const renderRedisValue = (
         const tr = document.createElement('tr')
         const keyTd = document.createElement('td'); keyTd.textContent = field; tr.appendChild(keyTd)
         const valTd = document.createElement('td'); valTd.textContent = val
+        tr.appendChild(valTd); tbody.appendChild(tr)
+        if (!isEditableField(v.entries[i], v.entries[i + 1])) continue
         valTd.classList.add('db-editable')
         valTd.addEventListener('dblclick', () => {
           const inp = document.createElement('input'); inp.className = 'db-cell-input'; inp.value = val
@@ -53,7 +65,6 @@ export const renderRedisValue = (
             } catch (e2) { alert(String(e2)); valTd.textContent = val }
           })
         })
-        tr.appendChild(valTd); tbody.appendChild(tr)
       }
       tbl.append(thead, tbody); return tbl
     }
@@ -83,7 +94,7 @@ export const renderRedisValue = (
     if (parsed && !parsed.truncated) highlightJson(pre, parsed.formatted)
     else pre.textContent = prettyJson(rawValue)
 
-    if (v.kind === 'string') {
+    if (v.kind === 'string' && !v.binary) {
       pre.addEventListener('dblclick', () => {
         const ta = document.createElement('textarea'); ta.className = 'db-doc-edit'; ta.value = rawValue
         const acts = document.createElement('div'); acts.className = 'db-doc-actions'
