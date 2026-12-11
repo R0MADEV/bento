@@ -7,6 +7,7 @@ import { buildTaskDevcontainerView } from './TaskDevcontainerView'
 import { icon } from '../../ui/helpers/icons'
 import { renderContainerLogs, renderContainerTerminal, type DetailLifecycle } from '../docker/containerDetail'
 import { taskT } from './i18n'
+import type { LogLine } from '../../generated/bindings/LogLine'
 
 export interface IsolateResult {
   subnet: string
@@ -132,13 +133,15 @@ export function createTaskDockerView(options: TaskDockerViewOptions) {
       liveButton.classList.add('active')
       output.textContent = ''
       try {
-        await invoke('docker_compose_logs_follow', { worktreePath: worktree.path, tail: 200 })
-        const stopListening = await listen<string>(event, eventData => {
-          output.textContent += eventData.payload
+        // Listening first: the last lines come as soon as it starts.
+        const stopListening = await listen<LogLine>(event, eventData => {
+          output.append(`${eventData.payload.text}\n`)
           output.scrollTop = output.scrollHeight
         })
-        if (disposed || !live || generation !== streamGeneration) stopListening()
-        else unlisten = stopListening
+        const isLeft = disposed || !live || generation !== streamGeneration
+        if (isLeft) { stopListening(); return }
+        unlisten = stopListening
+        await invoke('docker_compose_logs_follow', { worktreePath: worktree.path, tail: 200 })
       } catch (error) {
         output.textContent = String(error)
       }

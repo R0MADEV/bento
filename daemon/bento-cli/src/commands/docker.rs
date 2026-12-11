@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{current_dir_string, flag, print_help, print_text, request, request_data};
+use crate::{current_dir_string, flag, positional, print_help, print_text, request, request_data};
 use crate::i18n::{t, tf};
 
 pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
@@ -12,14 +12,18 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             print_containers(&data);
             Ok(())
         }
-        Some("logs") => match args.get(2) {
+        Some("logs") => match log_container(args) {
             Some(container) => {
-                let tail = flag(args, "--tail").and_then(|t| t.parse::<u64>().ok()).unwrap_or(200);
+                let tail = flag(args, "--tail").and_then(|t| t.parse::<u32>().ok()).unwrap_or(200);
+                let is_live = args.iter().any(|arg| arg == "-f" || arg == "--follow");
+                if is_live {
+                    return follow(container, tail).await;
+                }
                 let data = request_data(json!({ "id": "1", "cmd": "docker.logs", "data": container, "rows": tail })).await?;
                 print_text(data.as_str().unwrap_or_default());
                 Ok(())
             }
-            None => { eprintln!("{}", crate::i18n::t("uso: bento docker logs <contenedor> [--tail <n>]")); Ok(()) }
+            None => { eprintln!("{}", crate::i18n::t("uso: bento docker logs <contenedor> [--tail <n>] [-f]")); Ok(()) }
         },
         Some(action @ ("start" | "stop" | "restart")) => match args.get(2) {
             Some(container) => request(json!({ "id": "1", "cmd": format!("docker.{action}"), "data": container })).await,
@@ -106,6 +110,21 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
     }
 }
 
+/// The container named, wherever its options go: `logs -f web` as `logs web -f`.
+fn log_container(args: &[String]) -> Option<&String> {
+    positional(args, 2, &["--tail"]).into_iter().find(|arg| !arg.starts_with('-'))
+}
+
+/// Prints a container's log as it is written, until it stops or Ctrl+C.
+async fn follow(container: &str, tail: u32) -> std::io::Result<()> {
+    let (tx, mut lines) = tokio::sync::mpsc::channel(256);
+    let _follow = bento_docker::log_follow::container(container, tail, move |line| tx.blocking_send(line).is_ok()).map_err(std::io::Error::other)?;
+    while let Some(line) = lines.recv().await {
+        print_text(&format!("{}\n", line.text));
+    }
+    Ok(())
+}
+
 fn print_containers(data: &Value) {
     let containers = data.as_array().map(Vec::as_slice).unwrap_or_default();
     if containers.is_empty() {
@@ -174,5 +193,19 @@ fn print_preview(data: &Value) {
     }
     for warning in data.get("warnings").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
         println!("{}", tf("  aviso: {warning}", &[("warning", &warning.as_str().unwrap_or_default())]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_container_is_found_wherever_the_options_go() {
+        for typed in ["docker logs web", "docker logs -f web", "docker logs --tail 5 web -f", "docker logs web --follow"] {
+            let args: Vec<String> = typed.split(' ').map(String::from).collect();
+            assert_eq!(log_container(&args).map(String::as_str), Some("web"), "{typed}");
+        }
+        assert_eq!(log_container(&["docker".into(), "logs".into(), "-f".into()]), None);
     }
 }

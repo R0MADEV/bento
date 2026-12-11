@@ -2,10 +2,9 @@
 // container-management commands: list, start/stop/restart, logs.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read};
-
-use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
+
+use bento_docker::log_follow::{self, Follow, LogLine};
 use tauri::{AppHandle, Emitter};
 
 pub(crate) mod devcontainer;
@@ -77,18 +76,15 @@ pub async fn docker_logs(id: String, tail: u32) -> Result<String, String> {
         .map_err(|e| e.to_string())?
 }
 
-// --- Live logs: `docker logs -f` streamed to the frontend via events ---
+// --- Live logs, followed by the core (`bento_docker::log_follow`) and sent as events ---
 
-// Running follow processes, keyed by container, so they can be stopped.
+/// The logs being followed, by container or stack: taking one out stops it.
 #[derive(Default)]
-pub struct LogStreams(Mutex<HashMap<String, Child>>);
+pub struct LogStreams(Mutex<HashMap<String, Follow>>);
 
-fn pipe_lines(reader: impl Read + Send + 'static, app: AppHandle, event: String) {
-    std::thread::spawn(move || {
-        for line in BufReader::new(reader).lines().map_while(Result::ok) {
-            let _ = app.emit(&event, format!("{}\n", line));
-        }
-    });
+/// Sends each line to the window as `event`, for as long as it is followed.
+fn emitting(app: AppHandle, event: String) -> impl FnMut(LogLine) -> bool + Clone + Send + 'static {
+    move |line| app.emit(&event, line).is_ok()
 }
 
 #[tauri::command]
@@ -98,39 +94,16 @@ pub fn docker_logs_follow(
     app: AppHandle,
     state: tauri::State<LogStreams>,
 ) -> Result<(), String> {
-    if !is_safe_container(&id) {
-        return Err("contenedor inválido".into());
-    }
-    // Replace any existing stream for this container.
-    let previous = state.0.lock().unwrap().remove(&id);
-    if let Some(child) = previous {
-        stop_stream(child);
-    }
-    let bin = docker_bin().ok_or("docker no encontrado")?;
-    let tail = tail.to_string();
-    let mut child = Command::new(bin)
-        .args(["logs", "-f", "--tail", &tail, &id])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let event = format!("docker-logs-{}", id);
-    if let Some(o) = child.stdout.take() {
-        pipe_lines(o, app.clone(), event.clone());
-    }
-    if let Some(e) = child.stderr.take() {
-        pipe_lines(e, app.clone(), event.clone());
-    }
-    state.0.lock().unwrap().insert(id, child);
+    // The one before stops first, or both would write to the same panel.
+    state.0.lock().unwrap().remove(&id);
+    let follow = log_follow::container(&id, tail, emitting(app, format!("docker-logs-{id}")))?;
+    state.0.lock().unwrap().insert(id, follow);
     Ok(())
 }
 
 #[tauri::command]
 pub fn docker_logs_stop(id: String, state: tauri::State<LogStreams>) -> Result<(), String> {
-    let previous = state.0.lock().unwrap().remove(&id);
-    if let Some(child) = previous {
-        stop_stream(child);
-    }
+    state.0.lock().unwrap().remove(&id);
     Ok(())
 }
 
@@ -177,7 +150,6 @@ pub async fn docker_compose_down(worktree_path: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
-// Stream `docker compose logs -f` for all services; emits to event `docker-compose-logs-<dir>`.
 /// The error lines of a container's log, each with its trace, by the rule
 /// the CLI filters with too (`bento_docker::log_filter`).
 #[tauri::command]
@@ -185,6 +157,8 @@ pub fn docker_error_lines(text: String) -> Vec<String> {
     bento_docker::log_filter::error_lines(&text)
 }
 
+/// Follows the log of every service of a task's stack, as the event
+/// `docker-compose-logs-<dir>`.
 #[tauri::command]
 pub fn docker_compose_logs_follow(
     worktree_path: String,
@@ -192,32 +166,14 @@ pub fn docker_compose_logs_follow(
     app: AppHandle,
     state: tauri::State<LogStreams>,
 ) -> Result<(), String> {
-    let key = format!("compose:{}", worktree_path);
-    let previous = state.0.lock().unwrap().remove(&key);
-    if let Some(child) = previous {
-        stop_stream(child);
-    }
-    let bin = docker_bin().ok_or("docker no encontrado")?;
-    let tail_s = tail.to_string();
-    let mut child = Command::new(&bin)
-        .args(["compose", "logs", "-f", "--tail", &tail_s])
-        .current_dir(&worktree_path)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    let key = format!("compose:{worktree_path}");
+    state.0.lock().unwrap().remove(&key);
     let dir = std::path::Path::new(&worktree_path)
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "compose".into());
-    let event = format!("docker-compose-logs-{}", dir);
-    if let Some(o) = child.stdout.take() {
-        pipe_lines(o, app.clone(), event.clone());
-    }
-    if let Some(e) = child.stderr.take() {
-        pipe_lines(e, app, event);
-    }
-    state.0.lock().unwrap().insert(key, child);
+    let follow = log_follow::stack(&worktree_path, tail, emitting(app, format!("docker-compose-logs-{dir}")))?;
+    state.0.lock().unwrap().insert(key, follow);
     Ok(())
 }
 
@@ -226,41 +182,6 @@ pub fn docker_compose_logs_stop(
     worktree_path: String,
     state: tauri::State<LogStreams>,
 ) -> Result<(), String> {
-    let key = format!("compose:{}", worktree_path);
-    let previous = state.0.lock().unwrap().remove(&key);
-    if let Some(child) = previous {
-        stop_stream(child);
-    }
+    state.0.lock().unwrap().remove(&format!("compose:{worktree_path}"));
     Ok(())
-}
-
-/// Kills a log stream and reaps it; without the wait() every stop leaves a zombie.
-fn stop_stream(mut child: Child) {
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pid_exists(pid: u32) -> bool {
-        // `kill -0` still succeeds on an unreaped zombie, so this catches a missing wait().
-        Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(Stdio::null())
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false)
-    }
-
-    #[test]
-    fn stop_stream_reaps_the_child() {
-        let child = Command::new("sleep").arg("30").spawn().unwrap();
-        let pid = child.id();
-
-        stop_stream(child);
-
-        assert!(!pid_exists(pid), "child {pid} left as a zombie");
-    }
 }

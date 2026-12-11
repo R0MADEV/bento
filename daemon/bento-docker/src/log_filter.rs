@@ -34,21 +34,27 @@ pub fn is_error_line(line: &str) -> bool {
 /// frames, `Require stack:` bullets), so an error keeps its context.
 pub fn error_lines(text: &str) -> Vec<String> {
     let mut kept = Vec::new();
-    let mut in_error = false;
+    let mut trail = ErrorTrail::default();
     for line in text.split('\n') {
-        if is_error_line(line) {
+        if trail.keeps(line) {
             kept.push(line.to_string());
-            in_error = true;
-            continue;
         }
-        let is_trace = in_error && is_continuation(line);
-        if is_trace {
-            kept.push(line.to_string());
-            continue;
-        }
-        in_error = false;
     }
     kept
+}
+
+/// The same, line by line as they come: whether the last one was an error's.
+#[derive(Default)]
+pub struct ErrorTrail {
+    in_error: bool,
+}
+
+impl ErrorTrail {
+    /// Whether `line`, the next of the log, is an error's.
+    pub fn keeps(&mut self, line: &str) -> bool {
+        self.in_error = is_error_line(line) || (self.in_error && is_continuation(line));
+        self.in_error
+    }
 }
 
 /// Whether a level is an error (true) or not (false), when it is one we know.

@@ -6,7 +6,7 @@
 use ratatui::text::Line;
 use ratatui::widgets::{Paragraph, Wrap};
 
-use super::Panel;
+use super::{docker_tab, Panel};
 use crate::tui::code_search::{self, CodeSearch};
 use crate::tui::tasks::TasksState;
 use crate::tui::nav::Tab;
@@ -29,6 +29,36 @@ pub(super) fn end_of(lines: &[Line<'static>], width: u16, height: u16) -> usize 
 }
 
 impl Panel {
+    /// Reads the selected row's detail, or follows it when it is a live log.
+    pub(super) async fn load_detail(&mut self) {
+        let selected = self.selected().map(|entry| entry.key.clone());
+        if let (Some(tasks), Some(path)) = (&mut self.tasks, &selected) {
+            tasks.start_changes(path);
+            tasks.dock.show(path).await;
+            return;
+        }
+        if self.jira_detail() {
+            return;
+        }
+        let Some(entry) = self.selected() else {
+            self.detail.clear();
+            return;
+        };
+        if self.tab == Tab::Docker && self.docker.following {
+            let container = entry.key.clone();
+            self.follow_log(&container);
+            return;
+        }
+        let answer = match self.tab {
+            Tab::Docker => docker_tab::logs(&entry.key, self.docker.errors_only).await,
+            _ => Ok(listing::note::lines(entry.body.as_deref().unwrap_or_default())),
+        };
+        match answer {
+            Ok(lines) => self.detail_arrived(lines),
+            Err(error) => self.status = error.to_string(),
+        }
+    }
+
     /// A row's detail arrived: kept as the tab's pick for the next run, and
     /// a container's logs shown from their newest line, as a log is read.
     pub(super) fn detail_arrived(&mut self, lines: Vec<Line<'static>>) {

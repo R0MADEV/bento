@@ -6,6 +6,7 @@ import { askAi } from '../../ui/askAi'
 import { createTerminalPanel } from '../terminal/TerminalPanel'
 import { icon } from '../../ui/helpers/icons'
 import type { Container } from '../../core/docker/containers'
+import type { LogLine } from '../../generated/bindings/LogLine'
 
 export interface DetailLifecycle {
   pause: () => void
@@ -46,17 +47,17 @@ export function renderContainerLogs(c: Container, target: HTMLElement): DetailLi
     try { rawLogs = await invoke<string>('docker_logs', { id: c.name, tail: 500 }) } catch (e) { rawLogs = String(e) }
     await applyStatic()
   }
-  // Chunks are painted in the order they came, even while the core filters one.
-  let painting = Promise.resolve()
-  const paintChunk = async (chunk: string): Promise<void> => {
-    const text = errorsOnly ? (await errorLines(chunk)).map(line => `${line}\n`).join('') : chunk
-    if (!text) return
-    pre.textContent += text
+  // Each line already says whether it is an error's, its trace included.
+  let liveLines: LogLine[] = []
+  const paintLine = (line: LogLine): void => {
+    if (errorsOnly && !line.isError) return
+    pre.append(`${line.text}\n`)
     pre.scrollTop = pre.scrollHeight
   }
-  const onChunk = (chunk: string): void => {
-    rawLogs += chunk
-    painting = painting.then(() => paintChunk(chunk))
+  const onLine = (line: LogLine): void => {
+    rawLogs += `${line.text}\n`
+    liveLines.push(line)
+    paintLine(line)
   }
   const stopLiveStream = (): void => {
     if (!live) return
@@ -75,19 +76,23 @@ export function renderContainerLogs(c: Container, target: HTMLElement): DetailLi
     const generation = ++streamGeneration
     live = true
     liveBtn.innerHTML = icon('stop'); liveBtn.title = i18nT('docker.stopFollowing'); liveBtn.classList.add('active')
-    rawLogs = ''; pre.textContent = ''
+    rawLogs = ''; liveLines = []; pre.textContent = ''
     try {
+      // Listening first: the last lines come as soon as it starts.
+      const stopListening = await listen<LogLine>(`docker-logs-${c.name}`, e => onLine(e.payload))
+      const isLeft = disposed || !live || generation !== streamGeneration
+      if (isLeft) { stopListening(); return }
+      unlisten = stopListening
       await invoke('docker_logs_follow', { id: c.name, tail: 200 })
-      const stopListening = await listen<string>(`docker-logs-${c.name}`, e => onChunk(e.payload))
-      if (disposed || !live || generation !== streamGeneration) stopListening()
-      else unlisten = stopListening
     } catch (e) { pre.textContent = String(e) }
   }
 
   const liveBtn = btn('play', i18nT('docker.followLiveLogs'), () => live ? stopLive() : startLive())
   const errBtn = btn('alert', 'Solo errores', () => {
     errorsOnly = !errorsOnly; errBtn.classList.toggle('active', errorsOnly)
-    if (!live) void applyStatic()
+    if (!live) { void applyStatic(); return }
+    pre.textContent = ''
+    liveLines.forEach(paintLine)
   })
   const refreshBtn = btn('refresh', i18nT('common.reload'), () => { if (live) { stopLive(); startLive() } else loadStatic() })
   const sendToAi = async (): Promise<void> => {

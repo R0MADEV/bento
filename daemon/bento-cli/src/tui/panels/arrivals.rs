@@ -1,11 +1,11 @@
-//! What the Tasks tab gets from the background, applied as it comes. Apart
+//! What a tab gets from the background, applied as it comes. Apart
 //! from `panels.rs` to keep it in budget.
 
 use super::Panel;
 use crate::tui::tasks::{self, TasksState};
 
 impl Panel {
-    /// What the Tasks tab waits for besides keys and the tick, applied as it
+    /// What the tab waits for besides keys and the tick, applied as it
     /// comes: nothing slow ever runs on this loop.
     pub(in crate::tui) async fn background(&mut self) {
         if let Some(jira) = &mut self.jira {
@@ -13,7 +13,12 @@ impl Panel {
             self.jira_arrived(arrival).await;
             return;
         }
-        let Some(tasks) = &mut self.tasks else { return std::future::pending().await };
+        let Some(tasks) = &mut self.tasks else {
+            // Docker's live log; nothing comes when none is followed.
+            let arrival = self.docker.arrival().await;
+            self.log_arrived(arrival);
+            return;
+        };
         match tasks.background().await {
             tasks::Arrival::Dock => {}
             tasks::Arrival::Created(created) => self.task_created(created).await,

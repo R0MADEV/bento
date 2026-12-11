@@ -12,6 +12,7 @@ mod arrivals;
 mod bars;
 mod help;
 mod detail;
+mod docker_log;
 mod docker_tab;
 mod editor;
 mod jira_form;
@@ -161,8 +162,8 @@ pub(super) struct Panel {
     dragging_bar: Option<bars::Bar>,
     /// Every key of the place, on `?`, filling the pane.
     help: bool,
-    /// The Docker tab shows only the errors of a container's log (`e`).
-    pub(super) errors_only: bool,
+    /// The log the Docker tab shows, and how.
+    docker: docker_log::DockerLog,
 }
 
 impl Panel {
@@ -183,7 +184,7 @@ impl Panel {
             notice: String::new(),
             dragging_bar: None,
             help: false,
-            errors_only: false,
+            docker: docker_log::DockerLog::default(),
         };
         panel.first_read().await;
         panel
@@ -244,30 +245,6 @@ impl Panel {
         self.entries = tasks.entries(&tasks.grouped());
     }
 
-    async fn load_detail(&mut self) {
-        let selected = self.selected().map(|entry| entry.key.clone());
-        if let (Some(tasks), Some(path)) = (&mut self.tasks, &selected) {
-            tasks.start_changes(path);
-            tasks.dock.show(path).await;
-            return;
-        }
-        if self.jira_detail() {
-            return;
-        }
-        let Some(entry) = self.selected() else {
-            self.detail.clear();
-            return;
-        };
-        let answer = match self.tab {
-            Tab::Docker => docker_tab::logs(&entry.key, self.errors_only).await,
-            _ => Ok(listing::note::lines(entry.body.as_deref().unwrap_or_default())),
-        };
-        match answer {
-            Ok(lines) => self.detail_arrived(lines),
-            Err(error) => self.status = error.to_string(),
-        }
-    }
-
     pub(super) async fn key(&mut self, key: KeyEvent, width: &mut u16, restored: &mut u16) {
         if key.kind != KeyEventKind::Press {
             return;
@@ -291,6 +268,9 @@ impl Panel {
                 return;
             }
         }
+        // A log opened on its end is past it until laid out: the first PageUp
+        // has to start from what is on screen.
+        self.clamp_scroll();
         if let Some(moved) = self.browser.key(key.code, self.entries.len()) {
             if moved {
                 self.load_detail().await;
@@ -389,6 +369,7 @@ impl Panel {
             return;
         }
         if browse::on_detail(column, sidebar_width) {
+            self.clamp_scroll();
             self.browser.scroll_by(i32::from(step));
             self.clamp_scroll();
             return;
@@ -412,7 +393,7 @@ impl Panel {
             _ => ("NOTES", t("No hay notas")),
         };
         let hint = super::shortcuts::hint(self.place(focus_changes));
-        let jira_title = self.jira_title();
+        let own_title = self.jira_title().or_else(|| self.live_title());
         let is_loading = self.tasks.as_ref().is_some_and(TasksState::loading) || self.jira.as_ref().is_some_and(|jira| jira.loading);
         let empty = if is_loading { t("Cargando…") } else { empty };
         let items: Vec<SidebarItem> = self.entries.iter().map(|entry| entry.item.clone()).collect();
@@ -444,7 +425,7 @@ impl Panel {
             title,
             items: &items,
             empty,
-            pane_title: jira_title.as_deref().or_else(|| self.selected().map(|entry| entry.item.label.as_str())).unwrap_or(""),
+            pane_title: own_title.as_deref().or_else(|| self.selected().map(|entry| entry.item.label.as_str())).unwrap_or(""),
             // The search box, or a passing word, stands in for the keys.
             hint: match (&bar, self.notice.is_empty()) {
                 (Some(bar), _) => bar,

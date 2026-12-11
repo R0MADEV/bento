@@ -264,8 +264,6 @@ cliente web del móvil tiene tests en sus cuatro ficheros.
 - `createTerminalAppearanceControls` (el popover de tema, shell y fuente del
   terminal) sigue escrito, probado y sin montar en ningún panel — el mismo caso
   que tenían los perfiles antes de este trabajo. O se monta o se borra.
-- **Seguir en vivo el log de un contenedor** solo lo hace el escritorio; la CLI
-  enseña las últimas líneas.
 - **Los tipos generados** (`src/generated/bindings`) de los últimos cambios se
   escribieron a mano: falta pasar `npm run bindings:check`.
 

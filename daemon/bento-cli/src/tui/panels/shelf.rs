@@ -4,12 +4,14 @@
 use super::Panel;
 
 impl Panel {
-    /// The docked terminal lets go of its connection, which would pile up
-    /// output nobody reads; the terminal itself lives on in the daemon.
+    /// The docked terminal and a live log let go of what nobody reads
+    /// meanwhile; the terminal lives on in the daemon, and the log is followed
+    /// again on the way back.
     pub(in crate::tui) fn shelve(&mut self) {
         if let Some(tasks) = &mut self.tasks {
             tasks.dock.let_go();
         }
+        self.docker.let_go();
     }
 
     /// What changed meanwhile is read again, keeping the row, its open files

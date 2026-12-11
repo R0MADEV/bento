@@ -198,7 +198,7 @@ const HELP: &[(&str, &str)] = &[
     ("bento open [--cwd <dir>]", n_("abre una terminal nueva")),
     ("bento attach <pty_id>", n_("se conecta a una terminal (stdin/stdout)")),
     ("bento docker", n_("lista los contenedores (en marcha y parados)")),
-    ("bento docker logs <name> [--tail <n>]", n_("lee los logs de un contenedor")),
+    ("bento docker logs <name> [--tail <n>] [-f]", n_("lee los logs de un contenedor; con -f los sigue en vivo")),
     ("bento docker start|stop|restart <name>", n_("arranca, para o reinicia un contenedor")),
     ("bento docker isolate [--cwd <dir>]", n_("da al compose del worktree su propia subred y puertos")),
     ("bento docker devcontainers [--cwd <dir>]", n_("lista los .devcontainer de un worktree")),

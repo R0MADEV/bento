@@ -16,6 +16,7 @@ pub mod compose_yaml;
 pub mod devcontainer;
 pub mod isolate;
 pub mod log_filter;
+pub mod log_follow;
 pub mod port_probe;
 pub mod subnet;
 #[cfg(test)]

@@ -66,7 +66,7 @@ const TASK_CODE: Sheet = &[
 ];
 
 const DOCKER: Sheet = &[
-    (n_("Contenedores"), &[("↑ ↓", n_("elegir contenedor")), ("x", n_("arrancar o parar")), ("R", n_("reiniciar")), ("e", n_("solo los errores del log")), ("u", n_("actualizar"))]),
+    (n_("Contenedores"), &[("↑ ↓", n_("elegir contenedor")), ("x", n_("arrancar o parar")), ("R", n_("reiniciar")), ("f", n_("seguir el log en vivo")), ("e", n_("solo los errores del log")), ("u", n_("actualizar"))]),
     GENERAL,
 ];
 
@@ -204,6 +204,13 @@ mod tests {
         let keys = [("↵", "abrir"), ("⇧←", "otra columna"), ("i", "las mías"), ("/", "JQL"), ("B", "tablero"), ("f", "persona"), ("m", "mover"), ("c", "comentar"), ("e", "descripción"), ("E", "estimación"), ("o", "navegador"), ("r", "épica"), ("n", "nueva issue"), ("N", "varias"), ("a", "añadir cuenta"), ("d", "eliminar")];
         for (key, does) in keys {
             assert!(says(Place::Jira, key, does), "{key} {does}");
+        }
+    }
+
+    #[test]
+    fn the_sheet_of_docker_has_its_log_live_and_filtered() {
+        for (key, does) in [("f", "en vivo"), ("e", "errores"), ("x", "parar"), ("R", "reiniciar")] {
+            assert!(says(Place::Docker, key, does), "{key} {does}");
         }
     }
 
