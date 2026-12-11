@@ -310,7 +310,7 @@ async function loadProjects(){
     for(const p of ps){
       const name=p.cwd.split('/').filter(Boolean).pop()||p.cwd;
       const label=p.branch?`${name}  ·  ${p.branch}`:name;
-      options+=`<option value="${esc(p.cwd)}">${esc(label)}</option>`;
+      options+=`<option value="${esc(p.cwd)}" data-branch="${esc(p.branch||'')}">${esc(label)}</option>`;
     }
     sel.innerHTML=options;
     if(prev && [...sel.options].some(o=>o.value===prev)) sel.value=prev;

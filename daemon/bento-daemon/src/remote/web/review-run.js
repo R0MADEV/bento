@@ -261,6 +261,8 @@ function startReview(){
 // filter. The marks live in the store shared with the desktop and the CLI,
 // so marking here and carrying on there is the same thing.
 let reviewViewed=[];
+// The branch the listed files are of (none: the checked-out one): the marks are its.
+let filesBranch='';
 let fileFilter='all';
 // By folder or the flat list, like the desktop and cli tree.
 let fileTree=false;
@@ -374,7 +376,7 @@ async function toggleViewed(path,event){
     await fetch('/api/review/viewed'+q,{
       method:'PUT',
       headers:{'content-type':'application/json'},
-      body:JSON.stringify({cwd:dir,base:base||undefined,paths:reviewViewed}),
+      body:JSON.stringify({cwd:dir,branch:filesBranch||undefined,base:base||undefined,paths:reviewViewed}),
     });
   }catch(_){}
   // The list is already in memory: repaint instead of fetching it again, since
@@ -393,21 +395,19 @@ async function loadFiles(){
   // Show branch indicator
   const info=document.getElementById('rv-branch-info');
   const selOpt=[...document.getElementById('rv-project').selectedOptions][0];
-  const optLabel=selOpt?.textContent||'';
-  const branchMatch=optLabel.match(/·\s*(.+)$/);
-  const currentBranch=branchMatch?branchMatch[1].trim():'HEAD';
-  document.getElementById('rv-branch-current').textContent=currentBranch;
+  // The branch being reviewed, if there is one: without it the listing is your
+  // uncommitted changes, even if you picked a branch to run the review.
+  const branch=(document.getElementById('rv-branch').value||'').trim();
+  filesBranch=branch;
+  document.getElementById('rv-branch-current').textContent=branch||selOpt?.dataset.branch||'HEAD';
   document.getElementById('rv-branch-base').textContent=base;
   info.style.display='flex';
 
   try{
-    // The branch being reviewed, if there is one: without it the listing is your
-    // uncommitted changes, even if you picked a branch to run the review.
-    const branch=(document.getElementById('rv-branch').value||'').trim();
     const forBranch=branch?'&branch='+encodeURIComponent(branch):'';
     const [filesRes,viewedRes]=await Promise.all([
       fetch('/api/review/files'+q+'&cwd='+encodeURIComponent(dir)+'&base='+encodeURIComponent(base)+forBranch),
-      fetch('/api/review/viewed'+q+'&cwd='+encodeURIComponent(dir)+(base?'&base='+encodeURIComponent(base):'')),
+      fetch('/api/review/viewed'+q+'&cwd='+encodeURIComponent(dir)+(base?'&base='+encodeURIComponent(base):'')+forBranch),
     ]);
     if(!filesRes.ok){el.innerHTML='<div class="empty err-msg">'+esc(await filesRes.text())+'</div>';info.style.display='none';return}
     reviewFiles=await filesRes.json();
