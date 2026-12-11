@@ -11,6 +11,7 @@ import dev.bento.mobile.domain.JiraPerson
 import dev.bento.mobile.domain.JiraIssueView
 import dev.bento.mobile.domain.JiraTransition
 import dev.bento.mobile.domain.AgentSession
+import dev.bento.mobile.domain.Pairing
 import dev.bento.mobile.domain.TaskAgent
 import dev.bento.mobile.domain.TaskBadge
 import dev.bento.mobile.domain.TaskChange
@@ -24,6 +25,7 @@ import kotlin.test.assertEquals
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** The same examples the daemon's tests check (`mobile/contract`), read strictly: a field
  *  the daemon adds or renames fails here until the app knows it. */
@@ -133,5 +135,14 @@ class ContractTest {
         )
         val resize = socket.getValue("toDaemon").jsonArray.single()
         assertEquals(resize, strict.parseToJsonElement(ToDaemon.resize(TerminalSize(rows = 30, cols = 90))))
+    }
+
+    @Test
+    fun thePairingLinkGivesTheDaemonAndItsToken() {
+        val example = strict.parseToJsonElement(contract("pairing.json")).jsonObject
+        fun field(name: String) = example.getValue(name).jsonPrimitive.content
+
+        val expected = Pairing(baseUrl = "http://${field("host")}:${field("port")}", token = field("token"))
+        assertEquals(expected, Pairing.parse(field("url")))
     }
 }

@@ -197,4 +197,13 @@ mod tests {
         assert_eq!(ToDaemon::read(r#"{"type":"other"}"#), None);
         assert_eq!(ToDaemon::read(r#"{"type":"resize","rows":30,"cols":90}"#), Some(ToDaemon::Resize { rows: 30, cols: 90 }));
     }
+
+    /// The link shown to pair a phone: the app takes it apart again.
+    #[test]
+    fn the_pairing_link_has_the_contract_shape() {
+        let example = contract("pairing.json");
+        let (host, token) = (example["host"].as_str().unwrap(), example["token"].as_str().unwrap());
+        let port = example["port"].as_u64().unwrap() as u16;
+        assert_eq!(crate::remote::pairing_url(host, port, token), example["url"].as_str().unwrap());
+    }
 }

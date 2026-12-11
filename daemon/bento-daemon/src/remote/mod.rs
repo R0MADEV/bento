@@ -112,7 +112,7 @@ impl RemoteControl {
         let token = token.unwrap_or_else(generate_token);
         let res = resolve_bind_ip(use_tailscale, tailnet::current(), local_ip());
         let bind_addr = format!("{}:{}", res.bind_host, port);
-        let url = format!("http://{}:{}/?token={}", res.display_ip, port, token);
+        let url = pairing_url(&res.display_ip, port, &token);
         let info = RemoteInfo {
             running: true,
             addr: format!("{}:{}", res.display_ip, port),
@@ -257,6 +257,12 @@ pub(super) fn router(state: Arc<RemoteState>) -> Router {
         .route("/api/review/pr/submit", post(review_pr_submit_handler))
             .route("/ws/:id", get(terminals::ws_handler))
         .with_state(state)
+}
+
+/// The link a phone is paired with, as the app takes it apart
+/// (`mobile/contract/pairing.json`).
+pub(crate) fn pairing_url(host: &str, port: u16, token: &str) -> String {
+    format!("http://{host}:{port}/?token={token}")
 }
 
 #[derive(Clone)]
