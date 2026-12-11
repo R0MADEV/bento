@@ -271,6 +271,7 @@ fn main() {
             docker::docker_task_containers,
             docker::docker_groups,
             docker::docker_start,
+            docker::docker_group_action,
             docker::docker_stop,
             docker::docker_restart,
             docker::docker_logs,

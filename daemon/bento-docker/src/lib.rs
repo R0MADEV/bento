@@ -206,6 +206,43 @@ pub fn action(action: &str, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Starts or stops a group of containers, a project's as a client shows them:
+/// only those, which may be fewer than the project has. One that fails does
+/// not stop the rest; the error names each one that did.
+pub fn group_action(act: &str, names: &[String]) -> Result<(), String> {
+    if !matches!(act, "start" | "stop") {
+        return Err(format!("acción inválida: {act}"));
+    }
+    each(&left_to(act, names, &list()), |name| action(act, name))
+}
+
+/// The ones of `names` not there yet, by how they are now.
+fn left_to(act: &str, names: &[String], containers: &[Container]) -> Vec<String> {
+    let is_start = act == "start";
+    let mut left = Vec::new();
+    for container in containers {
+        let is_left = container.is_running() != is_start && names.contains(&container.name);
+        if !is_left {
+            continue;
+        }
+        left.push(container.name.clone());
+    }
+    left
+}
+
+fn each(names: &[String], act: impl Fn(&str) -> Result<(), String>) -> Result<(), String> {
+    let mut failed = Vec::new();
+    for name in names {
+        if let Err(why) = act(name) {
+            failed.push(format!("{name}: {why}"));
+        }
+    }
+    if failed.is_empty() {
+        return Ok(());
+    }
+    Err(failed.join("\n"))
+}
+
 /// The last `tail` log lines. Docker writes to stdout and stderr, and
 /// both are the container's log.
 pub fn logs(id: &str, tail: u32) -> Result<String, String> {
@@ -271,5 +308,24 @@ mod tests {
         // `rm` would delete the container: it doesn't go through here.
         assert!(action("rm", "web").is_err());
         assert!(action("exec", "web").is_err());
+    }
+
+    #[test]
+    fn a_group_starts_what_is_stopped_and_stops_what_runs_of_what_was_shown() {
+        let containers = parse_containers("1|web|i|running|||shop\n2|db|i|exited|||shop\n3|hidden|i|running|||shop\n");
+        let shown = ["web".to_string(), "db".into()];
+        assert_eq!(left_to("start", &shown, &containers), ["db"]);
+        assert_eq!(left_to("stop", &shown, &containers), ["web"], "one the client did not show is left alone");
+    }
+
+    #[test]
+    fn one_that_fails_does_not_stop_the_rest_and_is_told() {
+        let tried = std::cell::RefCell::new(Vec::new());
+        let result = each(&["a".to_string(), "b".into(), "c".into()], |name| {
+            tried.borrow_mut().push(name.to_string());
+            if name == "b" { Err("port taken".into()) } else { Ok(()) }
+        });
+        assert_eq!(*tried.borrow(), ["a", "b", "c"]);
+        assert_eq!(result, Err("b: port taken".to_string()));
     }
 }

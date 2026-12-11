@@ -21,24 +21,17 @@ export function createDockerPanel(filterPrefix?: string): { element: HTMLElement
   }
 
   const find = (name: string): Container | undefined => containers.find(c => c.name === name)
-  const byProject = (project: string): Container[] => containers.filter(c => (c.project || i18nT('docker.noProject')) === project)
 
   const run = async (cmd: string, name: string): Promise<void> => {
     try { await invoke(cmd, { id: name }) } catch (e) { alert(String(e)) }
     load()
   }
 
-  const projectAction = async (cmd: string, project: string): Promise<void> => {
-    const isStart = cmd === 'docker_start'
-    const targets: Container[] = []
-    for (const c of byProject(project)) {
-      const isAlreadyThere = isRunning(c) === isStart
-      if (isAlreadyThere) continue
-      targets.push(c)
-    }
-    for (const c of targets) {
-      try { await invoke(cmd, { id: c.name }) } catch { /* keep going */ }
-    }
+  // Which of the ones shown are left to do is the core's to say
+  // (`bento_docker::group_action`); the ones that failed come back named.
+  const projectAction = async (action: 'start' | 'stop', shown: Container[]): Promise<void> => {
+    const names = shown.map(c => c.name)
+    try { await invoke('docker_group_action', { action, names }) } catch (e) { alert(String(e)) }
     load()
   }
 
@@ -94,8 +87,8 @@ export function createDockerPanel(filterPrefix?: string): { element: HTMLElement
       cat.append(chevron, nameEl, badge)
       const running = runningCount(g.containers)
       const acts: HTMLElement[] = []
-      if (running < g.containers.length) acts.push(iconBtn('play', i18nT('docker.startProject'), () => projectAction('docker_start', project)))
-      if (running > 0) acts.push(iconBtn('stop', i18nT('docker.stopProject'), () => projectAction('docker_stop', project)))
+      if (running < g.containers.length) acts.push(iconBtn('play', i18nT('docker.startProject'), () => projectAction('start', g.containers)))
+      if (running > 0) acts.push(iconBtn('stop', i18nT('docker.stopProject'), () => projectAction('stop', g.containers)))
       if (acts.length) {
         const wrap = Object.assign(document.createElement('span'), { className: 'md-cat-actions' })
         wrap.append(...acts)

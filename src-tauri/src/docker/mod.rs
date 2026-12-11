@@ -47,6 +47,14 @@ async fn run_action(action: &'static str, id: String) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Starts or stops the containers shown of a compose project.
+#[tauri::command]
+pub async fn docker_group_action(action: String, names: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || bento_docker::group_action(&action, &names))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn docker_start(id: String) -> Result<(), String> {
     run_action("start", id).await
