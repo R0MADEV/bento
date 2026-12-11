@@ -5,7 +5,7 @@
 
 # Lo que queda pendiente
 
-Estado a 1 de septiembre de 2026. Aquí va lo que estaba abierto y por qué
+Estado a 11 de diciembre de 2026. Aquí va lo que estaba abierto y por qué
 importaba. Lo que se decidió no hacer está al final, para no volver a
 discutirlo.
 
@@ -261,9 +261,13 @@ GUI grande.
 Nada bloqueante. `src/core` está al 97,6 % de líneas con el umbral en 85, y el
 cliente web del móvil tiene tests en sus cuatro ficheros.
 
-`createTerminalAppearanceControls` (el popover de tema, shell y fuente del
-terminal) sigue escrito, probado y sin montar en ningún panel — el mismo caso
-que tenían los perfiles antes de este trabajo. O se monta o se borra.
+- `createTerminalAppearanceControls` (el popover de tema, shell y fuente del
+  terminal) sigue escrito, probado y sin montar en ningún panel — el mismo caso
+  que tenían los perfiles antes de este trabajo. O se monta o se borra.
+- **Seguir en vivo el log de un contenedor** solo lo hace el escritorio; la CLI
+  enseña las últimas líneas.
+- **Los tipos generados** (`src/generated/bindings`) de los últimos cambios se
+  escribieron a mano: falta pasar `npm run bindings:check`.
 
 ## Decidido que no
 
@@ -271,10 +275,11 @@ No son deuda: se miraron y se descartaron con motivo.
 
 | qué | por qué |
 |---|---|
-| Vault, Jira, HTTP y Web fuera del escritorio | Política de `remote-exposure.md`. El HTTP con URL libre, además, sería un proxy SSRF. |
+| Vault, HTTP y Web fuera del escritorio | Política de `remote-exposure.md`. El HTTP con URL libre, además, sería un proxy SSRF. |
 | Paneles TV, Scripts y Móvil a una crate | No tienen un segundo consumidor. Sería mudanza por mudanza. |
 | `parseDiffFiles` y `fileStateMap` a Rust | Parsean un diff que el panel ya tiene en memoria para pintarlo. Cruzarían el IPC devolviendo los mismos megabytes recortados, y el motor de review ya tiene su propio `split_diff_into_file_diffs`. |
-| `previewRebase`, `reorderByDrop`, `mapWithConcurrency` | Utilidades de interfaz, aunque vivan en `core/`. |
+| `reorderByDrop`, `mapWithConcurrency` | Utilidades de interfaz, aunque vivan en `core/`. |
+| `tui-selected.json`, el servicio launchd/systemd y el refresco de Jira de la CLI | Los usa un solo cliente y no hay regla repetida. |
 | La orquestación de la review del escritorio | Va cosida al DOM del progreso y al botón de parar. El daemon usa `bento_review::engine` para lo suyo. |
 
 **El criterio, por si aparece un caso nuevo:** cruza a Rust lo que tenga un
