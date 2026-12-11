@@ -116,16 +116,15 @@ private fun Controls(model: JiraModel, state: JiraState) {
     if (isChoosing) SourcePicker(model, onDone = { isChoosing = false })
 }
 
-/** Whose issues the board shows: everyone's, or one person's (the user first). */
+/** Whose issues the board shows: everyone's, or one person's, in the daemon's order (the user first). */
 @Composable
 private fun People(model: JiraModel, state: JiraState) {
-    val people = state.people.sortedByDescending { it.id == state.me }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FilterChip(selected = state.assignee == null, onClick = { model.filter(null) }, label = { Text(stringResource(Res.string.jira_everyone)) })
-        people.forEach { person ->
+        state.people.forEach { person ->
             val name = if (person.id == state.me) stringResource(Res.string.jira_me, person.name) else person.name
             FilterChip(selected = state.assignee == person.id, onClick = { model.filter(person.id) }, label = { Text(name) })
         }

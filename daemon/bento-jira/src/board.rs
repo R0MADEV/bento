@@ -85,6 +85,13 @@ pub fn assignees(issues: &[Issue]) -> Vec<Assignee> {
     found
 }
 
+/// The people with the user first, as they look for themselves the most.
+pub fn me_first(mut people: Vec<Assignee>, me: Option<&str>) -> Vec<Assignee> {
+    // A stable sort: the rest keep their order.
+    people.sort_by_key(|person| Some(person.id.as_str()) != me);
+    people
+}
+
 /// The board as it is drawn: the issues of `assignee` (all when empty) in
 /// the board's columns, or in the three categories when it has none.
 pub fn board_view(issues: &[Issue], columns: &[AgileColumn], assignee: &str) -> Vec<BoardLane> {
@@ -266,5 +273,15 @@ mod tests {
         let lanes = board_view(&issues, &[], "");
         let read: Vec<_> = lanes.iter().map(|l| (l.category, l.issues.len())).collect();
         assert_eq!(read, [(Some(BoardCategory::Todo), 0), (Some(BoardCategory::InProgress), 0), (Some(BoardCategory::Done), 1)]);
+    }
+
+    #[test]
+    fn the_user_goes_first_and_the_rest_stay_as_they_were() {
+        let person = |id: &str| Assignee { id: id.into(), name: id.into(), avatar: String::new() };
+        let ids = |people: Vec<Assignee>| people.into_iter().map(|one| one.id).collect::<Vec<_>>();
+        let people = || vec![person("ana"), person("me"), person("leo")];
+        assert_eq!(ids(me_first(people(), Some("me"))), ["me", "ana", "leo"]);
+        assert_eq!(ids(me_first(people(), Some("nobody"))), ["ana", "me", "leo"]);
+        assert_eq!(ids(me_first(people(), None)), ["ana", "me", "leo"]);
     }
 }

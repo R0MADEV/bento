@@ -13,7 +13,7 @@ use axum::{
     response::{IntoResponse, Json, Response},
 };
 use bento_jira::account::Account;
-use bento_jira::board::{assignees, board_view, AgileBoard, Assignee, BoardLane};
+use bento_jira::board::{assignees, board_view, me_first, AgileBoard, Assignee, BoardLane};
 use bento_jira::client::{client_for, is_issue_key, Client, TaskIssue, MY_OPEN_ISSUES};
 use bento_jira::detail::{Comment, IssueDetail};
 use bento_jira::transition::Transition;
@@ -193,7 +193,7 @@ async fn board_view_of(client: &Client, board: Option<u64>, assignee: &str) -> R
     let (issues, columns) = tokio::try_join!(client.board_issues(board), client.board_columns(board))?;
     // Who the user is only marks them among the people: not knowing is no failure.
     let me = client.me().await.ok().map(|me| me.account_id);
-    Ok(BoardView { lanes: board_view(&issues, &columns, assignee), people: assignees(&issues), me })
+    Ok(BoardView { lanes: board_view(&issues, &columns, assignee), people: me_first(assignees(&issues), me.as_deref()), me })
 }
 
 /// The board a choice names: none (the open issues), or one by its digits and
