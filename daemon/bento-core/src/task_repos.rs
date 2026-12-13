@@ -30,6 +30,24 @@ pub fn save_in(path: &Path, repos: &[String]) -> Result<Vec<String>, String> {
     Ok(kept)
 }
 
+/// Moves the app's old list in, but only while none was ever written: the
+/// check and the write happen with the other clients waiting, so a repo one of
+/// them added in between is kept. Says what the list is now.
+pub fn move_in_once(path: &Path, old: &[String]) -> Result<Vec<String>, String> {
+    let mut now = Vec::new();
+    crate::atomic::update(path, |raw| {
+        if !raw.trim().is_empty() {
+            now = serde_json::from_str(raw).map_err(|e| format!("the projects file cannot be read: {e}"))?;
+            return Ok(raw.to_string());
+        }
+        for repo in old {
+            now = with_added(&now, repo);
+        }
+        serde_json::to_string(&now).map_err(|e| e.to_string())
+    })?;
+    Ok(now)
+}
+
 /// A repo as the list keeps it: no surrounding blanks, no trailing slash.
 fn normalized(repo: &str) -> &str {
     repo.trim().trim_end_matches('/')
@@ -96,9 +114,9 @@ pub fn list() -> Option<Vec<String>> {
     repos_path().and_then(|path| list_in(&path))
 }
 
-pub fn save(repos: &[String]) -> Result<Vec<String>, String> {
+pub fn move_in(old: &[String]) -> Result<Vec<String>, String> {
     let path = repos_path().ok_or_else(|| "no home dir".to_string())?;
-    save_in(&path, repos)
+    move_in_once(&path, old)
 }
 
 pub fn add(repo: &str, otherwise: &[String]) -> Result<Vec<String>, String> {
@@ -219,5 +237,23 @@ mod tests {
             added.expect("added");
         }
         assert_eq!(list_in(&path).map(|repos| repos.len()), Some(8));
+    }
+
+    /// The app moves its old list in when it finds none; by the time it
+    /// writes, another client may have added one, which must stay.
+    #[test]
+    fn moving_the_old_list_in_leaves_a_list_already_written_alone() {
+        let path = scratch("move-late");
+        add_in(&path, "/r/added", &[]).expect("added");
+        assert_eq!(move_in_once(&path, &["/r/old".to_string()]).expect("moved"), vec!["/r/added"]);
+        assert_eq!(list_in(&path), Some(vec!["/r/added".to_string()]));
+    }
+
+    #[test]
+    fn the_old_list_is_moved_in_when_none_was_written() {
+        let path = scratch("move-first");
+        let old = vec!["/r/a/".to_string(), "/r/a".to_string()];
+        assert_eq!(move_in_once(&path, &old).expect("moved"), vec!["/r/a"]);
+        assert_eq!(list_in(&path), Some(vec!["/r/a".to_string()]));
     }
 }

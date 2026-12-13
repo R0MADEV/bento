@@ -44,10 +44,11 @@ pub fn task_repos_get() -> Option<Vec<String>> {
     bento_core::task_repos::list()
 }
 
-/// Moves the app's old lists in, the first time; says what was kept.
+/// Moves the app's old lists in, the first time; says what the list is, which
+/// is someone else's when another client wrote it first.
 #[tauri::command]
 pub fn task_repos_set(repos: Vec<String>) -> Result<Vec<String>, String> {
-    bento_core::task_repos::save(&repos)
+    bento_core::task_repos::move_in(&repos)
 }
 
 /// Adds a repo by the core's rule, as the CLI does; says what the list is now.
