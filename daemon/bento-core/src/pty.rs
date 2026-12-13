@@ -416,7 +416,7 @@ impl PtyManager {
     /// The process in the terminal's foreground (the shell, or whatever it is
     /// running): its pid, argv, environment and working directory.
     pub fn foreground_process(&self, id: &str) -> Option<ForegroundProcess> {
-        let leader = self.instances.lock().unwrap().get(id)?.master.process_group_leader()?;
+        let leader = group_leader(self.instances.lock().unwrap().get(id)?.master.as_ref())?;
         let pid = Pid::from_u32(u32::try_from(leader).ok()?);
         let mut system = System::new();
         // refresh_process alone loads none of argv, the environment or the cwd.
@@ -467,6 +467,18 @@ impl PtyManager {
         let instance = self.instances.lock().unwrap().remove(id);
         instance.and_then(|mut i| i.child.wait().ok().map(|status| status.exit_code() as i32))
     }
+}
+
+/// The pid of the process in a terminal's foreground. Only Unix has process
+/// groups; on Windows there is no foreground to ask for.
+#[cfg(unix)]
+fn group_leader(master: &(dyn portable_pty::MasterPty + Send)) -> Option<i32> {
+    master.process_group_leader()
+}
+
+#[cfg(not(unix))]
+fn group_leader(_master: &(dyn portable_pty::MasterPty + Send)) -> Option<i32> {
+    None
 }
 
 fn default_shell() -> String {
