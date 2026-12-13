@@ -325,7 +325,7 @@ async function run() {
   // and verify that the panel recovers the active operation.
   console.log('E2E: testing paused-rebase recovery after app restart')
   const commits = git(task, 'rev-list', '--reverse', 'origin/main..HEAD').split('\n')
-  await invoke('git_rebase_start', { path: task, base: 'main', todoLines: commits.map((hash, index) => `${index ? 'pick' : 'edit'} ${hash} e2e`) })
+  await invoke('git_rebase_start', { path: task, base: 'main', plan: commits.map((hash, index) => ({ action: index ? 'pick' : 'edit', hash, newTitle: null })) })
   await request(`/session/${sessionId}`, undefined, 'DELETE')
   sessionId = ''
   if (provider === 'embedded') {
