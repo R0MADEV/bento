@@ -27,6 +27,7 @@ const task = join(root, 'tarea unicode ñ')
 const conflict = join(root, 'conflicto espacio ñ')
 const remote = join(root, 'remote.git')
 let sessionId = ''
+let originalLocale
 let isolatedProfile = false
 
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
@@ -37,7 +38,9 @@ function stopDaemon() {
     const socket = connect(Number(port), host, () => socket.end('{"id":"e2e","cmd":"daemon.shutdown"}\n'))
     socket.once('close', resolve)
     socket.once('error', resolve)
-    socket.setTimeout(3000, () => socket.destroy())
+    // A plain timer, unlike the socket's, keeps Node waiting for it.
+    const timer = setTimeout(() => socket.destroy(), 3000)
+    socket.once('close', () => clearTimeout(timer))
   })
 }
 function startApp() {
@@ -275,6 +278,10 @@ async function run() {
   await selectRepo()
 
   console.log('E2E: switching locale without interpreting user content')
+  // The core's language wins over the page's at start, as the CLI shares it:
+  // set it the way the app does, and give the user theirs back at the end.
+  originalLocale = await invoke('locale_get', {})
+  await invoke('locale_set', { locale: 'en' })
   await execute(`localStorage.setItem('bento.locale', 'en');`)
   await refresh()
   await waitFor('css selector', '.session-manager[data-ready="true"]')
@@ -441,7 +448,8 @@ try { await run() } catch (error) {
   if (sessionId) await invoke('task_repos_remove', { repo }).catch(() => {})
   if (sessionId && isolatedProfile) await invoke('workspace_reset', {}).catch(() => {})
   if (sessionId && isolatedProfile) await execute('localStorage.clear(); sessionStorage.clear();').catch(() => {})
-  if (sessionId) await fetch(`${driverUrl}/session/${sessionId}`, { method: 'DELETE', signal: AbortSignal.timeout(5000) }).catch(() => {})
+  if (sessionId && typeof originalLocale === 'string') await invoke('locale_set', { locale: originalLocale }).catch(() => {})
+  if (sessionId) await request(`/session/${sessionId}`, undefined, 'DELETE', 5000).catch(() => {})
   driver?.kill('SIGTERM')
   await stopApp()
   await stopDaemon()
