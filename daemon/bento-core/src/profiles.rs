@@ -23,8 +23,7 @@ pub struct Profile {
 }
 
 fn profiles_path() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok()?;
-    Some(PathBuf::from(home).join(".bento").join("terminal-profiles.json"))
+    Some(crate::home_dir()?.join(".bento").join("terminal-profiles.json"))
 }
 
 /// The profiles in a file. An unreadable or corrupt one is "there are none": the

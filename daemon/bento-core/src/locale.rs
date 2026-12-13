@@ -36,8 +36,7 @@ pub fn from_lang(lang: Option<&str>) -> Locale {
 }
 
 fn file() -> Option<PathBuf> {
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).ok()?;
-    Some(PathBuf::from(home).join(".config").join("bento").join("locale"))
+    Some(crate::home_dir()?.join(".config").join("bento").join("locale"))
 }
 
 /// The language kept in `path`, if one is.

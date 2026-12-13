@@ -16,8 +16,7 @@ pub fn fnv1a(s: &str) -> String {
 
 /// `~/.bento/<name>`, the directory a store lives in.
 pub fn store_dir(name: &str) -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok()?;
-    Some(PathBuf::from(home).join(".bento").join(name))
+    Some(bento_core::home_dir()?.join(".bento").join(name))
 }
 
 /// The file holding the state for `(cwd, reference)` inside `dir`.

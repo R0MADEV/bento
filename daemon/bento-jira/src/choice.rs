@@ -18,8 +18,7 @@ struct Choice {
 }
 
 fn file() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok()?;
-    Some(PathBuf::from(home).join(".bento").join("jira-choice.json"))
+    Some(bento_core::home_dir()?.join(".bento").join("jira-choice.json"))
 }
 
 fn read_in(path: &Path) -> Choice {

@@ -24,3 +24,10 @@ mod shared_size;
 pub use flow::FlowClient;
 pub use shared_size::size_to_claim;
 pub use pty::{belongs, task_scope, ForegroundProcess, OpenOptions, PtyEvent, PtyInfo, PtyManager};
+
+/// The user's home folder: `HOME`, or `USERPROFILE` on Windows, which has no
+/// `HOME`. Everything the clients share lives under it.
+pub fn home_dir() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(std::path::PathBuf::from(home))
+}

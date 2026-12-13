@@ -34,8 +34,8 @@ fn stamp_of(file: &Path) -> Option<(SystemTime, u64)> {
 
 /// The shared files in `~/.bento` as they stand now.
 pub fn stamps() -> Stamps {
-    let home = std::env::var("HOME").unwrap_or_default();
-    stamps_in(&Path::new(&home).join(".bento"))
+    let home = crate::home_dir().unwrap_or_default();
+    stamps_in(&home.join(".bento"))
 }
 
 /// The shared things whose file is not as it was.
