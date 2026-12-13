@@ -1553,30 +1553,6 @@ html, body, #app {
   padding: 0;
 }
 
-/* Shell selector in the terminal popover */
-.term-shell-select {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--fg);
-  font-size: 11px;
-  padding: 2px 4px;
-  cursor: pointer;
-  outline: none;
-}
-
-.term-font-input {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--fg);
-  font-size: 11px;
-  padding: 2px 4px;
-  outline: none;
-  width: 120px;
-}
-.term-font-input:focus { border-color: var(--accent); }
-
 /* Finished command toast */
 .term-toast {
   position: absolute;
