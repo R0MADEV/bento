@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { connect } from 'node:net'
 
 const app = process.env.BENTO_E2E_APP ?? resolve('src-tauri', 'target', 'debug', process.platform === 'win32' ? 'bento.exe' : 'bento')
 const provider = process.env.BENTO_E2E_PROVIDER ?? 'embedded'
@@ -9,6 +10,12 @@ const embeddedPort = process.env.BENTO_E2E_PORT ?? '4445'
 const driverUrl = process.env.BENTO_E2E_DRIVER_URL ?? `http://127.0.0.1:${provider === 'embedded' ? embeddedPort : '4444'}`
 const root = mkdtempSync(join(tmpdir(), 'bento-tasks-e2e-'))
 process.env.BENTO_E2E_CONFIG_DIR = join(root, 'config')
+// The task rows come from the daemon. The app starts one when none answers,
+// but a debug app looks for a debug daemon, and the sidecar build is release:
+// point it there, on its own port, so a daemon already running is left alone.
+const daemonBin = resolve('daemon', 'target', 'release', process.platform === 'win32' ? 'bento-daemon.exe' : 'bento-daemon')
+if (!process.env.BENTO_DAEMON_BIN && existsSync(daemonBin)) process.env.BENTO_DAEMON_BIN = daemonBin
+process.env.BENTO_DAEMON_ADDR ??= '127.0.0.1:7977'
 let driverExit = null
 const driver = provider === 'external' && !process.env.BENTO_E2E_DRIVER_URL
   ? spawn(process.env.TAURI_DRIVER ?? 'tauri-driver', [], { stdio: 'inherit' }) : null
@@ -23,6 +30,16 @@ let sessionId = ''
 let isolatedProfile = false
 
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
+// The daemon outlives the app on purpose, so the test stops the one it started.
+function stopDaemon() {
+  const [host, port] = process.env.BENTO_DAEMON_ADDR.split(':')
+  return new Promise(resolve => {
+    const socket = connect(Number(port), host, () => socket.end('{"id":"e2e","cmd":"daemon.shutdown"}\n'))
+    socket.once('close', resolve)
+    socket.once('error', resolve)
+    socket.setTimeout(3000, () => socket.destroy())
+  })
+}
 function startApp() {
   if (provider !== 'embedded') return
   appExit = null
@@ -188,9 +205,10 @@ async function openTasksPanel() {
 }
 async function selectRepo(expectedBranch = 'task/e2e') {
   await openTasksPanel()
-  await execute(`const panel = document.querySelector('[data-testid="tasks-panel"]'); localStorage.setItem('bento.tasks.repo.' + panel.dataset.panelId, arguments[0]);`, [repo])
+  // The panel's projects live in the core's store, shared with the CLI.
+  await invoke('task_repos_add', { repo })
   // Workspace layout persistence is debounced by Bento; let the newly-created
-  // panel reach storage before reloading it with the repository preference.
+  // panel reach storage before reloading it.
   await delay(700)
   await refresh()
   await openTasksPanel()
@@ -201,11 +219,11 @@ async function selectRepo(expectedBranch = 'task/e2e') {
     const ui = await execute(`const panel = document.querySelector('[data-testid="tasks-panel"]'); return {
       ready: document.querySelector('.session-manager')?.dataset.ready,
       panelId: panel?.dataset.panelId,
-      storedRepo: panel ? localStorage.getItem('bento.tasks.repo.' + panel.dataset.panelId) : null,
       text: panel?.innerText?.slice(0, 1000),
     };`).catch(debugError => ({ debugError: String(debugError) }))
     const backend = await invoke('git_worktree_list', { repo }).catch(debugError => ({ debugError: String(debugError) }))
-    throw new Error(`${String(error)}\nUI: ${JSON.stringify(ui)}\nBackend: ${JSON.stringify(backend)}`, { cause: error })
+    const repos = await invoke('task_repos_get', {}).catch(debugError => ({ debugError: String(debugError) }))
+    throw new Error(`${String(error)}\nUI: ${JSON.stringify(ui)}\nRepos: ${JSON.stringify(repos)}\nBackend: ${JSON.stringify(backend)}`, { cause: error })
   }
 }
 async function invoke(command, args) {
@@ -411,11 +429,14 @@ try { await run() } catch (error) {
   await captureFailure(error).catch(captureError => console.error('Could not capture E2E diagnostics:', captureError))
   throw error
 } finally {
+  // The store is the user's own outside CI: take the test repo back out.
+  if (sessionId) await invoke('task_repos_remove', { repo }).catch(() => {})
   if (sessionId && isolatedProfile) await invoke('workspace_reset', {}).catch(() => {})
   if (sessionId && isolatedProfile) await execute('localStorage.clear(); sessionStorage.clear();').catch(() => {})
   if (sessionId) await fetch(`${driverUrl}/session/${sessionId}`, { method: 'DELETE', signal: AbortSignal.timeout(5000) }).catch(() => {})
   driver?.kill('SIGTERM')
   await stopApp()
+  await stopDaemon()
   // On Windows, file handles held by git subprocesses may still be open briefly
   // after the app exits, causing EBUSY. Retry a few times with a short delay.
   for (let attempt = 0; attempt < 5; attempt++) {
