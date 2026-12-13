@@ -261,11 +261,9 @@ GUI grande.
 Nada bloqueante. `src/core` está al 97,6 % de líneas con el umbral en 85, y el
 cliente web del móvil tiene tests en sus cuatro ficheros.
 
-- `createTerminalAppearanceControls` (el popover de tema, shell y fuente del
-  terminal) sigue escrito, probado y sin montar en ningún panel — el mismo caso
-  que tenían los perfiles antes de este trabajo. O se monta o se borra.
-- **Los tipos generados** (`src/generated/bindings`) de los últimos cambios se
-  escribieron a mano: falta pasar `npm run bindings:check`.
+- **Reinstalar sin cerrar los terminales.** Hoy instalar reinicia el daemon y
+  con él mueren sus PTY. Haría falta que los terminales sobrevivan al cambio de
+  proceso (pasarlos al daemon nuevo o tenerlos en un proceso aparte).
 
 ## Decidido que no
 
