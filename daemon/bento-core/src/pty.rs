@@ -7,7 +7,7 @@ use sysinfo::{Pid, ProcessRefreshKind, System, UpdateKind};
 use tokio::sync::broadcast;
 
 use crate::output::{drain_utf8, push_scrollback};
-use crate::process_tree::terminate_process_tree;
+use crate::process_tree::{group_leader, terminate_process_tree};
 
 /// How to open a PTY. If `command` is set it is run directly (argv); otherwise
 /// the user's login shell (or `shell`) is started interactively.
@@ -467,18 +467,6 @@ impl PtyManager {
         let instance = self.instances.lock().unwrap().remove(id);
         instance.and_then(|mut i| i.child.wait().ok().map(|status| status.exit_code() as i32))
     }
-}
-
-/// The pid of the process in a terminal's foreground. Only Unix has process
-/// groups; on Windows there is no foreground to ask for.
-#[cfg(unix)]
-fn group_leader(master: &(dyn portable_pty::MasterPty + Send)) -> Option<i32> {
-    master.process_group_leader()
-}
-
-#[cfg(not(unix))]
-fn group_leader(_master: &(dyn portable_pty::MasterPty + Send)) -> Option<i32> {
-    None
 }
 
 fn default_shell() -> String {

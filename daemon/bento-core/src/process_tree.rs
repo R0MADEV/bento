@@ -72,3 +72,15 @@ pub(crate) fn terminate_process_tree(root: u32) {
         }
     }
 }
+
+/// The pid of the process in a terminal's foreground. Only Unix has process
+/// groups; on Windows there is no foreground to ask for.
+#[cfg(unix)]
+pub(crate) fn group_leader(master: &(dyn portable_pty::MasterPty + Send)) -> Option<i32> {
+    master.process_group_leader()
+}
+
+#[cfg(not(unix))]
+pub(crate) fn group_leader(_master: &(dyn portable_pty::MasterPty + Send)) -> Option<i32> {
+    None
+}
