@@ -3,6 +3,6 @@ import type { ChangedFile } from "./ChangedFile";
 
 export type OverviewInput = { branch: string, base: string, prNumber: number | null, prTitle: string, prBody: string, 
 /**
- * Lo que el autor quiere que se mire con lupa (opcional).
+ * What the author wants looked at closely (optional).
  */
 authorContext: string, files: Array<ChangedFile>, };

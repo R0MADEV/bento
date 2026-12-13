@@ -4,7 +4,7 @@ import type { PrCheck } from "./PrCheck";
 
 export type PrStatus = { state: string, title: string, url: string, number: number, baseRefName: string | null, isDraft: boolean | null, mergeable: string | null, reviewDecision: string | null, statusCheckRollup: Array<PrCheck>, 
 /**
- * Cómo van esos checks: se calcula aquí, no viene de GitHub, así que al
- * leer el JSON entra vacío y `status()` lo rellena.
+ * How those checks are doing: computed here, not sent by GitHub, so it comes
+ * in empty when reading the JSON and `status()` fills it in.
  */
 checks: ChecksReport, };

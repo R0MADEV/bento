@@ -2,6 +2,6 @@
 
 export type GitStatus = { 
 /**
- * El porcelain crudo: el panel lo usa para pintar la lista de ficheros.
+ * The raw porcelain: the panel uses it to draw the file list.
  */
 raw: string, staged: number, unstaged: number, untracked: number, total: number, };

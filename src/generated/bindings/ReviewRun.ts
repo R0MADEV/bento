@@ -2,6 +2,6 @@
 
 export type ReviewRun = { label: string, agent: string | null, sessionId: string | null, 
 /**
- * El informe en markdown que devolvió el agente.
+ * The markdown report the agent returned.
  */
 report: string | null, error: string | null, };

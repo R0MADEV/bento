@@ -3,22 +3,22 @@ import type { CommitEntry } from "./CommitEntry";
 import type { CommitFile } from "./CommitFile";
 
 /**
- * Un commit de la tarea como candidato a recibir un fixup, con por qué lo es.
+ * A task commit as a candidate to receive a fixup, with why it is one.
  */
 export type FixupTarget = { entry: CommitEntry, 
 /**
- * Los ficheros que tocó, para poder abrirlos sin otra consulta.
+ * The files it touched, so they can be opened without another query.
  */
 files: Array<CommitFile>, 
 /**
- * Cuáles de esos ficheros toca también el cambio entrante.
+ * Which of those files the incoming change also touches.
  */
 overlap: Array<string>, history: number, 
 /**
- * En qué ficheros sale este commit al mirar su historial.
+ * Which files this commit shows up in when looking at their history.
  */
 historyFiles: Array<string>, blame: number, 
 /**
- * En qué ficheros apunta el blame a este commit.
+ * Which files blame points at this commit in.
  */
 blameFiles: Array<string>, };

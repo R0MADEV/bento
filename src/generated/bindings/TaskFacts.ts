@@ -3,7 +3,9 @@ import type { PrStatus } from "./PrStatus";
 
 /**
  * What a row needs to know to be badged. What a client does not know (the
- * CLI does not read backups) is left out and counts as nothing to show.
+ * daemon does not ask GitHub for pull requests) is left out and counts as
+ * nothing to show. The daemon puts it together (`tasks.overview`); clients
+ * read it from there.
  */
 export type TaskFacts = { 
 /**

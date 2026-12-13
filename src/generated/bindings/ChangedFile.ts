@@ -2,6 +2,6 @@
 
 export type ChangedFile = { 
 /**
- * "A", "M" o "D".
+ * "A", "M" or "D".
  */
 state: string, file: string, additions: number, deletions: number, };

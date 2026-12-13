@@ -2,6 +2,6 @@
 
 export type ReviewDocumentMeta = { branch: string, base: string, commit: string, compareAgents: boolean, 
 /**
- * Qué agente poner en la cabecera si no hay ninguna ejecución.
+ * Which agent to put in the header if there's no run at all.
  */
 fallbackAgentLabel: string, };
