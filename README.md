@@ -25,19 +25,20 @@ Runs natively on **macOS, Linux, and Windows**.
 
 | Panel | What it does |
 |-------|-------------|
-| **Tasks** | Git worktrees per task — branch, changes, commit, PR, rebase, merge. Linear integration. Multi-repo. Docker devcontainer support. |
+| **Tasks** | Git worktrees per task — branch, changes, commit, PR, rebase, merge. Jira integration. Multi-repo. Docker devcontainer support. |
 | **Terminal** | Real shell via xterm.js + PTY. Multiple terminals, profiles, themes, search, zoom, cwd restore on reopen. Terminals survive app restarts — they live in the background daemon. |
 | **Tech Review** | AI-assisted code review. Set a base branch, browse changed files, open PRs, diff split/tree view, inline comments, chat with an AI agent. |
 | **Diff** | Browse Git history or worktree changes. File list on the left, rendered patch on the right. Grouped log view per commit. |
-| **DB** | Database explorer. Connect to SQLite, PostgreSQL, MySQL. Tree view of schemas and tables, query editor with results. |
-| **Docker** | Container manager grouped by project. Start/stop individual containers or entire project groups. Logs and terminal per container. |
-| **Jira** | Jira board inside Bento. Multiple accounts, board view, backlog, issue search, create and edit issues. |
+| **DB** | Database explorer. Finds MySQL, MariaDB, PostgreSQL, MongoDB and Redis servers running in Docker or on this machine. Browse databases, tables, collections and keys, edit rows, run queries. |
+| **Docker** | Container manager grouped by project. Start/stop individual containers or entire project groups. Live logs and a terminal per container. |
+| **Jira** | Jira board inside Bento. Multiple accounts, board view, issue search, comments, status changes, create issues. |
 | **Scripts** | Script runner. Scan folders for shell scripts, run them in an embedded terminal. Filter by folder. |
 | **Notes** | Markdown notes as `.md` files. Categories, tags, preview, Ask-AI from sidebar. |
 | **HTTP** | REST client. Methods, headers, body (JSON, form, raw), saved collections. Imports OpenAPI / Swagger specs as a browsable collection. |
 | **TV** | IPTV player with HLS.js. M3U channel list (iptv-org), favourites, YouTube/Twitch embeds. |
-| **Web** | Embedded browser (native WebView). Bookmarks and history per project. |
-| **Phone Remote** | Control any terminal from your phone over Wi-Fi or Tailscale. Toggle a token-gated HTTP server, scan the QR code on your phone — full xterm.js with arrow keys, reconnect and resize. Optional Tailscale mode for remote access outside your local network. |
+| **Web** | Embedded browser (native WebView). Bookmarks and history. |
+| **Vault** | Password vault, encrypted with a master password (Argon2 + AES-256-GCM). |
+| **Phone Remote** | Control any terminal from your phone over Wi-Fi or Tailscale. Toggle a token-gated HTTP server, scan the QR code on your phone — full xterm.js with arrow keys, reconnect and resize. Optional Tailscale mode for remote access outside your local network. A native Android/iOS app lives in [`mobile/`](mobile/README.md). |
 
 ---
 
@@ -56,7 +57,7 @@ No API key required on Bento's side. Each agent manages its own credentials.
 
 ## Background Daemon
 
-Terminals and the phone remote server live in **bento-daemon**, an out-of-process background service. The GUI and the CLI both connect to it over localhost TCP.
+Terminals and the phone remote server live in **bento-daemon**, an out-of-process background service. The GUI and the CLI both connect to it over localhost TCP, and it is also what answers the phone: review, tasks, Docker, Jira and notes.
 
 ```
 ┌─────────────────────────────────────────┐
@@ -117,13 +118,16 @@ bento terminals              # list open terminals
 bento open [--cwd <dir>]     # open a new terminal
 bento attach <id>            # attach stdin/stdout to a terminal
 
+bento docker                 # list containers
+bento docker logs <name> -f  # follow a container's log live
+
 bento review branches        # recent branches of this repo
 bento review files [--base <ref>]        # files changed vs base
 bento review file <path> [--base <ref>]  # one file's diff
 bento review run [--agents claude,codex] # a full AI review
 ```
 
-`bento --help` lists the rest: tasks, docker, notes and agent sessions.
+`bento --help` lists the rest: tasks, the rest of docker, notes, agent sessions, PR review and `bento lang es|en`.
 
 `bento daemon install` writes a launchd plist on macOS or a systemd user service on Linux so the daemon starts at login — independent of the Bento app.
 
@@ -148,7 +152,7 @@ The Phone Remote panel lets you control any open terminal from your phone browse
 
 **Local network (Wi-Fi)**
 1. Open the Phone Remote panel in Bento
-2. Toggle **Activar servidor WiFi** — the server binds to your LAN IP
+2. Toggle **Start the WiFi server** — the server binds to your LAN IP
 3. Scan the QR code with your phone (must be on the same Wi-Fi)
 
 **Remote access via Tailscale**
@@ -163,7 +167,7 @@ Works on macOS, Linux and Windows. Install Tailscale on your desktop:
 
 1. Sign in to Tailscale on your desktop
 2. Install [Tailscale](https://tailscale.com/download) on your phone and sign in to the same account
-3. In Bento, toggle **Usar Tailscale (fuera de casa)** — the server binds to your `100.x.x.x` Tailscale IP
+3. In Bento, toggle **Use Tailscale (away from home)** — the server binds to your `100.x.x.x` Tailscale IP
 4. Scan the QR code from anywhere with an internet connection
 
 > The two modes are mutually exclusive at the TCP bind level. LAN mode only accepts connections from your local network; Tailscale mode only accepts connections through the Tailscale VPN.
@@ -241,7 +245,7 @@ cd daemon && cargo test
 | Phone remote | **Axum** + **xterm.js** | Token-gated HTTP + WebSocket bridge to daemon terminals |
 | Streaming | **hls.js** | Adaptive HLS for the TV panel |
 | Tests | **Vitest** + **cargo test** | Frontend unit tests; Rust unit tests in the daemon workspace |
-| Persistence | JSON in `~/.config/bento/` | No database; human-readable; versionable |
+| Persistence | JSON in `~/.config/bento/` and `~/.bento/` | No database; human-readable; versionable |
 | License | **MIT** | Maximum permissiveness |
 
 ---
@@ -264,17 +268,23 @@ bento/
 │   ├── tauri.conf.json
 │   └── src/
 │       ├── main.rs               # Tauri commands + app setup
-│       ├── pty.rs                # Thin daemon client (spawn, kill, IPC relay)
-│       ├── agent_sessions.rs     # Session restore for Claude / Codex / OpenCode
-│       ├── git.rs                # Git operations
-│       ├── docker.rs             # Docker container management
-│       ├── db.rs                 # Database connections
-│       ├── workspace_io.rs       # Workspace state persistence
-│       └── …
+│       ├── pty/                  # Thin daemon client (spawn, kill, IPC relay)
+│       ├── agent/                # Agent sessions, chat and history
+│       ├── app/                  # Window, menu, settings, workspace persistence
+│       ├── git/ · review/        # Git operations and AI review runs
+│       ├── docker/ · db/         # Containers and database explorer
+│       ├── vault/                # Encrypted vault
+│       └── jira.rs · notes.rs · http.rs · scripts.rs
 ├── daemon/                       # Background daemon workspace (Rust)
-│   ├── bento-core/               # Shared PTY manager (no Tauri dependency)
+│   ├── bento-core/               # Shared PTY manager and rules (no Tauri dependency)
 │   ├── bento-daemon/             # TCP IPC server + phone HTTP/WS server
-│   └── bento-cli/                # `bento` CLI binary
+│   ├── bento-cli/                # `bento` CLI binary and its TUI
+│   ├── bento-review/             # Git, tasks and AI code review
+│   ├── bento-docker/ · bento-db/ # Containers and database servers
+│   ├── bento-jira/ · bento-notes/
+│   ├── bento-sessions/           # Claude / Codex / OpenCode session detection and resume
+│   └── bento-syntax/             # Syntax highlighting
+├── mobile/                       # Android / iOS app (Kotlin Multiplatform)
 ├── tests/                        # Vitest — unit tests for src/core and src/ui
 └── scripts/                      # Dev scripts (bindings, i18n audit)
 ```
