@@ -89,15 +89,23 @@ function fixture() {
 }
 
 async function request(path, body, method = body === undefined ? 'GET' : 'POST', timeout = 10000) {
-  const response = await fetch(`${driverUrl}${path}`, {
-    method,
-    headers: { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(timeout),
-  })
-  const payload = await response.json().catch(() => ({}))
-  if (!response.ok || payload.value?.error) throw new Error(`${path}: ${JSON.stringify(payload)}`)
-  return payload.value
+  // AbortSignal.timeout's timer does not keep Node alive: a driver that stops
+  // answering ended the run with exit code 13 and no word of which request.
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(new Error(`${method} ${path} got no answer in ${timeout} ms (driver: ${JSON.stringify(driverExit)}, app: ${JSON.stringify(appExit)})`)), timeout)
+  try {
+    const response = await fetch(`${driverUrl}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok || payload.value?.error) throw new Error(`${path}: ${JSON.stringify(payload)}`)
+    return payload.value
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 const route = path => `/session/${sessionId}${path}`
