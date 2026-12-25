@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::pr::PrStatus;
 use crate::pr_checks::ChecksReport;
 
 /// What the CI of a pull request just did.
@@ -32,6 +33,29 @@ pub fn ci_turn(before: Option<&ChecksReport>, after: &ChecksReport) -> Option<Ci
         return Some(CiTurn::Passed);
     }
     None
+}
+
+/// A pull request whose CI just passed or failed, as every client is told it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
+pub struct CiTurned {
+    /// The task (worktree) the pull request belongs to.
+    pub path: String,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub turn: CiTurn,
+}
+
+/// What the CI of the task at `path` did between two looks at its pull
+/// request. Another pull request on the same task (a new number) is a first
+/// look: nothing was seen happen to it.
+pub fn turned(path: &str, before: Option<&PrStatus>, after: &PrStatus) -> Option<CiTurned> {
+    let before = before.filter(|before| before.number == after.number);
+    let turn = ci_turn(before.map(|before| &before.checks), &after.checks)?;
+    Some(CiTurned { path: path.to_string(), number: after.number, title: after.title.clone(), url: after.url.clone(), turn })
 }
 
 #[cfg(test)]
@@ -80,5 +104,38 @@ mod tests {
     #[test]
     fn checks_that_vanish_have_not_passed() {
         assert_eq!(ci_turn(Some(&report(0, 2, 2)), &report(0, 0, 0)), None);
+    }
+
+    fn pr(number: u64, failed: u32, pending: u32) -> PrStatus {
+        let mut pr: PrStatus = serde_json::from_value(serde_json::json!({
+            "state": "OPEN", "title": "Rebranding", "url": "https://github.test/pr", "number": number
+        }))
+        .unwrap();
+        pr.checks = report(failed, pending, 2);
+        pr
+    }
+
+    #[test]
+    fn a_turn_says_which_pull_request_of_which_task() {
+        let turned = turned("/r/task", Some(&pr(7, 0, 2)), &pr(7, 0, 0)).unwrap();
+        assert_eq!(
+            turned,
+            CiTurned { path: "/r/task".into(), number: 7, title: "Rebranding".into(), url: "https://github.test/pr".into(), turn: CiTurn::Passed }
+        );
+    }
+
+    #[test]
+    fn another_pull_request_on_the_same_task_is_a_first_look() {
+        assert_eq!(turned("/r/task", Some(&pr(7, 0, 2)), &pr(8, 1, 0)), None);
+        assert_eq!(turned("/r/task", Some(&pr(7, 0, 2)), &pr(7, 1, 0)).map(|t| t.turn), Some(CiTurn::Failed));
+    }
+
+    #[test]
+    fn a_turn_goes_out_as_every_client_reads_it() {
+        let turned = turned("/r/task", Some(&pr(7, 0, 2)), &pr(7, 1, 0)).unwrap();
+        assert_eq!(
+            serde_json::to_value(&turned).unwrap(),
+            serde_json::json!({ "path": "/r/task", "number": 7, "title": "Rebranding", "url": "https://github.test/pr", "turn": "failed" })
+        );
     }
 }

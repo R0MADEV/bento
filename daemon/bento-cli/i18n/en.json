@@ -498,5 +498,7 @@
   "❯_ Terminales": "❯_ Terminals",
   "te llama": "calling you",
   "esperándote": "waiting for you",
-  "trabajando": "working"
+  "trabajando": "working",
+  "el CI ha pasado": "CI passed",
+  "el CI ha fallado": "CI failed"
 }

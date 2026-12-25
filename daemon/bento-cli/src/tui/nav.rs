@@ -127,6 +127,43 @@ pub(super) fn draw(frame: &mut ratatui::Frame, area: Rect, active: Tab) {
     }
     let bar = Rect { x: area.x + MARGIN.min(area.width), width: inset(area.width), height: 1.min(area.height), ..area };
     frame.render_widget(Paragraph::new(Line::from(line)), bar);
+    draw_ci_notice(frame, area);
+}
+
+/// The latest pull request whose CI passed or failed (`ci_notice`), on the
+/// blank row under the tabs, at its right end: there it fits however narrow
+/// the screen is, cut short when it has to be.
+fn draw_ci_notice(frame: &mut ratatui::Frame, area: Rect) {
+    let Some((text, turn)) = super::ci_notice::shown() else { return };
+    let has_blank_row = area.height >= HEIGHT;
+    if !has_blank_row {
+        return;
+    }
+    let row = Rect { x: area.x + MARGIN.min(area.width), y: area.y + 1, width: inset(area.width), height: 1 };
+    let color = match turn {
+        bento_review::ci_turn::CiTurn::Passed => Color::Green,
+        bento_review::ci_turn::CiTurn::Failed => Color::Red,
+    };
+    let fitted = cut_to(&text, row.width);
+    let notice = Paragraph::new(Line::from(Span::styled(fitted, Style::new().fg(color)))).alignment(ratatui::layout::Alignment::Right);
+    frame.render_widget(notice, row);
+}
+
+/// `text` in at most `width` columns, ending in "…" when it had to be cut.
+fn cut_to(text: &str, width: u16) -> String {
+    let fits = Span::raw(text).width() as u16 <= width;
+    if fits {
+        return text.to_string();
+    }
+    let mut cut = String::new();
+    for character in text.chars() {
+        let next = format!("{cut}{character}…");
+        if Span::raw(next.as_str()).width() as u16 > width {
+            break;
+        }
+        cut.push(character);
+    }
+    format!("{cut}…")
 }
 
 /// A width with both side margins taken off.
@@ -258,5 +295,32 @@ mod tests {
     fn only_the_active_tab_stands_out() {
         assert!(is_bold(Tab::Docker, "Docker"));
         assert!(!is_bold(Tab::Docker, "Notes"));
+    }
+
+    /// Both rows of the bar, as painted.
+    fn painted_rows(width: u16) -> Vec<String> {
+        let backend = ratatui::backend::TestBackend::new(width, HEIGHT);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|frame| draw(frame, frame.area(), Tab::Terminals)).unwrap();
+        let cells: Vec<String> = terminal.backend().buffer().content().iter().map(|cell| cell.symbol().to_string()).collect();
+        let mut rows = Vec::new();
+        for row in cells.chunks(usize::from(width)) {
+            rows.push(row.concat());
+        }
+        rows
+    }
+
+    /// One test for both widths: the notice is global, and two tests would race on it.
+    #[test]
+    fn the_latest_ci_turn_is_painted_under_the_tabs_cut_to_fit() {
+        use bento_review::ci_turn::{CiTurn, CiTurned};
+        super::super::ci_notice::heard_now(CiTurned {
+            path: "/r/task".into(), number: 402, title: "Rebranding".into(), url: "u".into(), turn: CiTurn::Failed,
+        });
+        let wide = painted_rows(200);
+        assert!(wide[1].trim_end().ends_with("PR #402: el CI ha fallado · Rebranding"), "{wide:?}");
+        let narrow = painted_rows(40);
+        assert!(narrow[1].trim_end().ends_with("PR #402: el CI ha fallado · Rebrand…"), "{narrow:?}");
+        assert!(narrow[0].contains("Terminales"), "{narrow:?}");
     }
 }

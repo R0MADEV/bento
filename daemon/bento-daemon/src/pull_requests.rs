@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use bento_review::ci_turn::{ci_turn, CiTurn};
+use bento_review::ci_turn::{self, CiTurned};
 use bento_review::pr::PrStatus;
 use serde_json::json;
 use tokio::sync::{broadcast, mpsc};
@@ -26,25 +26,19 @@ pub(crate) fn of(path: &str) -> Option<PrStatus> {
 }
 
 /// What GitHub said for the task at `path` (none: it has no pull request).
-/// When its CI just passed or failed, every subscribed client is told.
+/// When its CI just passed or failed (`bento_review::ci_turn`), every
+/// subscribed client is told.
 pub(crate) fn remember(path: &str, pr: Option<PrStatus>) {
-    let turn = pr.as_ref().and_then(|pr| turn_of(path, pr));
-    if let (Some(turn), Some(pr)) = (turn, pr.as_ref()) {
-        tell(path, pr, turn);
-    }
     let Ok(mut known) = known().lock() else { return };
+    let turned = pr.as_ref().and_then(|pr| ci_turn::turned(path, known.get(path), pr));
     match pr {
         Some(pr) => known.insert(path.to_string(), pr),
         None => known.remove(path),
     };
-}
-
-/// What `pr`'s CI did since it was last seen at `path`. Another pull request
-/// on the same task is a first look: nothing was seen happen to it.
-fn turn_of(path: &str, pr: &PrStatus) -> Option<CiTurn> {
-    let known = known().lock().ok()?;
-    let before = known.get(path).filter(|before| before.number == pr.number);
-    ci_turn(before.map(|before| &before.checks), &pr.checks)
+    drop(known);
+    if let Some(turned) = turned {
+        tell(&turned);
+    }
 }
 
 fn turns() -> &'static broadcast::Sender<String> {
@@ -52,11 +46,9 @@ fn turns() -> &'static broadcast::Sender<String> {
     TURNS.get_or_init(|| broadcast::channel(32).0)
 }
 
-fn tell(path: &str, pr: &PrStatus, turn: CiTurn) {
-    let event = json!({
-        "event": "ci.turned", "path": path, "number": pr.number,
-        "title": pr.title, "url": pr.url, "turn": turn,
-    });
+fn tell(turned: &CiTurned) {
+    let Ok(mut event) = serde_json::to_value(turned) else { return };
+    event["event"] = json!("ci.turned");
     let _ = turns().send(event.to_string());
 }
 
@@ -159,12 +151,5 @@ mod tests {
                 "title": "Rebranding", "url": "https://github.test/pr", "turn": "passed"
             })
         );
-    }
-
-    #[test]
-    fn another_pull_request_on_the_same_task_is_a_first_look() {
-        remember("/r/new-pr", Some(pr(7, 0, 2)));
-        assert_eq!(turn_of("/r/new-pr", &pr(8, 1, 0)), None);
-        assert_eq!(turn_of("/r/new-pr", &pr(7, 1, 0)), Some(bento_review::ci_turn::CiTurn::Failed));
     }
 }

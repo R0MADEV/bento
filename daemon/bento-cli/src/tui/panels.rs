@@ -78,6 +78,7 @@ pub(super) async fn turn(
                 return Ok(Step::Stay);
             }
             _ = panel.background() => return Ok(Step::Stay),
+            _ = super::ci_notice::changed() => return Ok(Step::Stay),
             event = events.next() => event,
         };
         let is_bare_move = matches!(&event, Some(Ok(Event::Mouse(mouse))) if mouse.kind == MouseEventKind::Moved);

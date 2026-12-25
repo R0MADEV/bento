@@ -1,17 +1,9 @@
 import { appT } from '../../i18n'
 import { createListenerScope } from '../../adapters/listenerScope'
-import type { CiTurn } from '../../generated/bindings/CiTurn'
+import type { CiTurned } from '../../generated/bindings/CiTurned'
 
-/// A pull request whose CI just passed or failed, as the daemon tells it
+/// How the desktop words a pull request whose CI just passed or failed
 /// (`ci.turned`, decided by `bento_review::ci_turn`).
-export type CiTurned = {
-  path: string
-  number: number
-  title: string
-  url: string
-  turn: CiTurn
-}
-
 export type CiNotice = { title: string; body: string }
 
 export function ciNotice(event: CiTurned): CiNotice {

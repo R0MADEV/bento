@@ -5,6 +5,7 @@
 mod add_project;
 mod browse;
 mod changes;
+mod ci_notice;
 mod code_search;
 mod code_selection;
 mod delete_task;
@@ -68,6 +69,8 @@ pub async fn run() -> std::io::Result<()> {
 }
 
 async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()> {
+    // The bar tells when a pull request's CI passes or fails, in every tab.
+    ci_notice::follow();
     let mut events = EventStream::new();
     let mut wheel = rail::Wheel::default();
     let mut mode = Mode::List;
@@ -131,6 +134,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                     )
                 })?;
                 tokio::select! {
+                    _ = ci_notice::changed() => {}
                     _ = terminals::Preview::changed(&mut preview) => {}
                     _ = refresh.tick() => {
                         terminals::reload(&mut items, &mut selected).await;
@@ -315,6 +319,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                 screen.resize(rows, cols);
 
                 tokio::select! {
+                    _ = ci_notice::changed() => {}
                     maybe_event = events.next() => {
                         let Some(Ok(event)) = maybe_event else { continue };
                         let event = match nav::route(event, terminal.size()?.width) {
@@ -417,6 +422,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                     review::draw(f, nav::panel_area(f.area()), &review, sidebar_width, resizing)
                 })?;
                 tokio::select! {
+                    _ = ci_notice::changed() => {}
                     maybe_event = events.next() => {
                         let Some(Ok(event)) = maybe_event else { continue };
                         let event = match nav::route(event, terminal.size()?.width) {
