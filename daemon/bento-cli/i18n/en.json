@@ -500,5 +500,6 @@
   "esperándote": "waiting for you",
   "trabajando": "working",
   "el CI ha pasado": "CI passed",
-  "el CI ha fallado": "CI failed"
+  "el CI ha fallado": "CI failed",
+  "bento-daemon actualizado en {addr} sin cerrar los terminales": "bento-daemon upgraded on {addr} without closing the terminals"
 }

@@ -25,6 +25,9 @@ pub(crate) struct Request {
     pub(crate) cwd: Option<String>,
     #[serde(default)]
     pub(crate) shell: Option<String>,
+    /// `daemon.upgrade`: the daemon binary to become.
+    #[serde(default)]
+    pub(crate) binary: Option<String>,
     /// What a new terminal belongs to (`bento_core::task_scope`), if anything.
     #[serde(default)]
     pub(crate) scope: Option<String>,
@@ -218,6 +221,8 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             "stale": bento_core::daemon_process::running_binary_replaced(*crate::STARTED_AT),
             "protocol": bento_core::daemon_process::PROTOCOL,
             "pid": std::process::id(),
+            // It can become a new build keeping its terminals (`daemon.upgrade`).
+            "handoff": cfg!(unix),
         }))),
 
         "terminals.list" => {
@@ -459,6 +464,19 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             let info = remote.status();
             send(ok(&req.id, serde_json::to_value(&info).unwrap_or(Value::Null)));
         }
+
+        #[cfg(unix)]
+        "daemon.upgrade" => match req.binary.clone() {
+            Some(binary) => {
+                send(ok(&req.id, json!({})));
+                let manager = manager.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(tokio::time::Duration::from_millis(30)).await;
+                    eprintln!("bento-daemon: {}", crate::upgrade::become_binary(&manager, &binary));
+                });
+            }
+            None => send(fail(&req.id, "binary required".into())),
+        },
 
         "daemon.shutdown" => {
             send(ok(&req.id, json!({})));

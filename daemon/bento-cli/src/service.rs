@@ -11,9 +11,10 @@ pub(crate) async fn daemon_start() -> std::io::Result<()> {
     // Reused only when it is current and speaks this build's protocol, as the
     // app decides (`bento_core::daemon_process::ensure_running`).
     let spawn = || { let _ = bento_core::daemon_process::spawn_detached(std::process::Command::new(&bin)); };
-    match ensure_running(&addr(), spawn).await {
+    match ensure_running(&addr(), Some(&bin), spawn).await {
         Running::Reused => println!("{}", tf("bento-daemon ya está en marcha en {addr}", &[("addr", &addr())])),
         Running::Started => println!("{}", tf("bento-daemon arrancado en {addr}", &[("addr", &addr())])),
+        Running::Upgraded => println!("{}", tf("bento-daemon actualizado en {addr} sin cerrar los terminales", &[("addr", &addr())])),
         Running::NotAnswering => eprintln!("{}", tf("bento-daemon lanzado pero aún no responde — mira {log}", &[("log", &bento_core::daemon_process::LOG_PATH)])),
     }
     Ok(())

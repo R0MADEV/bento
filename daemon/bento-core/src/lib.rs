@@ -24,6 +24,8 @@ mod shared_size;
 pub use flow::FlowClient;
 pub use shared_size::size_to_claim;
 pub use pty::{belongs, task_scope, ForegroundProcess, OpenOptions, PtyEvent, PtyInfo, PtyManager};
+#[cfg(unix)]
+pub use pty::{HandedTerminal, Handoff};
 
 /// The user's home folder: `HOME`, or `USERPROFILE` on Windows, which has no
 /// `HOME`. Everything the clients share lives under it.

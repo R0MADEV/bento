@@ -261,9 +261,17 @@ GUI grande.
 Nada bloqueante. `src/core` está al 97,6 % de líneas con el umbral en 85, y el
 cliente web del móvil tiene tests en sus cuatro ficheros.
 
-- **Reinstalar sin cerrar los terminales.** Hoy instalar reinicia el daemon y
-  con él mueren sus PTY. Haría falta que los terminales sobrevivan al cambio de
-  proceso (pasarlos al daemon nuevo o tenerlos en un proceso aparte).
+- **Reinstalar sin cerrar los terminales — resuelto en macOS y Linux.** El
+  cliente que encuentra el daemon desfasado ya no lo para: le pide
+  `daemon.upgrade` con el binario nuevo. El daemon deja abierto el lado maestro
+  de cada PTY, apunta en un fichero qué es cada uno (`bento_core::Handoff`) y
+  hace `exec` del binario nuevo: es el mismo proceso, así que los shells y los
+  agentes siguen siendo sus hijos y su terminal nunca se cuelga. La imagen
+  nueva arranca con `--take-over <fichero>` y los recoge con los mismos ids.
+  Quedan dos límites: en Windows no hay `exec`, así que allí se sigue
+  reiniciando; y el servidor del móvil se para con el cambio y lo vuelve a
+  arrancar la app al abrirse. Un daemon anterior a esto no sabe traspasar:
+  la primera instalación con esta versión aún cierra los terminales.
 
 ## Decidido que no
 

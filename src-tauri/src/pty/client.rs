@@ -172,7 +172,8 @@ impl PtyManager {
     /// is answering.
     async fn start_daemon_unless_current(&self) {
         // Reused, replaced or started by the rule every client follows.
-        bento_core::daemon_process::ensure_running(&self.addr, spawn_daemon).await;
+        let binary = bento_core::daemon_process::binary();
+        bento_core::daemon_process::ensure_running(&self.addr, binary.as_deref(), spawn_daemon).await;
     }
 
     /// Reconnect to the daemon if the connection is gone. No-op when already connected.

@@ -7,6 +7,8 @@ mod ipc;
 mod pull_requests;
 mod task_agents;
 mod remote;
+#[cfg(unix)]
+mod upgrade;
 
 use bento_core::PtyManager;
 use remote::RemoteControl;
@@ -38,6 +40,16 @@ fn stay_awake() {
 #[cfg(not(target_os = "macos"))]
 fn stay_awake() {}
 
+#[cfg(unix)]
+fn took_over(manager: &PtyManager) -> bool {
+    upgrade::take_over(manager)
+}
+
+#[cfg(not(unix))]
+fn took_over(_manager: &PtyManager) -> bool {
+    false
+}
+
 #[tokio::main]
 async fn main() {
     std::sync::LazyLock::force(&STARTED_AT);
@@ -67,7 +79,11 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    stay_awake();
+    // An image that took over keeps the `caffeinate` of the one before: it
+    // waits for this same process.
+    if !took_over(&manager) {
+        stay_awake();
+    }
     agents::restore(&manager);
     agents::watch(manager.clone());
     ipc::shared::watch();

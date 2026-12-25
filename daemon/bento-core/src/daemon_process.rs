@@ -118,6 +118,9 @@ pub enum Probe {
 #[derive(Debug, PartialEq)]
 pub enum Action {
     Reuse,
+    /// Old, and able to hand its terminals over: it becomes the new binary
+    /// in place (`daemon.upgrade`), and they stay open.
+    Upgrade { pid: Option<u32> },
     Replace { pid: Option<u32> },
     Start,
 }
@@ -139,7 +142,33 @@ pub fn decide(probe: &Probe) -> Action {
         return Action::Reuse;
     }
     let pid = status.get("pid").and_then(Value::as_u64).and_then(|pid| u32::try_from(pid).ok());
+    let can_hand_over = status.get("handoff").and_then(Value::as_bool).unwrap_or(false);
+    if can_hand_over {
+        return Action::Upgrade { pid };
+    }
     Action::Replace { pid }
+}
+
+/// What asks the daemon to become `binary`, keeping its terminals.
+pub fn upgrade_request(binary: &Path) -> String {
+    let request = serde_json::json!({ "id": "upgrade", "cmd": "daemon.upgrade", "binary": binary.display().to_string() });
+    format!("{request}\n")
+}
+
+/// Asks the daemon on `addr` to become `binary` and waits until a current
+/// one answers there. False when it did not: it is then replaced the old way.
+async fn upgrade(addr: &str, binary: &Path) -> bool {
+    let Ok(mut stream) = TcpStream::connect(addr).await else { return false };
+    if stream.write_all(upgrade_request(binary).as_bytes()).await.is_err() {
+        return false;
+    }
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        if decide(&probe(addr).await) == Action::Reuse {
+            return true;
+        }
+    }
+    false
 }
 
 /// How `ensure_running` left things.
@@ -147,19 +176,32 @@ pub fn decide(probe: &Probe) -> Action {
 pub enum Running {
     /// A current daemon was already there.
     Reused,
+    /// The old one became the new build, keeping its terminals.
+    Upgraded,
     /// One was started (replacing an old one, if there was).
     Started,
     /// One was launched but is not answering yet.
     NotAnswering,
 }
 
-/// A current daemon on `addr`: the one there if it will do, else a new one
+/// A current daemon on `addr`: the one there if it will do; an old one that
+/// can hand its terminals over turned into `binary` in place; else a new one
 /// launched with `spawn` (an old one asked to go first). Every client that
 /// may launch the daemon goes through this, so all of them reuse and replace
 /// alike.
-pub async fn ensure_running(addr: &str, spawn: impl FnOnce()) -> Running {
+pub async fn ensure_running(addr: &str, binary: Option<&Path>, spawn: impl FnOnce()) -> Running {
     match decide(&probe(addr).await) {
         Action::Reuse => return Running::Reused,
+        Action::Upgrade { pid } => {
+            let upgraded = match binary {
+                Some(binary) => upgrade(addr, binary).await,
+                None => false,
+            };
+            if upgraded {
+                return Running::Upgraded;
+            }
+            stop(addr, pid).await;
+        }
         Action::Replace { pid } => stop(addr, pid).await,
         Action::Start => {}
     }
@@ -264,6 +306,30 @@ mod tests {
     #[test]
     fn a_daemon_that_cannot_tell_is_replaced() {
         assert_eq!(decide(&status(json!({ "terminals": 2 }))), Action::Replace { pid: None });
+    }
+
+    /// One that can hand its terminals over is upgraded in place instead:
+    /// replacing it would end them.
+    #[test]
+    fn an_old_daemon_that_can_hand_over_is_upgraded() {
+        let stale = status(json!({ "stale": true, "protocol": PROTOCOL, "pid": 7, "handoff": true }));
+        assert_eq!(decide(&stale), Action::Upgrade { pid: Some(7) });
+        let other_protocol = status(json!({ "stale": false, "protocol": PROTOCOL - 1, "pid": 7, "handoff": true }));
+        assert_eq!(decide(&other_protocol), Action::Upgrade { pid: Some(7) });
+    }
+
+    #[test]
+    fn a_current_daemon_that_can_hand_over_is_still_reused() {
+        let probe = status(json!({ "stale": false, "protocol": PROTOCOL, "pid": 7, "handoff": true }));
+        assert_eq!(decide(&probe), Action::Reuse);
+    }
+
+    #[test]
+    fn the_upgrade_names_the_binary_to_become() {
+        let line = upgrade_request(Path::new("/Applications/bento.app/Contents/MacOS/bento-daemon"));
+        let sent: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
+        assert_eq!(sent, json!({ "id": "upgrade", "cmd": "daemon.upgrade", "binary": "/Applications/bento.app/Contents/MacOS/bento-daemon" }));
+        assert!(line.ends_with('\n'));
     }
 
     /// Slow is not dead: a busy daemon holds the user's terminals.
