@@ -3,7 +3,6 @@ import { attentionOf, followActivity } from '../../core/terminal/terminalActivit
 import { dropLegacyHistory, loadHistory, readSavedSessions, saveHistory, writeSavedSessions, type SavedSession } from './agentStorage'
 import { t as i18nT } from '../../i18n'
 import { buildAgentRename } from './agentRename'
-import { buildSessionCapture } from './agentSessionCapture'
 import { appT } from '../../core/i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { createListenerScope } from '../../adapters/listenerScope'
@@ -75,10 +74,6 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   // final state, and any late persist (a stray navigate/debounce on the dead hub)
   // would clobber it with an empty list.
   let disposed = false
-  // Global registry of session IDs already claimed by an agent slot in this
-  // panel. Prevents two concurrent agents in the same directory from racing
-  // to capture the same session.
-  const claimedSessionIds = new Set<string>()
 
   // Attention flags for background agents that need the user's eyes, keyed by
   // the terminal's id. Whether one calls for the user is the core's
@@ -139,12 +134,6 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     persistTimer = setTimeout(() => { persistTimer = undefined; persistNow() }, 1500)
   }
 
-  // Bind an agent to its own conversation. Claude/Codex report their exact
-  // session via the socket (keyed by pane id); OpenCode is matched on disk by
-  // creation time at/after launch (`sinceMs`), which never grabs another agent's
-  // session. Polls for the whole agent lifetime because OpenCode only writes the
-  // session on the first message, which may be long after launch.
-  const captureSession = buildSessionCapture({ slots: () => slots, claimedSessionIds, onCaptured: () => persistNow() })
 
   const root = document.createElement('div')
   root.className = 'agents-hub'
@@ -350,20 +339,16 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
         if (savedCmd) {
           void buildResumeCmd(savedCmd, savedCwd || projectPath, savedSessionId, savedConfigDir).then(cmd => {
             // If the command contains --resume / --session the stored sessionId is
-            // still valid and capture can be skipped.  Otherwise the session file no
-            // longer exists (or was never captured) — clear the stale ID so the
-            // agentIsAlive() guard inside captureSession lets it poll.
+            // still valid. Otherwise the session file no longer exists (or was
+            // never known): the stale id is dropped and the daemon's probe
+            // (`pty_agent`) brings the new one.
             const isResuming = cmd.includes('--resume') || cmd.includes('--session') || cmd.includes(' resume ')
             // A resuming agent replays the whole conversation itself; painting the
             // saved snapshot too would double it (and mis-render it at another width).
             // Only restore the snapshot when there's no replay.
             if (!isResuming && savedSnapshot) handle.writeSnapshot(savedSnapshot)
             handle.sendInput(cmd)
-            if (!isResuming) {
-              if (agentSlot.sessionId) claimedSessionIds.delete(agentSlot.sessionId)
-              agentSlot.sessionId = undefined
-              captureSession(agentSlot, savedCmd, handle.getCwd() || savedCwd || projectPath, Date.now())
-            }
+            if (!isResuming) agentSlot.sessionId = undefined
           })
         } else if (savedSnapshot) {
           // Plain shell (no agent to replay): restore its scrollback for context.
@@ -451,7 +436,6 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     if (disposed) return
     try {
       savedSessions.forEach((s, i) => {
-        if (s.sessionId) claimedSessionIds.add(s.sessionId)
         // One bad entry must not abort the whole restore — otherwise the rest are
         // lost and the panel reopens with 1.
         try { addAgent(s.name, s.cwd || projectPath, s.cmd, s.sessionId, history[i], s.ptyId, s.configDir) }
@@ -509,20 +493,13 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     for (const agentSlot of slots.filter(s => !s.exited)) {
       const running = await invoke<RunningAgent | null>('pty_agent', { id: agentSlot.ptyId }).catch(() => null)
       const previousCmd = agentSlot.cmd
-      const previousSessionId = agentSlot.sessionId
       const changed = applyRunningAgent(agentSlot, running)
       const branchChanged = await refreshBranch(agentSlot)
       if (changed || branchChanged) renderSidebar()
       if (!changed) continue
-      if (previousSessionId && previousSessionId !== agentSlot.sessionId) claimedSessionIds.delete(previousSessionId)
-      if (agentSlot.sessionId) claimedSessionIds.add(agentSlot.sessionId)
       const cmd = agentSlot.cmd
       const isNewAgent = cmd !== undefined && cmd !== previousCmd
-      if (isNewAgent) {
-        renameForAgent(agentSlot, cmd)
-        // OpenCode's session isn't visible from its process: find it on disk.
-        if (!agentSlot.sessionId) captureSession(agentSlot, cmd, agentSlot.handle.getCwd() || projectPath, Date.now())
-      }
+      if (isNewAgent) renameForAgent(agentSlot, cmd)
       persistNow()
     }
   }

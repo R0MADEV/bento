@@ -117,7 +117,6 @@ fn main() {
             agent::sessions::agent_resume_line,
             agent::sessions::agent_resumable_session,
             agent::sessions::agent_failover,
-            agent::sessions::agent_find_opencode_session,
             agent::history::agent_history_load,
             agent::history::agent_history_save,
             agent::history::agent_history_clear,

@@ -23,12 +23,3 @@ pub fn agent_resumable_session(agent: String, cwd: String, session_id: String) -
 pub fn agent_failover(agent: String, error: String) -> Vec<&'static str> {
     bento_review::failover::failover_agents(&agent, &error)
 }
-
-#[tauri::command]
-pub fn agent_find_opencode_session(
-    cwd: String,
-    since_ms: u64,
-    exclude: Vec<String>,
-) -> Option<String> {
-    bento_sessions::find_opencode_session(&cwd, since_ms, &exclude)
-}

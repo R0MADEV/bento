@@ -326,6 +326,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
                     let agent = manager
                         .foreground_process(&id)
                         .and_then(|process| bento_sessions::running_agent(process.pid, &process.argv, &process.env, process.cwd.clone()));
+                    let agent = crate::agents::with_recorded_session(agent, crate::agents::of(&id).as_ref());
                     let _ = out.send(ok(&req_id, json!(agent)));
                 });
             }
