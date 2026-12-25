@@ -451,6 +451,10 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             shared::subscribe(out.clone());
             send(ok(&req.id, json!({})));
         }
+        "ci.subscribe" => {
+            crate::pull_requests::subscribe(out.clone());
+            send(ok(&req.id, json!({})));
+        }
         "remote.status" => {
             let info = remote.status();
             send(ok(&req.id, serde_json::to_value(&info).unwrap_or(Value::Null)));

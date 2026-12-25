@@ -59,7 +59,9 @@
     "newDiff": "New Diff panel",
     "panelReview": "Tech Review",
     "newReview": "New Tech Review panel",
-    "newRemote": "Mobile remote control"
+    "newRemote": "Mobile remote control",
+    "ciPassed": "PR #{number}: CI passed",
+    "ciFailed": "PR #{number}: CI failed"
   },
   "review": {
     "title": "Tech Review",

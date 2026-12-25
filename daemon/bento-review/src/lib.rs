@@ -13,6 +13,7 @@ pub mod changes;
 pub mod file_filter;
 pub mod file_tree;
 pub mod checkpoints;
+pub mod ci_turn;
 pub mod commit;
 pub mod conflicts;
 pub mod diff;

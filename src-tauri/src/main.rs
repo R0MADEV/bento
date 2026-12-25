@@ -47,7 +47,8 @@ fn main() {
     };
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init());
     // The embedded WebDriver is test-only. Production bundles are built
     // without the `e2e` feature and expose no automation server.
     #[cfg(feature = "e2e")]

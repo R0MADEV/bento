@@ -59,7 +59,9 @@
     "newDiff": "Nuevo panel Diff",
     "panelReview": "Tech Review",
     "newReview": "Nuevo panel Tech Review",
-    "newRemote": "Control desde el móvil"
+    "newRemote": "Control desde el móvil",
+    "ciPassed": "PR #{number}: el CI ha pasado",
+    "ciFailed": "PR #{number}: el CI ha fallado"
   },
   "review": {
     "title": "Tech Review",
