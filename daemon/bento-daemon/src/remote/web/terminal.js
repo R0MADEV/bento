@@ -263,7 +263,12 @@ async function newTerminal(){
 }
 
 // ── Init ───────────────────────────────────────────────────────────────────────
+// Refreshed only while on screen: a page left in the background kept asking.
+function listIsWatched(){
+  const page=document.getElementById('page-terminals');
+  if(!page||document.hidden) return false;
+  return page.style.display!=='none';
+}
 load();
-setInterval(()=>{
-  if(document.getElementById('page-terminals').style.display!=='none') load();
-},3000);
+setInterval(()=>{if(listIsWatched()) load();},3000);
+document.addEventListener('visibilitychange',()=>{if(listIsWatched()) load();});

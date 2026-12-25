@@ -23,6 +23,7 @@ pub mod failover;
 pub mod log;
 pub mod engine;
 pub mod grep;
+pub mod head;
 pub mod lexis;
 pub mod reports;
 pub mod secrets;

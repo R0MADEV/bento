@@ -25,17 +25,18 @@ pub fn of(pty_id: &str) -> Option<AgentRecord> {
     records().lock().ok()?.iter().find(|record| record.pty_id == pty_id).cloned()
 }
 
-/// What runs in a terminal, with the session its record found when the
-/// process does not say one (OpenCode's, looked up on disk here), so no client
-/// has to look for it again.
-pub fn with_recorded_session(running: Option<bento_sessions::RunningAgent>, record: Option<&AgentRecord>) -> Option<bento_sessions::RunningAgent> {
-    let mut running = running?;
-    if running.session_id.is_some() {
-        return Some(running);
-    }
-    let Some(record) = record.filter(|record| record.agent == running.agent) else { return Some(running) };
-    running.session_id = record.session_id.clone();
-    Some(running)
+/// What runs in a terminal as clients are told it (`terminal.agent`): the
+/// agent last seen there, its session, account, folder and branch. Read from
+/// the record this daemon keeps by probing every few seconds, so a client that
+/// asks often costs nothing.
+pub fn as_running(record: &AgentRecord) -> serde_json::Value {
+    serde_json::json!({
+        "agent": record.agent,
+        "sessionId": record.session_id,
+        "configDir": record.config_dir,
+        "cwd": record.cwd,
+        "branch": record.branch,
+    })
 }
 
 /// A terminal as every client lists it: with an agent, the folder and branch
@@ -153,7 +154,7 @@ fn first_seen() -> &'static std::sync::Mutex<std::collections::HashMap<String, u
 /// OpenCode says no session id of its own: each record still without one
 /// gets the newest created in its folder since it was first seen, not one
 /// another agent already has (`bento_sessions::needs_session_lookup`). Every
-/// client gets it from here (`terminal.agent`, `with_recorded_session`).
+/// client gets it from here (`terminal.agent`, `as_running`).
 fn fill_opencode_sessions(records: &mut [AgentRecord]) {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default();
     let Ok(mut seen) = first_seen().lock() else { return };
@@ -191,34 +192,21 @@ mod tests {
         assert!(describe(&general, &manager)["scope"].is_null());
     }
 
-    fn running(agent: &str, session: Option<&str>) -> bento_sessions::RunningAgent {
-        bento_sessions::RunningAgent { agent: agent.into(), session_id: session.map(Into::into), config_dir: None, cwd: Some("/r".into()) }
-    }
-
     fn record(agent: &str, session: Option<&str>) -> AgentRecord {
-        let mut record = AgentRecord::to_resume(agent, session.map(Into::into), None, "/r".into());
+        let mut record = AgentRecord::to_resume(agent, session.map(Into::into), Some("/acc".into()), "/r".into());
         record.pty_id = "pty-1".into();
+        record.branch = Some("feat/x".into());
         record
     }
 
+    /// What runs in a terminal is what the daemon last saw there: asking
+    /// again only repeated the probe it makes every few seconds anyway.
     #[test]
-    fn a_session_the_process_does_not_say_is_taken_from_the_record() {
-        let known = record("opencode", Some("ses_1"));
-        let agent = with_recorded_session(Some(running("opencode", None)), Some(&known)).unwrap();
-        assert_eq!(agent.session_id.as_deref(), Some("ses_1"));
-    }
-
-    #[test]
-    fn another_agents_session_is_not_taken() {
-        let known = record("claude", Some("abc"));
-        let agent = with_recorded_session(Some(running("opencode", None)), Some(&known)).unwrap();
-        assert_eq!(agent.session_id, None);
-    }
-
-    #[test]
-    fn the_session_the_process_says_wins() {
-        let known = record("claude", Some("old"));
-        let agent = with_recorded_session(Some(running("claude", Some("new"))), Some(&known)).unwrap();
-        assert_eq!(agent.session_id.as_deref(), Some("new"));
+    fn a_terminal_s_agent_is_told_from_its_record() {
+        let told = as_running(&record("opencode", Some("ses_1")));
+        assert_eq!(
+            told,
+            serde_json::json!({ "agent": "opencode", "sessionId": "ses_1", "configDir": "/acc", "cwd": "/r", "branch": "feat/x" })
+        );
     }
 }

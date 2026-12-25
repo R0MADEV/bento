@@ -321,19 +321,14 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             None => send(fail(&req.id, "pty_id required".into())),
         },
 
-        // Which agent the terminal is running and on which session, so the app
-        // can resume it after a restart. Null while it's just the shell.
+        // Which agent the terminal runs, on which session and branch, so the
+        // app can resume it after a restart: the last one the daemon saw there
+        // (null if it never ran one). Read from the daemon's record, which it
+        // keeps by probing every terminal every few seconds (`agents::watch`).
         "terminal.agent" => match &req.pty_id {
-            // Off the socket loop: it reads the process table and may run lsof.
             Some(id) => {
-                let (manager, out, id, req_id) = (manager.clone(), out.clone(), id.clone(), req.id.clone());
-                tokio::task::spawn_blocking(move || {
-                    let agent = manager
-                        .foreground_process(&id)
-                        .and_then(|process| bento_sessions::running_agent(process.pid, &process.argv, &process.env, process.cwd.clone()));
-                    let agent = crate::agents::with_recorded_session(agent, crate::agents::of(&id).as_ref());
-                    let _ = out.send(ok(&req_id, json!(agent)));
-                });
+                let agent = crate::agents::of(id).map(|record| crate::agents::as_running(&record));
+                send(ok(&req.id, json!(agent)));
             }
             None => send(fail(&req.id, "pty_id required".into())),
         },

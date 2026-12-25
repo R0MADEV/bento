@@ -120,12 +120,16 @@ export function createAgentStatusBar({ onOpenAgents }: AgentStatusBarOptions): {
       idleHandle = undefined
     }
   }
+  // Read only while someone can be looking at it: hidden or in the
+  // background behind another app, reading every few seconds only kept
+  // Bento awake.
+  const isWatched = (): boolean => !document.hidden && document.hasFocus()
   const scheduleRefresh = (): void => {
-    if (disposed || document.hidden) return
+    if (disposed || !isWatched()) return
     cancelScheduledRefresh()
     timeoutHandle = window.setTimeout(() => {
       timeoutHandle = undefined
-      if (disposed || document.hidden) return
+      if (disposed || !isWatched()) return
       if (typeof requestIdleCallback !== 'undefined') {
         idleHandle = requestIdleCallback(() => {
           idleHandle = undefined
@@ -139,9 +143,11 @@ export function createAgentStatusBar({ onOpenAgents }: AgentStatusBarOptions): {
 
   const onVisibilityChange = (): void => {
     cancelScheduledRefresh()
-    if (!document.hidden && !disposed) void refreshMemory().finally(scheduleRefresh)
+    if (isWatched() && !disposed) void refreshMemory().finally(scheduleRefresh)
   }
   document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('focus', onVisibilityChange)
+  window.addEventListener('blur', onVisibilityChange)
   element.replaceChildren(agents, memory)
   render()
   void refreshMemory().finally(scheduleRefresh)
@@ -152,6 +158,8 @@ export function createAgentStatusBar({ onOpenAgents }: AgentStatusBarOptions): {
       disposed = true
       window.removeEventListener(AGENT_DOCK_EVENT, onDock)
       document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('focus', onVisibilityChange)
+      window.removeEventListener('blur', onVisibilityChange)
       cancelScheduledRefresh()
     },
   }

@@ -53,7 +53,9 @@ fn terminal_processes(
     terminals
 }
 
-const TREE_REFRESH_EVERY: u8 = 5; // full scan every ~15 s (at 3 s poll interval)
+// A full scan reads every process on the machine; new terminals can wait a
+// minute to be counted. Every ~60 s at the 3 s poll.
+const TREE_REFRESH_EVERY: u8 = 20;
 
 pub struct SystemMetricsState(Mutex<MetricsState>);
 

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 const SOURCE = readFileSync('daemon/bento-daemon/src/remote/web/terminal.js', 'utf8')
 
-interface Client { load: () => Promise<void>, q: string }
+interface Client { load: () => Promise<void>, q: string, listIsWatched: () => boolean }
 
 function load(): Client {
   document.body.innerHTML = '<input id="inp"><div id="list"></div>'
@@ -56,5 +56,19 @@ describe('the phone terminal list', () => {
     await client.load()
     const said = [...document.querySelectorAll('.tb')].map(row => row.querySelector('.tb-activity')?.textContent ?? '')
     expect(said).toEqual(['te llama', 'esperándote', ''])
+  })
+
+  // A phone with the page in the background still asked every 3 s.
+  it('refreshes the list only while it is on screen', () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) } as Response)))
+    const client = load()
+    document.body.insertAdjacentHTML('beforeend', '<div id="page-terminals"></div>')
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+    expect(client.listIsWatched()).toBe(true)
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    expect(client.listIsWatched()).toBe(false)
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+    document.getElementById('page-terminals')!.style.display = 'none'
+    expect(client.listIsWatched()).toBe(false)
   })
 })

@@ -189,6 +189,12 @@ pub fn diff_no_index(cwd: &str, path: &str) -> String {
 /// The current branch, or an error on a detached HEAD: almost nothing we do
 /// (backing up, rebasing, publishing) makes sense without a branch.
 pub fn current_branch(cwd: &str) -> Result<String, String> {
+    // Read from git's HEAD file when it says: this is asked every few seconds
+    // for every terminal, and starting `git` each time was most of what Bento
+    // did while idle. `git` itself only answers what the file cannot.
+    if let Some(branch) = crate::head::branch_on_disk(cwd) {
+        return Ok(branch);
+    }
     let branch = git_cmd(cwd, &["rev-parse", "--abbrev-ref", "HEAD"])?.trim().to_string();
     if branch.is_empty() || branch == "HEAD" || !is_safe_branch(&branch) {
         return Err("cannot operate on detached HEAD".into());
