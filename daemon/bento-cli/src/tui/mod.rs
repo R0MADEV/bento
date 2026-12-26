@@ -404,7 +404,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             _ => {}
                         }
                     }
-                    Some(event) = session.events_rx.recv() => session.apply(event, screen),
+                    Some(event) = session.events_rx.recv() => session.apply_waiting(event, screen),
                     _ = &mut session.exit_rx => {
                         mode = Mode::List;
                         terminals::reload(&mut items, &mut selected).await;

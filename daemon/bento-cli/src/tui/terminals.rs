@@ -9,7 +9,7 @@ use ratatui::widgets::Paragraph;
 use serde_json::{json, Value};
 
 use super::pane::{self, Pane};
-pub(super) use super::terminal_session::{Preview, Session, SessionEvent};
+pub(super) use super::terminal_session::{Preview, Session};
 pub(super) use super::terminal_keys::{is_detach_key, is_new_agent_key, is_search_key, scrollback_keys};
 use super::sidebar::{ItemStatus, Sidebar, SidebarItem};
 use crate::i18n::{t, tf};

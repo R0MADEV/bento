@@ -58,10 +58,15 @@ impl Preview {
     /// terminal is gone) there is nothing to wait for, so it never resolves.
     pub(super) async fn changed(preview: &mut Option<Self>) {
         let Some(preview) = preview else { return std::future::pending().await };
-        match preview.session.events_rx.recv().await {
-            Some(SessionEvent::Output(bytes)) => preview.screen.feed(&bytes),
-            Some(SessionEvent::Size(rows, cols)) => { preview.screen.resize(rows, cols); }
-            None => std::future::pending().await,
+        let Some(first) = preview.session.events_rx.recv().await else { return std::future::pending().await };
+        // What already arrived after it too: one redraw for all of it.
+        let mut events = vec![first];
+        events.extend(waiting(&mut preview.session.events_rx, DRAW_AFTER));
+        for event in events {
+            match event {
+                SessionEvent::Output(bytes) => preview.screen.feed(&bytes),
+                SessionEvent::Size(rows, cols) => { preview.screen.resize(rows, cols); }
+            }
         }
     }
 }
@@ -150,6 +155,15 @@ impl Session {
 
     /// What arrived from the terminal, onto `screen`. In order: the output
     /// that follows a size was painted for it.
+    /// `event` and what already arrived after it, onto `screen` before it is
+    /// drawn again (`waiting`).
+    pub(super) fn apply_waiting(&mut self, event: SessionEvent, screen: &mut super::screen::Screen) {
+        self.apply(event, screen);
+        for more in waiting(&mut self.events_rx, DRAW_AFTER) {
+            self.apply(more, screen);
+        }
+    }
+
     pub(super) fn apply(&mut self, event: SessionEvent, screen: &mut super::screen::Screen) {
         match event {
             SessionEvent::Output(bytes) => screen.feed(&bytes),
@@ -190,9 +204,37 @@ impl Drop for Session {
     }
 }
 
+/// How many waiting events are taken before the screen is drawn again: a
+/// program that never stops printing must not keep it from being drawn.
+pub(super) const DRAW_AFTER: usize = 256;
+
+/// What already arrived on `rx`, up to `limit`, without waiting for more:
+/// painted together, one redraw for all of it rather than one per chunk.
+pub(super) fn waiting<T>(rx: &mut tokio::sync::mpsc::UnboundedReceiver<T>, limit: usize) -> Vec<T> {
+    let mut taken = Vec::new();
+    while taken.len() < limit {
+        let Ok(next) = rx.try_recv() else { break };
+        taken.push(next);
+    }
+    taken
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A flood of output used to cost one full redraw per chunk: what is
+    /// already waiting goes onto the screen before the next one.
+    #[tokio::test]
+    async fn what_already_arrived_is_taken_together_up_to_a_limit() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        for chunk in 0..10 {
+            tx.send(chunk).unwrap();
+        }
+        assert_eq!(waiting(&mut rx, 4), vec![0, 1, 2, 3]);
+        assert_eq!(waiting(&mut rx, 100), vec![4, 5, 6, 7, 8, 9]);
+        assert!(waiting(&mut rx, 100).is_empty());
+    }
 
     #[test]
     fn input_takes_the_terminal_back_only_from_another_clients_size() {

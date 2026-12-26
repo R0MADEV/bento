@@ -9,7 +9,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 
-use super::terminals::{Preview, SessionEvent};
+use super::terminals::Preview;
 use crate::i18n::{t, tf};
 
 const DIM: Style = Style::new().fg(Color::DarkGray);
@@ -179,11 +179,8 @@ impl Dock {
         let Some(terminal) = &mut self.terminal else { return std::future::pending().await };
         tokio::select! {
             event = terminal.session.events_rx.recv() => match event {
-                Some(SessionEvent::Output(bytes)) => terminal.screen.feed(&bytes),
-                Some(SessionEvent::Size(rows, cols)) => {
-                    terminal.session.shared = Some((rows, cols));
-                    terminal.screen.resize(rows, cols);
-                }
+                // With what already arrived after it: one redraw for all of it.
+                Some(event) => terminal.session.apply_waiting(event, &mut terminal.screen),
                 None => self.closed(),
             },
             _ = &mut terminal.session.exit_rx => self.closed(),
