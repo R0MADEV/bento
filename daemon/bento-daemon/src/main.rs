@@ -87,6 +87,7 @@ async fn main() {
     agents::restore(&manager);
     agents::watch(manager.clone());
     ipc::shared::watch();
+    ipc::activity::watch(manager.clone());
     pull_requests::watch();
 
     if let Err(error) = ipc::serve(listener, manager, remote).await {

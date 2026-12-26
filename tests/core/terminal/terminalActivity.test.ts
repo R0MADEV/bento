@@ -1,8 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }))
+const { invoke, listen, handlers } = vi.hoisted(() => {
+  const handlers = new Map<string, (event: { payload: unknown }) => void>()
+  const listen = vi.fn(async (name: string, handler: (event: { payload: unknown }) => void) => {
+    handlers.set(name, handler)
+    return () => { handlers.delete(name) }
+  })
+  return { invoke: vi.fn(), listen, handlers }
+})
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
+vi.mock('@tauri-apps/api/event', () => ({ listen }))
 
 import { attentionOf, followActivity, statusOf } from '../../../src/core/terminal/terminalActivity'
 
@@ -23,8 +31,11 @@ describe('followActivity', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     invoke.mockReset()
+    handlers.clear()
   })
   afterEach(() => vi.useRealTimers())
+
+  const asked = (): number => invoke.mock.calls.filter(([command]) => command === 'pty_list').length
 
   it('hands each terminal what the daemon says of it, asking once for all of them', async () => {
     invoke.mockResolvedValue([
@@ -36,22 +47,51 @@ describe('followActivity', () => {
     const stopFirst = followActivity('pty-1', first)
     const stopSecond = followActivity('pty-2', second)
 
-    await vi.advanceTimersByTimeAsync(2_000)
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(first).toHaveBeenCalledWith({ activity: 'working', attention: null })
     expect(second).toHaveBeenCalledWith({ activity: 'waiting', attention: 'bell' })
-    expect(invoke.mock.calls.filter(([command]) => command === 'pty_list')).toHaveLength(1)
+    expect(asked()).toBe(1)
     stopFirst()
     stopSecond()
   })
 
-  it('stops asking when nobody follows any more', async () => {
+  // The daemon tells each change (`activity.subscribe`): nothing is asked for it.
+  it('passes on a change the daemon tells, without asking', async () => {
+    invoke.mockResolvedValue([])
+    const follow = vi.fn()
+    const stop = followActivity('pty-1', follow)
+    await vi.advanceTimersByTimeAsync(0)
+
+    handlers.get('terminal-activity')?.({ payload: { pty_id: 'pty-1', activity: 'waiting', attention: 'waiting' } })
+    handlers.get('terminal-activity')?.({ payload: { pty_id: 'pty-9', activity: 'working', attention: null } })
+
+    expect(follow).toHaveBeenCalledWith({ activity: 'waiting', attention: 'waiting' })
+    expect(follow).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(asked()).toBe(1)
+    stop()
+  })
+
+  // A change told while reconnecting to the daemon would be lost otherwise.
+  it('still asks now and then, in case a change was missed', async () => {
     invoke.mockResolvedValue([])
     const stop = followActivity('pty-1', vi.fn())
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(asked()).toBe(2)
     stop()
+  })
 
-    await vi.advanceTimersByTimeAsync(10_000)
+  it('stops asking and listening when nobody follows any more', async () => {
+    invoke.mockResolvedValue([])
+    const stop = followActivity('pty-1', vi.fn())
+    await vi.advanceTimersByTimeAsync(0)
+    stop()
+    invoke.mockClear()
+
+    await vi.advanceTimersByTimeAsync(60_000)
 
     expect(invoke).not.toHaveBeenCalled()
+    expect(handlers.has('terminal-activity')).toBe(false)
   })
 })

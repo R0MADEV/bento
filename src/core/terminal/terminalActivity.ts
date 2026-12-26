@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { AgentAttention } from './agentDockState'
 import { everyWhileVisible } from '../../ui/helpers/everyWhileVisible'
+import { createListenerScope } from '../../adapters/listenerScope'
 
 // Whether a terminal is working, waiting for the user or idle, and why it calls
 // for them, is the core's to say (`bento_core::activity`), for the CLI and the
@@ -26,19 +27,35 @@ export function attentionOf(attention: Attention): AgentAttention | undefined {
   return attention ?? undefined
 }
 
-// One question to the daemon for every terminal open here, every 2 s, while
-// any of them is followed and the window can be seen.
-const ASK_EVERY_MS = 2_000
+// The daemon tells each change (`activity.subscribe`, relayed as
+// `terminal-activity`). It is asked once when following starts, and again now
+// and then while the window can be seen, in case a change was told while
+// reconnecting to it.
+const ASK_AGAIN_EVERY_MS = 30_000
 const followers = new Map<string, Set<(state: TerminalActivity) => void>>()
-let stopAsking: (() => void) | null = null
+let stopFollowing: (() => void) | null = null
 
 interface Listed { id: string; activity?: Activity; attention?: Attention }
+interface Told { pty_id: string; activity?: Activity; attention?: Attention }
+
+function hand(id: string, activity: Activity | undefined, attention: Attention | undefined): void {
+  const state: TerminalActivity = { activity: activity ?? 'idle', attention: attention ?? null }
+  followers.get(id)?.forEach(follow => follow(state))
+}
 
 async function ask(): Promise<void> {
   const listed = await invoke<Listed[]>('pty_list').catch(() => [] as Listed[])
-  for (const terminal of listed) {
-    const state: TerminalActivity = { activity: terminal.activity ?? 'idle', attention: terminal.attention ?? null }
-    followers.get(terminal.id)?.forEach(follow => follow(state))
+  for (const terminal of listed) hand(terminal.id, terminal.activity, terminal.attention)
+}
+
+function startFollowing(): () => void {
+  const scope = createListenerScope()
+  void scope.listen<Told>('terminal-activity', event => hand(event.payload.pty_id, event.payload.activity, event.payload.attention))
+  const stopAsking = everyWhileVisible(() => { void ask() }, ASK_AGAIN_EVERY_MS)
+  void ask()
+  return () => {
+    stopAsking()
+    scope.close()
   }
 }
 
@@ -47,14 +64,14 @@ export function followActivity(id: string, follow: (state: TerminalActivity) => 
   const following = followers.get(id) ?? new Set()
   following.add(follow)
   followers.set(id, following)
-  stopAsking ??= everyWhileVisible(() => { void ask() }, ASK_EVERY_MS)
+  stopFollowing ??= startFollowing()
   return () => {
     following.delete(follow)
     if (following.size === 0) followers.delete(id)
     const isNobodyFollowing = followers.size === 0
-    if (isNobodyFollowing && stopAsking !== null) {
-      stopAsking()
-      stopAsking = null
+    if (isNobodyFollowing && stopFollowing !== null) {
+      stopFollowing()
+      stopFollowing = null
     }
   }
 }

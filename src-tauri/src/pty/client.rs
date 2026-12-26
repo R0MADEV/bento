@@ -140,6 +140,11 @@ impl PtyManager {
                                 let _ = app.emit("shared-changed", what.to_string());
                             }
                         }
+                        // A terminal started or stopped working, waiting or calling
+                        // (`bento_core::activity`).
+                        "terminal.activity" => {
+                            let _ = app.emit("terminal-activity", value.clone());
+                        }
                         // A pull request's CI just passed or failed (`bento_review::ci_turn`).
                         "ci.turned" => {
                             let _ = app.emit("ci-turned", value.clone());
@@ -161,10 +166,12 @@ impl PtyManager {
             // Daemon disconnected — clear tx so the next request auto-reconnects.
             *tx_slot.lock().unwrap() = None;
         });
-        // Each connection asks to be told about shared changes and CI turns:
+        // Each connection asks to be told about shared changes, CI turns and
+        // terminal activity:
         // a reconnect to a restarted daemon subscribes again.
         let _ = self.send(json!({ "cmd": "shared.subscribe" }).to_string());
         let _ = self.send(json!({ "cmd": "ci.subscribe" }).to_string());
+        let _ = self.send(json!({ "cmd": "activity.subscribe" }).to_string());
         Ok(())
     }
 

@@ -1,3 +1,4 @@
+pub(crate) mod activity;
 mod docker;
 mod review;
 pub(crate) mod shared;
@@ -449,6 +450,10 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
 
         "shared.subscribe" => {
             shared::subscribe(out.clone());
+            send(ok(&req.id, json!({})));
+        }
+        "activity.subscribe" => {
+            activity::subscribe(out.clone());
             send(ok(&req.id, json!({})));
         }
         "ci.subscribe" => {

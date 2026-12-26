@@ -154,6 +154,29 @@ impl ActivityState {
     }
 }
 
+/// A terminal's activity as last looked at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub id: String,
+    pub activity: Activity,
+    pub attention: Option<Attention>,
+}
+
+/// The terminals in `now` whose activity or attention is not what `before`
+/// said (a new one included): what clients are told, so none has to ask
+/// every few seconds whether anything changed.
+pub fn changed(before: &[Seen], now: &[Seen]) -> Vec<Seen> {
+    let mut told = Vec::new();
+    for current in now {
+        let was_the_same = before.iter().any(|earlier| earlier == current);
+        if was_the_same {
+            continue;
+        }
+        told.push(current.clone());
+    }
+    told
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -249,5 +272,23 @@ mod tests {
 
         state.output("still here", at(start, 32));
         assert_eq!(state.attention(at(start, 33)), None);
+    }
+
+    fn seen(id: &str, activity: Activity, attention: Option<Attention>) -> Seen {
+        Seen { id: id.into(), activity, attention }
+    }
+
+    #[test]
+    fn only_terminals_whose_state_changed_are_told() {
+        let before = vec![seen("a", Activity::Working, None), seen("b", Activity::Idle, None)];
+        let now = vec![seen("a", Activity::Waiting, Some(Attention::Waiting)), seen("b", Activity::Idle, None)];
+        assert_eq!(changed(&before, &now), vec![seen("a", Activity::Waiting, Some(Attention::Waiting))]);
+    }
+
+    #[test]
+    fn a_new_terminal_is_told_and_a_gone_one_is_not() {
+        let before = vec![seen("gone", Activity::Working, None)];
+        let now = vec![seen("new", Activity::Idle, None)];
+        assert_eq!(changed(&before, &now), vec![seen("new", Activity::Idle, None)]);
     }
 }

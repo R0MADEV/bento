@@ -10,6 +10,7 @@ use crate::output::{drain_utf8, push_scrollback};
 #[cfg(unix)]
 mod handoff;
 mod naming;
+mod activity_of;
 use naming::{default_title, is_foreign_session_var, next_free_id};
 #[cfg(unix)]
 pub use handoff::{HandedTerminal, Handoff};
@@ -377,23 +378,6 @@ impl PtyManager {
             closed.push(info.id);
         }
         closed
-    }
-
-    /// Whether the terminal is working, waiting or idle, and whether it calls
-    /// for the user (`activity`); none when there is no such terminal.
-    pub fn activity(&self, id: &str) -> Option<(crate::activity::Activity, Option<crate::activity::Attention>)> {
-        let guard = self.instances.lock().unwrap();
-        let state = guard.get(id)?.activity.lock().unwrap();
-        let now = std::time::Instant::now();
-        Some((state.activity(now), state.attention(now)))
-    }
-
-    /// A client shows the terminal to the user: it no longer calls for them.
-    pub fn seen(&self, id: &str) {
-        let guard = self.instances.lock().unwrap();
-        if let Some(instance) = guard.get(id) {
-            instance.activity.lock().unwrap().attended();
-        }
     }
 
     pub fn list(&self) -> Vec<PtyInfo> {

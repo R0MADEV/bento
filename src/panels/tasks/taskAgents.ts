@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { taskT } from './i18n'
 import { everyWhileVisible } from '../../ui/helpers/everyWhileVisible'
+import { createListenerScope } from '../../adapters/listenerScope'
 
 // The agents at work in each task, and what they are doing: which task a
 // terminal works on and what it is doing are the core's (`bento_core::task_of`,
@@ -19,7 +20,10 @@ export function loadTaskAgents(paths: string[]): Promise<Record<string, TaskAgen
 }
 
 export const AGENTS_SLOT = 'tasks-agents'
-const AGENTS_REFRESH_MS = 3000
+// Asked again when a terminal's activity is told (`terminal-activity`), once
+// for a burst of them, and now and then in case one was missed.
+const ASK_AFTER_TOLD_MS = 500
+const ASK_AGAIN_EVERY_MS = 30_000
 
 /// Keeps the agents in every row under `list` current until stopped.
 export function followTaskAgents(list: HTMLElement): () => void {
@@ -33,9 +37,20 @@ export function followTaskAgents(list: HTMLElement): () => void {
     const agents = await loadTaskAgents([...slots.keys()])
     for (const [path, slot] of slots) paintTaskAgents(slot, agents[path] ?? [])
   }
-  const stop = everyWhileVisible(() => { void refresh() }, AGENTS_REFRESH_MS)
+  let pending: ReturnType<typeof setTimeout> | null = null
+  const refreshSoon = (): void => {
+    if (pending !== null) return
+    pending = setTimeout(() => { pending = null; void refresh() }, ASK_AFTER_TOLD_MS)
+  }
+  const scope = createListenerScope()
+  void scope.listen('terminal-activity', refreshSoon)
+  const stopAsking = everyWhileVisible(() => { void refresh() }, ASK_AGAIN_EVERY_MS)
   void refresh()
-  return stop
+  return () => {
+    stopAsking()
+    scope.close()
+    if (pending !== null) clearTimeout(pending)
+  }
 }
 
 export type AgentTone = 'calling' | 'waiting' | 'working' | 'quiet'

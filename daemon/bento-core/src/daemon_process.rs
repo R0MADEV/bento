@@ -16,7 +16,8 @@ use tokio::net::TcpStream;
 /// talking past it. Daemons from before this existed count as protocol 1.
 /// 2: flow control (`terminal.subscribe { flow }`, `terminal.ack`).
 /// 3: `terminal.unsubscribe`, so a closed panel detaches without killing.
-pub const PROTOCOL: u32 = 3;
+/// 4: `activity.subscribe`, so clients are told instead of asking.
+pub const PROTOCOL: u32 = 4;
 
 /// Where a detached daemon writes its output — the same file the launchd
 /// service uses, so there is one place to look whoever started it.
