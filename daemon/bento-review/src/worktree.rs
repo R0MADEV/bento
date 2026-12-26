@@ -44,11 +44,9 @@ static BRANCH_CONTEXT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 /// `git` in the given repo, with its stderr as the error.
 pub fn git_output(repo: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(repo)
-        .output()
-        .map_err(|e| e.to_string())?;
+    let mut command = Command::new("git");
+    command.args(args).current_dir(repo);
+    let output = crate::bounded::output_within(command, crate::bounded::GIT_LIMIT).map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }

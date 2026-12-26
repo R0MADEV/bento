@@ -447,6 +447,22 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::TcpStream;
+    use super::conn::runs_tools;
+
+    /// What runs git, gh or docker is answered off the connection's loop:
+    /// a push waiting on the network held up typing in every terminal.
+    #[test]
+    fn commands_that_run_tools_leave_the_connection_loop() {
+        assert!(runs_tools("tasks.push"));
+        assert!(runs_tools("review.prs"));
+        assert!(runs_tools("docker.list"));
+        assert!(runs_tools("projects.list"));
+        // Streamed: they already run apart, and end with the connection.
+        assert!(!runs_tools("review.run"));
+        assert!(!runs_tools("review.ask"));
+        assert!(!runs_tools("terminal.write"));
+        assert!(!runs_tools("daemon.status"));
+    }
 
     /// A client that subscribed to every kind of news and went away is let
     /// go: its connection used to stay open until news arrived, which for

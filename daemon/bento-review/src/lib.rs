@@ -8,6 +8,7 @@ pub mod agent_list;
 pub mod agents;
 pub mod author_context;
 pub mod backup;
+pub mod bounded;
 pub mod branches;
 pub mod changes;
 pub mod file_filter;

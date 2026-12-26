@@ -70,6 +70,15 @@ pub(super) async fn handle_conn(socket: TcpStream, manager: PtyManager, remote: 
             continue;
         }
         match serde_json::from_str::<Request>(&line) {
+            // Off this loop, so what comes after it —typing in a terminal,
+            // say— does not wait for git or gh to answer.
+            Ok(request) if runs_tools(&request.cmd) => {
+                let (manager, remote, out) = (manager.clone(), remote.clone(), out.clone());
+                tokio::task::spawn_blocking(move || {
+                    let (mut no_tasks, mut no_subscriptions) = (Vec::new(), Subscriptions::new());
+                    dispatch(request, &manager, &remote, &out, &mut no_tasks, &mut no_subscriptions);
+                });
+            }
             Ok(request) => dispatch(request, &manager, &remote, &out, &mut review_tasks, &mut subscribed),
             Err(error) => {
                 let _ = out.send(json!({"ok": false, "error": format!("bad request: {error}")}).to_string());
@@ -86,4 +95,13 @@ pub(super) async fn handle_conn(socket: TcpStream, manager: PtyManager, remote: 
     drop(out);
     let _ = writer.await;
     Ok(())
+}
+
+/// Commands that run git, gh or docker, which can take seconds or wait on the
+/// network. The streamed reviews already run apart, ending with the connection.
+pub(super) fn runs_tools(cmd: &str) -> bool {
+    let is_streamed = cmd == "review.run" || cmd == "review.ask";
+    let is_tool_family = cmd.starts_with("tasks.") || cmd.starts_with("review.") || cmd.starts_with("docker.");
+    let runs_git = is_tool_family || cmd == "projects.list";
+    runs_git && !is_streamed
 }

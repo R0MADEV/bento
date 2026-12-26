@@ -49,10 +49,9 @@ fn gh_bin() -> Result<String, String> {
 }
 
 pub fn git_cmd(cwd: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(git_bin()?)
-        .args([&["-C", cwd], args].concat())
-        .output()
-        .map_err(|e| e.to_string())?;
+    let mut command = Command::new(git_bin()?);
+    command.args([&["-C", cwd], args].concat());
+    let out = crate::bounded::output_within(command, crate::bounded::GIT_LIMIT).map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -63,11 +62,9 @@ pub fn git_cmd(cwd: &str, args: &[&str]) -> Result<String, String> {
 /// Like `git_cmd` but accepts exit code 1 (`git diff --no-index` exits 1 when
 /// the files differ, which is the normal case here).
 pub fn git_cmd_exit1_ok(cwd: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(git_bin()?)
-        .current_dir(cwd)
-        .args(args)
-        .output()
-        .map_err(|e| e.to_string())?;
+    let mut command = Command::new(git_bin()?);
+    command.current_dir(cwd).args(args);
+    let out = crate::bounded::output_within(command, crate::bounded::GIT_LIMIT).map_err(|e| e.to_string())?;
     if out.status.code().unwrap_or(2) <= 1 {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -119,7 +116,7 @@ fn run_gh(cwd: &str, args: &[&str], account: Option<&str>) -> Result<String, Str
         let token = token_of(cwd, account)?;
         command.env("GH_TOKEN", token);
     }
-    let out = command.output().map_err(|e| format!("gh not found: {e}"))?;
+    let out = crate::bounded::output_within(command, crate::bounded::GH_LIMIT).map_err(|e| format!("gh: {e}"))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -128,11 +125,9 @@ fn run_gh(cwd: &str, args: &[&str], account: Option<&str>) -> Result<String, Str
 }
 
 fn token_of(cwd: &str, account: &str) -> Result<String, String> {
-    let out = Command::new(gh_bin()?)
-        .current_dir(cwd)
-        .args(["auth", "token", "--user", account])
-        .output()
-        .map_err(|e| format!("gh not found: {e}"))?;
+    let mut command = Command::new(gh_bin()?);
+    command.current_dir(cwd).args(["auth", "token", "--user", account]);
+    let out = crate::bounded::output_within(command, crate::bounded::GH_LIMIT).map_err(|e| format!("gh: {e}"))?;
     if !out.status.success() {
         return Err(format!("gh no da el token de {account}"));
     }
