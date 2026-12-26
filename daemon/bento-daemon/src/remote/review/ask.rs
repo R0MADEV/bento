@@ -45,7 +45,8 @@ pub(crate) async fn ask(cwd: &str, (base, run_id): (Option<&str>, Option<&str>),
     let kept = tokio::spawn(forward_keeping(answer_rx, tx.clone()));
     answer_with(&cp, cwd, agent, question, &answer_tx).await;
     drop(answer_tx);
-    let answer = kept.await.unwrap_or_default();
+    // Nobody waited for it: nothing to file.
+    let Some(answer) = kept.await.ok().flatten() else { return };
     if !answer.trim().is_empty() {
         if let Err(reason) = bento_review::checkpoints::file_answer(&cp, question, &answer) {
             let _ = tx.send(format!("\n\n**No se guardó la respuesta:** {reason}\n")).await;
@@ -55,13 +56,17 @@ pub(crate) async fn ask(cwd: &str, (base, run_id): (Option<&str>, Option<&str>),
 }
 
 /// Sends each chunk on to the client and gives back all of them, the answer.
-async fn forward_keeping(mut chunks: tokio::sync::mpsc::Receiver<String>, tx: tokio::sync::mpsc::Sender<String>) -> String {
+/// None when the client went away first: the chunks then stop being read,
+/// which ends the agent writing them (`agents::run_collecting`).
+async fn forward_keeping(mut chunks: tokio::sync::mpsc::Receiver<String>, tx: tokio::sync::mpsc::Sender<String>) -> Option<String> {
     let mut answer = String::new();
     while let Some(chunk) = chunks.recv().await {
         answer.push_str(&chunk);
-        let _ = tx.send(chunk).await;
+        if tx.send(chunk).await.is_err() {
+            return None;
+        }
     }
-    answer
+    Some(answer)
 }
 
 /// The answer, streamed through `tx`: from the review's own session when it
@@ -92,6 +97,10 @@ async fn answer_with(cp: &Checkpoint, cwd: &str, agent: &str, question: &str, tx
         };
         let tx = tx.clone();
         async move {
+            // The client went away: no other agent is started to answer it.
+            if tx.is_closed() {
+                return Err("nobody is reading the answer".to_string());
+            }
             bento_review::agents::run_collecting(&who, &dir, &text, session.as_deref(), true, &tx).await.map(|_| ())
         }
     })
@@ -228,8 +237,23 @@ mod tests {
             chunks_tx.send(chunk.to_string()).await.unwrap();
         }
         drop(chunks_tx);
-        assert_eq!(kept.await.unwrap(), "Porque sí.");
+        assert_eq!(kept.await.unwrap().as_deref(), Some("Porque sí."));
         assert_eq!(client_rx.recv().await.as_deref(), Some("Porque "));
         assert_eq!(client_rx.recv().await.as_deref(), Some("sí."));
+    }
+
+    /// A phone closed mid-answer: the answer stops being read, so the agent
+    /// writing it is ended (`agents::run_collecting`) instead of running on,
+    /// billed, for nobody. Nothing is filed for a question nobody waited for.
+    #[tokio::test]
+    async fn an_answer_nobody_reads_any_more_is_stopped() {
+        let (chunks_tx, chunks_rx) = tokio::sync::mpsc::channel(8);
+        let (client_tx, client_rx) = tokio::sync::mpsc::channel(8);
+        drop(client_rx);
+        let kept = tokio::spawn(forward_keeping(chunks_rx, client_tx));
+        let _ = chunks_tx.send("Porque ".to_string()).await;
+        let stopped = tokio::time::timeout(std::time::Duration::from_secs(2), kept).await.expect("stopped in time").unwrap();
+        assert_eq!(stopped, None);
+        assert!(chunks_tx.send("sí.".to_string()).await.is_err(), "the agent could go on writing");
     }
 }
