@@ -204,6 +204,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   const stopActivity = followActivity(id, state => store?.setStatus(id, statusOf(state.activity)))
   store?.register(id, projectPath || 'Terminal')
   let disposed = false
+  // How it was closed, for a shell still being opened when it was.
+  let endedWith: 'pty_kill' | 'pty_detach' | null = null
   const listeners = createListenerScope()
   const listenTo = <T>(eventName: string, handler: EventCallback<T>): void => { void listeners.listen<T>(eventName, handler) }
   // The PTY starts only once its output listener is in: output sent before it
@@ -222,9 +224,16 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
 
   const spawnShell = (shellPath: string): Promise<boolean> => {
     const resolved = shellPath === 'auto' ? (navigator.platform.includes('Win') ? 'powershell.exe' : '/bin/sh') : shellPath
+    // Closed before its shell was asked for: none is opened. Closed while it
+    // was being opened: it is ended again once it exists, or nothing would.
     return outputListening
-      .then(() => invoke<boolean>('pty_spawn', { id, shell: resolved, rows: term.rows, cols: term.cols, cwd: lastCwd || null, command: execCommand ?? null, title: ptyTitle ?? null, task: task ?? null }))
-      .catch(err => { term.writeln(`\r\n\x1b[31mError PTY: ${err}\x1b[0m`); return false })
+      .then(async () => {
+        if (disposed) return false
+        const reattached = await invoke<boolean>('pty_spawn', { id, shell: resolved, rows: term.rows, cols: term.cols, cwd: lastCwd || null, command: execCommand ?? null, title: ptyTitle ?? null, task: task ?? null })
+        if (endedWith) invoke(endedWith, { id }).catch(() => {})
+        return reattached
+      })
+      .catch(err => { if (!disposed) term.writeln(`\r\n\x1b[31mError PTY: ${err}\x1b[0m`); return false })
   }
 
   let currentShell = profile?.shell || 'auto'
@@ -448,6 +457,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
 
   const teardown = (ending: 'pty_kill' | 'pty_detach') => {
     disposed = true
+    endedWith = ending
+    if (safety) clearTimeout(safety)
     if (panelId && lastCwd) try { localStorage.setItem(CWD_KEY(panelId), lastCwd) } catch { /* storage full */ }
     observer.disconnect()
     listeners.close()
