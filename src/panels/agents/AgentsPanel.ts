@@ -465,6 +465,8 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     if (!initialized) return
     try {
       const list = await invoke<Array<{ id: string; title: string; cwd: string; scope: string | null }>>('pty_list')
+      // Closed while asking: adopting now would open terminals nobody closes.
+      if (disposed) return
       for (const index of slotsToDrop(slots, list)) removeAgent(index)
 
       // Adopt new terminals not yet tracked: general ones into the main hub,
@@ -493,6 +495,7 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     if (!initialized) return
     for (const agentSlot of slots.filter(s => !s.exited)) {
       const running = await invoke<RunningAgent | null>('pty_agent', { id: agentSlot.ptyId }).catch(() => null)
+      if (disposed) return
       const previousCmd = agentSlot.cmd
       const changed = applyRunningAgent(agentSlot, running)
       const branchChanged = await refreshBranch(agentSlot)
@@ -505,7 +508,15 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     }
   }
   // Only while the window can be seen: hidden, nothing here is painted.
-  const stopAdopting = everyWhileVisible(() => { void adoptDaemonTerminals(); void probeRunningAgents() }, 4000)
+  // One round at a time: with a slow daemon a new one started every 4 s
+  // while the last was still waiting, and they piled up.
+  let polling = false
+  const pollDaemon = async (): Promise<void> => {
+    if (polling) return
+    polling = true
+    try { await adoptDaemonTerminals(); await probeRunningAgents() } finally { polling = false }
+  }
+  const stopAdopting = everyWhileVisible(() => { void pollDaemon() }, 4000)
 
   // Flush current agents to storage without tearing them down. Lets an embedding
   // host (e.g. the Tasks worktree terminal) save on navigation, so idle agents

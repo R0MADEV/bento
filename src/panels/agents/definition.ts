@@ -1,26 +1,20 @@
 import type { PanelDefinition } from '../registry'
 import { appT } from '../../core/i18n'
+import { lazyPanel } from '../lazyPanel'
 
 export function agentsPanelDefinition(): PanelDefinition {
   return {
     type: 'terminal',
     title: appT('panelTerminal'),
+    // Through `lazyPanel`: closed before its code loads, the hub is disposed
+    // as soon as it is made instead of living on, terminals and poll included.
     create: (ctx) => {
-      let panel: { element: HTMLElement; fit: () => void; dispose: () => void } | undefined
-      const wrapper = document.createElement('div')
-      wrapper.className = 'panel-lazy agents-hub-wrapper'
-
-      import('./AgentsPanel').then(({ createAgentsPanel }) => {
-        panel = createAgentsPanel(ctx.projectPath ?? '')
-        wrapper.replaceChildren(panel.element)
-        panel.fit()
-      }).catch(() => {})
-
-      return {
-        element: wrapper,
-        fit: () => panel?.fit(),
-        dispose: () => panel?.dispose(),
-      }
+      const panel = lazyPanel(async () => {
+        const { createAgentsPanel } = await import('./AgentsPanel')
+        return createAgentsPanel(ctx.projectPath ?? '')
+      })
+      panel.element.classList.add('agents-hub-wrapper')
+      return panel
     },
   }
 }
