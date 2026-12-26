@@ -111,7 +111,8 @@ describe('AI chat agent follow-ups', () => {
     expect(root.querySelector<HTMLButtonElement>('.ai-send')?.disabled).toBe(true)
     mocks.answerChunk('Follow-up ')
     mocks.answerChunk('response')
-    expect(root.querySelector('.ai-thread')?.textContent).toContain('Follow-up response')
+    // Painted on the next frame, not once per chunk.
+    await vi.waitFor(() => expect(root.querySelector('.ai-thread')?.textContent).toContain('Follow-up response'))
     expect(root.querySelector('.ai-msg-pending')).toBeNull()
 
     mocks.answer(null)

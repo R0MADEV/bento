@@ -5,6 +5,7 @@ import { expandInput } from '../../core/ai/prompts'
 import { startAgent } from '../../adapters/agentRunner'
 import type { ChatConversationContext } from '../../core/ai/chatHistory'
 import { askReview } from '../../panels/review/reviewAsk'
+import { createStreamPainter } from './streamPainter'
 
 // Send a message to a CLI agent. A conversation about a review asks the
 // daemon (`review.ask`), as the phone and the CLI do, so the session, the
@@ -44,12 +45,9 @@ export interface AgentRunDeps {
 }
 
 export function buildAgentRun(deps: AgentRunDeps): (text: string) => Promise<void> {
-  // Shows `text` as the answer in progress and keeps it.
-  const show = (assistant: ChatMessage, text: string): void => {
-    assistant.content = text
-    deps.renderThread()
-    deps.persistHistory()
-  }
+  // Shows `text` as the answer in progress and keeps it: repainted once a
+  // frame and saved once the chunks pause (`createStreamPainter`).
+  const show = createStreamPainter(deps.renderThread, deps.persistHistory)
 
   async function askAboutReview(review: ChatConversationContext, agent: AgentType, question: string, assistant: ChatMessage): Promise<void> {
     let answer = ''
