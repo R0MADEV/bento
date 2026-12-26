@@ -8,6 +8,7 @@ import { icon } from '../../ui/helpers/icons'
 import { renderContainerLogs, renderContainerTerminal, type DetailLifecycle } from '../docker/containerDetail'
 import { taskT } from './i18n'
 import type { LogLine } from '../../generated/bindings/LogLine'
+import { appendKept } from '../docker/logTail'
 
 export interface IsolateResult {
   subnet: string
@@ -134,10 +135,7 @@ export function createTaskDockerView(options: TaskDockerViewOptions) {
       output.textContent = ''
       try {
         // Listening first: the last lines come as soon as it starts.
-        const stopListening = await listen<LogLine>(event, eventData => {
-          output.append(`${eventData.payload.text}\n`)
-          output.scrollTop = output.scrollHeight
-        })
+        const stopListening = await listen<LogLine>(event, eventData => appendKept(output, eventData.payload.text))
         const isLeft = disposed || !live || generation !== streamGeneration
         if (isLeft) { stopListening(); return }
         unlisten = stopListening

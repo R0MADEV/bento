@@ -7,6 +7,7 @@ import { createTerminalPanel } from '../terminal/TerminalPanel'
 import { icon } from '../../ui/helpers/icons'
 import type { Container } from '../../core/docker/containers'
 import type { LogLine } from '../../generated/bindings/LogLine'
+import { appendKept, LIVE_LOG_LINES } from './logTail'
 
 export interface DetailLifecycle {
   pause: () => void
@@ -51,12 +52,22 @@ export function renderContainerLogs(c: Container, target: HTMLElement): DetailLi
   let liveLines: LogLine[] = []
   const paintLine = (line: LogLine): void => {
     if (errorsOnly && !line.isError) return
-    pre.append(`${line.text}\n`)
-    pre.scrollTop = pre.scrollHeight
+    appendKept(pre, line.text)
+  }
+  // Kept to the same last lines as the screen, rebuilt now and then rather
+  // than trimmed on every line.
+  const keepLast = (): void => {
+    const tooMany = liveLines.length > LIVE_LOG_LINES * 1.1
+    if (!tooMany) return
+    liveLines = liveLines.slice(-LIVE_LOG_LINES)
+    let kept = ''
+    for (const line of liveLines) kept += `${line.text}\n`
+    rawLogs = kept
   }
   const onLine = (line: LogLine): void => {
     rawLogs += `${line.text}\n`
     liveLines.push(line)
+    keepLast()
     paintLine(line)
   }
   const stopLiveStream = (): void => {
