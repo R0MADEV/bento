@@ -76,6 +76,8 @@ export interface ReviewDataLoaderState {
 
 export interface ReviewDataLoader {
   loadDiff: () => Promise<void>
+  /** Auto-refresh: redraws only a changed diff, one at a time. */
+  refreshDiff: () => Promise<void>
   loadPrInfo: () => Promise<void>
   loadExistingComments: () => Promise<void>
   selectBranch: (branch: string) => Promise<void>
@@ -133,39 +135,70 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
   }
 
   // ── Load diff ─────────────────────────────────────────────────────────────
+  // The diff being reviewed, as git (or GitHub, for a merged PR) has it now.
+  const fetchDiff = async (): Promise<string> => {
+    const repoPath = state.getRepoPath()
+    const baseBranch = state.getBaseBranch()
+    const selectedBranch = state.getSelectedBranch()
+    let raw = selectedBranch === state.getActiveLocalBranch()
+      ? await diffGit.reviewWorktreeDiff(repoPath, baseBranch)
+      : await invoke<string>('git_ref_diff', { path: repoPath, base: baseBranch, target: selectedBranch })
+    if (!raw.trim() && state.getCurrentPrState() === 'MERGED' && state.getCurrentPrNumber() !== null) {
+      const prDiff = await invoke<string>('gh_pr_diff_number', { path: repoPath, prNumber: state.getCurrentPrNumber() }).catch(() => '')
+      if (prDiff.trim()) raw = prDiff
+    }
+    return raw
+  }
+
+  const showDiff = async (raw: string): Promise<void> => {
+    if (!raw.trim()) {
+      state.setTotalFiles(0); state.setLastFiles([]); state.updateViewedCounter()
+      diffView.replaceChildren(Object.assign(document.createElement('div'), { className: 'review-no-changes', textContent: describeReviewNoBranchChanges(state.getCurrentPrState(), state.getBaseBranch()) }))
+      return
+    }
+    // Cut, counted and stated by the core, as the CLI lists them.
+    const lastFiles = (await loadPatchFiles(raw)) as ReviewChangeFile[]
+    state.setLastFiles(lastFiles)
+    state.setTotalFiles(lastFiles.length)
+    // Before painting: the "already reviewed" checkboxes come from this, and now
+    // they come from the shared store instead of the browser.
+    await state.loadViewedFiles()
+    state.updateViewedCounter()
+    state.renderFiles()
+    diffSearchInput.classList.remove('hidden')
+  }
+
+  // What is on screen, so a refresh that finds the same diff leaves it be.
+  let shownDiff: string | null = null
   const loadDiff = async (): Promise<void> => {
     filterBar.classList.add('hidden')
     diffSearchInput.classList.add('hidden')
     state.setFileTypeFilter('all')
     diffView.replaceChildren(Object.assign(document.createElement('div'), { className: 'review-loading', textContent: reviewT('loading') }))
     try {
-      const repoPath = state.getRepoPath()
-      const baseBranch = state.getBaseBranch()
-      const selectedBranch = state.getSelectedBranch()
-      let raw = selectedBranch === state.getActiveLocalBranch()
-        ? await diffGit.reviewWorktreeDiff(repoPath, baseBranch)
-        : await invoke<string>('git_ref_diff', { path: repoPath, base: baseBranch, target: selectedBranch })
-      if (!raw.trim() && state.getCurrentPrState() === 'MERGED' && state.getCurrentPrNumber() !== null) {
-        const prDiff = await invoke<string>('gh_pr_diff_number', { path: repoPath, prNumber: state.getCurrentPrNumber() }).catch(() => '')
-        if (prDiff.trim()) raw = prDiff
-      }
-      if (!raw.trim()) {
-        state.setTotalFiles(0); state.setLastFiles([]); state.updateViewedCounter()
-        diffView.replaceChildren(Object.assign(document.createElement('div'), { className: 'review-no-changes', textContent: describeReviewNoBranchChanges(state.getCurrentPrState(), baseBranch) }))
-        return
-      }
-      // Cut, counted and stated by the core, as the CLI lists them.
-      const lastFiles = (await loadPatchFiles(raw)) as ReviewChangeFile[]
-      state.setLastFiles(lastFiles)
-      state.setTotalFiles(lastFiles.length)
-      // Before painting: the "already reviewed" checkboxes come from this, and now
-      // they come from the shared store instead of the browser.
-      await state.loadViewedFiles()
-      state.updateViewedCounter()
-      state.renderFiles()
-      diffSearchInput.classList.remove('hidden')
+      const raw = await fetchDiff()
+      shownDiff = raw
+      await showDiff(raw)
     } catch (e) {
+      shownDiff = null
       diffView.replaceChildren(Object.assign(document.createElement('div'), { className: 'review-error', textContent: String(e) }))
+    }
+  }
+
+  // Auto-refresh: redrawn only when the diff changed, without the loading
+  // placeholder or resetting the filter, and one at a time — a slow git let
+  // the next one start on top of it.
+  let refreshing = false
+  const refreshDiff = async (): Promise<void> => {
+    if (refreshing) return
+    refreshing = true
+    try {
+      const raw = await fetchDiff()
+      if (raw === shownDiff) return
+      shownDiff = raw
+      await showDiff(raw)
+    } catch { /* the last diff stays on screen */ } finally {
+      refreshing = false
     }
   }
 
@@ -342,5 +375,5 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
     await loadBranches()
   }
 
-  return { loadDiff, loadPrInfo, loadExistingComments, selectBranch, submitReview, loadBranches, pickRepo, prIdentifier }
+  return { loadDiff, refreshDiff, loadPrInfo, loadExistingComments, selectBranch, submitReview, loadBranches, pickRepo, prIdentifier }
 }

@@ -233,6 +233,8 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
       ctx.panelVisible = visible
       if (!visible) ctx.detailPause()
       else ctx.detailResume()
+      // The terminal hubs too: hidden, none polls; shown, the one on screen does.
+      for (const hub of ctx.worktreeTerminals.values()) hub.setActive(visible && hub.element.isConnected)
     },
   }
 }

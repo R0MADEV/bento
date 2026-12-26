@@ -61,7 +61,7 @@ function snapshotOf(slot: AgentSlot): string {
 
 // `dispose` closes the panel and leaves its agents running in the daemon
 // (reopening reattaches); `kill` also ends them, for when their folder is gone.
-export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {}): { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void; kill: () => void } {
+export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {}): { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void; kill: () => void; setActive: (active: boolean) => void; onVisibilityChange: (visible: boolean) => void } {
   const { storageScope = 'bento.agents', publishToDock = true, task } = opts
   const taskScope = scopeOfTask(task)
   const sessionsKey = `${storageScope}.sessions`   // resume metadata → localStorage
@@ -516,12 +516,22 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
     polling = true
     try { await adoptDaemonTerminals(); await probeRunningAgents() } finally { polling = false }
   }
-  const stopAdopting = everyWhileVisible(() => { void pollDaemon() }, 4000)
+  // Polled only while this hub is on screen: a task's hub behind another
+  // worktree, or a tab not shown, has nothing to update.
+  let stopPolling: (() => void) | null = everyWhileVisible(() => { void pollDaemon() }, 4000)
+  const stopAdopting = (): void => { stopPolling?.(); stopPolling = null }
+  const setActive = (active: boolean): void => {
+    if (disposed) return
+    if (!active) { stopAdopting(); return }
+    if (stopPolling) return
+    void pollDaemon()
+    stopPolling = everyWhileVisible(() => { void pollDaemon() }, 4000)
+  }
 
   // Flush current agents to storage without tearing them down. Lets an embedding
   // host (e.g. the Tasks worktree terminal) save on navigation, so idle agents
   // survive even if dispose never fires (abrupt close).
   const persist = () => persistNow()
 
-  return { element: root, fit, persist, dispose: () => teardown('detach'), kill: () => teardown('dispose') }
+  return { element: root, fit, persist, setActive, onVisibilityChange: setActive, dispose: () => teardown('detach'), kill: () => teardown('dispose') }
 }

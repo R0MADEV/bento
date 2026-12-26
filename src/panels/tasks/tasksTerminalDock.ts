@@ -6,8 +6,8 @@ import type { TasksPanelCtx, WorktreeHub } from './tasksPanelContext'
 // Right-hand dock with the selected worktree's agents hub, so the terminal
 // stays in view next to the changes instead of replacing them. Hubs are only
 // created while the dock is open, so browsing tasks with it folded spawns no
-// shells; once created they live in ctx.worktreeTerminals and keep running
-// when another worktree is shown.
+// shells; once created they live in ctx.worktreeTerminals and keep their
+// terminals when another worktree is shown, but stop polling until shown again.
 export function createTerminalDock(ctx: TasksPanelCtx, panelId: string, container: HTMLElement): { element: HTMLElement; resizer: HTMLElement } {
   let current: Worktree | null = null
 
@@ -47,6 +47,9 @@ export function createTerminalDock(ctx: TasksPanelCtx, panelId: string, containe
     // closes without a clean dispose.
     const outgoing = [...ctx.worktreeTerminals.values()].find(h => h.element === cs.list.firstElementChild)
     outgoing?.persist()
+    // Only the hub on screen keeps polling the daemon.
+    outgoing?.setActive(false)
+    hub.setActive(true)
     cs.list.replaceChildren(hub.element)
     requestAnimationFrame(() => hub.fit())
   }

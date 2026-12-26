@@ -288,7 +288,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     },
   )
 
-  const { loadDiff, loadExistingComments, selectBranch, submitReview, loadBranches, pickRepo, prIdentifier } = buildReviewDataLoader(
+  const { loadDiff, refreshDiff, loadExistingComments, selectBranch, submitReview, loadBranches, pickRepo, prIdentifier } = buildReviewDataLoader(
     { filterBar, diffSearchInput, diffView, prMetaEl, prBodyEl, discussionEl, commentBar, branchInput, viewedCounterEl, commentNavWrap, commentInput, approveBtn, requestChangesBtn },
     {
       getRepoPath: () => repoPath,
@@ -382,7 +382,8 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     autoRefresh = on
     autoBtn.classList.toggle('review-icon-btn--active', on)
     if (intervalId) { clearInterval(intervalId); intervalId = null }
-    if (on && panelVisible) intervalId = setInterval(() => { if (selectedBranch) loadDiff() }, 5000)
+    // Quietly: redrawn only when the diff changed (`refreshDiff`).
+    if (on && panelVisible) intervalId = setInterval(() => { if (selectedBranch) void refreshDiff() }, 5000)
   }
 
   openBtn.addEventListener('click', pickRepo)
@@ -424,7 +425,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     onVisibilityChange: (visible: boolean) => {
       panelVisible = visible
       if (!visible && intervalId) { clearInterval(intervalId); intervalId = null }
-      else if (visible && autoRefresh && !intervalId) intervalId = setInterval(() => { if (selectedBranch) loadDiff() }, 5000)
+      else if (visible && autoRefresh && !intervalId) intervalId = setInterval(() => { if (selectedBranch) void refreshDiff() }, 5000)
     },
   }
 }

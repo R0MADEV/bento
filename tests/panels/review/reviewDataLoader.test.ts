@@ -221,6 +221,23 @@ describe('loadDiff', () => {
     expect(order).toEqual(['viewed', 'render'])
   })
 
+  // Auto-refresh every 5 s rebuilt the whole diff, unchanged or not, and a
+  // slow git let the next one start on top of it.
+  it('refreshes quietly: an unchanged diff is not redrawn, and one refresh runs at a time', async () => {
+    setup()
+    const h = makeHarness({ selectedBranch: 'origin/feat', activeLocalBranch: 'main' })
+    mockInvoke({ git_ref_diff: DIFF_A })
+    const loader = buildReviewDataLoader(h.dom, h.state)
+    await loader.loadDiff()
+    h.renderFiles.mockClear()
+
+    await loader.refreshDiff()
+    expect(h.renderFiles).not.toHaveBeenCalled()
+
+    await Promise.all([loader.refreshDiff(), loader.refreshDiff()])
+    expect(mocks.invoke.mock.calls.filter(([command]) => command === 'git_ref_diff')).toHaveLength(3)
+  })
+
   it('uses the worktree diff when the selected branch is the active local branch', async () => {
     setup()
     const h = makeHarness({ selectedBranch: 'main', activeLocalBranch: 'main' })

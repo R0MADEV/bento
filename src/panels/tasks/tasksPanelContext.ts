@@ -18,7 +18,7 @@ import type { DetailLifecycle } from '../docker/containerDetail'
 // selectionVersion/detailVersion race-guard comparisons, which only work
 // because every reader sees the same live object, not a copy).
 // A worktree's own agents hub (an AgentsPanel scoped to it).
-export interface WorktreeHub { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void; kill: () => void }
+export interface WorktreeHub { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void; kill: () => void; setActive: (active: boolean) => void }
 
 export interface TasksPanelCtx {
   panelId: string
