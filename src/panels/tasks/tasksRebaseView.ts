@@ -14,6 +14,7 @@ import { buildSubHead, showDetail } from './tasksPanelHelpers'
 import { buildDiffView, showChanges } from './tasksDiffView'
 import { load } from './tasksLifecycle'
 import { note } from './tasksPanelHelpers'
+import { commitDraftIn, shouldRedraw } from './diffRedraw'
 
 // ---- detail: interactive rebase ----
 
@@ -263,12 +264,24 @@ export function showRebasePaused(ctx: TasksPanelCtx, wt: Worktree, st: RebaseSta
 
     const diffWrap = document.createElement('div')
     diffWrap.className = 'tasks-rebase-diff'
+    const subject = st.subject ?? ''
+    // Redrawn only when the diff changed and nobody is writing the message
+    // (`shouldRedraw`); one refresh at a time.
+    let shown: string | null = null
+    let refreshing = false
     const refreshDiff = (): void => {
+      if (refreshing) return
+      refreshing = true
       invoke<string>('git_diff', { path: wt.path })
-        .then(raw => loadWorktreeChanges(raw).then(files => ({ raw, files })))
-        .then(({ raw, files }) => {
-          diffWrap.replaceChildren(buildDiffView(ctx, raw, wt, { files, initAmend: true, initMessage: st.subject ?? '' }))
-        }).catch(() => {})
+        .then(async raw => {
+          const isFirst = shown === null
+          if (!isFirst && !shouldRedraw(shown ?? '', raw, commitDraftIn(diffWrap, subject))) return
+          const files = await loadWorktreeChanges(raw)
+          shown = raw
+          diffWrap.replaceChildren(buildDiffView(ctx, raw, wt, { files, initAmend: true, initMessage: subject }))
+        })
+        .catch(() => {})
+        .finally(() => { refreshing = false })
     }
     refreshDiff()
     const startPolling = (): void => {
