@@ -593,6 +593,16 @@ mod tests {
         state
     }
 
+    /// A second run from `r` orphaned the first: its agents kept running,
+    /// billed, and nothing could stop them any more.
+    #[tokio::test]
+    async fn r_starts_no_second_run_while_one_is_running() {
+        let mut state = state_with(&["main"], "");
+        state.running = true;
+        state.handle_browse_key(KeyCode::Char('r')).await;
+        assert!(state.stream_task.is_none(), "a second run was started");
+    }
+
     #[test]
     fn a_closed_file_is_one_row_and_an_open_one_carries_its_diff_below() {
         // The desktop expands the diff under the file's row; opening it doesn't

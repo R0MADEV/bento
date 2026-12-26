@@ -36,7 +36,7 @@ fn tell(name: &'static str) {
 
 /// Sends `out` a `shared.changed` event for each change from now on, until the
 /// client goes away.
-pub(crate) fn subscribe(out: mpsc::UnboundedSender<String>) {
+pub(crate) fn subscribe(out: mpsc::UnboundedSender<String>) -> tokio::task::JoinHandle<()> {
     let mut heard = changes().subscribe();
     tokio::spawn(async move {
         loop {
@@ -50,7 +50,7 @@ pub(crate) fn subscribe(out: mpsc::UnboundedSender<String>) {
                 return;
             }
         }
-    });
+    })
 }
 
 #[cfg(test)]

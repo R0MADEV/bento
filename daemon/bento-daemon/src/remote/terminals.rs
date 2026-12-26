@@ -210,8 +210,20 @@ pub(super) async fn ws_handler(
     ws.on_upgrade(move |socket| bridge(socket, manager, id))
 }
 
-async fn bridge(socket: WebSocket, manager: PtyManager, id: String) {
-    let Some(mut rx) = manager.subscribe(&id) else { return };
+/// The terminal's output, or what to tell a client of one that is gone: that
+/// it ended, so it goes back to the list instead of trying again.
+fn output_of(manager: &PtyManager, id: &str) -> Result<broadcast::Receiver<PtyEvent>, String> {
+    manager.subscribe(id).ok_or_else(|| FromDaemon::Exit.text())
+}
+
+async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
+    let mut rx = match output_of(&manager, &id) {
+        Ok(rx) => rx,
+        Err(ended) => {
+            let _ = socket.send(Message::Text(ended)).await;
+            return;
+        }
+    };
     // The phone shows it now: it no longer calls for the user.
     manager.seen(&id);
     let (mut sender, mut receiver) = socket.split();
@@ -284,6 +296,16 @@ async fn bridge(socket: WebSocket, manager: PtyManager, id: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A terminal that is gone (a reinstall, closed elsewhere) is said to
+    /// have ended: a socket just dropped read as a working connection, and
+    /// clients tried it again every second for as long as they stayed open.
+    #[test]
+    fn a_client_of_a_terminal_that_is_gone_is_told_it_ended() {
+        let manager = PtyManager::new();
+        let Err(said) = output_of(&manager, "pty-gone") else { panic!("there is no such terminal") };
+        assert_eq!(said, FromDaemon::Exit.text());
+    }
 
     #[test]
     fn a_new_terminal_opens_where_you_asked_when_that_place_exists() {

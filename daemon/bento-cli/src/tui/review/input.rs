@@ -53,11 +53,12 @@ impl ReviewState {
         self.handle_browse_key(key.code).await
     }
 
-    async fn handle_browse_key(&mut self, code: KeyCode) -> bool {
+    pub(super) async fn handle_browse_key(&mut self, code: KeyCode) -> bool {
         match code {
             KeyCode::Left => { self.focus_left(); false }
             KeyCode::Right => { self.focus_right(); false }
-            KeyCode::Char('r') => { self.start_run(); false }
+            // While one runs `r` does nothing, like `a`: a second run orphaned the first.
+            KeyCode::Char('r') if !self.running => { self.start_run(); false }
             KeyCode::Char('g') => { self.agent = next_agent(&self.agent); false }
             // The extra passes only mean anything while comparing, so picking
             // one turns compare on rather than silently doing nothing.

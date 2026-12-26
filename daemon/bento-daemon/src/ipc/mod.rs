@@ -1,4 +1,6 @@
 pub(crate) mod activity;
+mod conn;
+pub use conn::serve;
 mod docker;
 mod review;
 pub(crate) mod shared;
@@ -11,8 +13,7 @@ use bento_core::{OpenOptions, PtyEvent, PtyManager};
 use serde::Deserialize;
 use std::sync::Arc;
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 
 #[derive(Deserialize)]
@@ -109,67 +110,6 @@ pub async fn bind(addr: &str) -> std::io::Result<TcpListener> {
     let listener = TcpListener::bind(addr).await?;
     eprintln!("bento-daemon listening on {addr}");
     Ok(listener)
-}
-
-pub async fn serve(listener: TcpListener, manager: PtyManager, remote: RemoteControl) -> std::io::Result<()> {
-    loop {
-        let (socket, _) = listener.accept().await?;
-        let manager = manager.clone();
-        let remote = remote.clone();
-        tokio::spawn(async move {
-            let _ = handle_conn(socket, manager, remote).await;
-        });
-    }
-}
-
-async fn handle_conn(socket: TcpStream, manager: PtyManager, remote: RemoteControl) -> std::io::Result<()> {
-    let (read_half, mut write_half) = socket.into_split();
-
-    let (out, mut out_rx) = mpsc::unbounded_channel::<String>();
-    let writer = tokio::spawn(async move {
-        while let Some(line) = out_rx.recv().await {
-            if write_half.write_all(line.as_bytes()).await.is_err()
-                || write_half.write_all(b"\n").await.is_err()
-            {
-                break;
-            }
-        }
-    });
-
-    // Tracks the background task actually running an agent subprocess for
-    // review.run/review.ask on this connection (not the small forwarding
-    // task) — aborted when the connection ends so a client disconnecting
-    // (including the TUI's explicit cancel, which just drops its socket)
-    // stops the real, possibly billed, agent process instead of leaving it
-    // to finish unseen. Requires the spawned Command to be
-    // `.kill_on_drop(true)` (see review/mod.rs, review/ask.rs) — aborting a
-    // tokio task alone does not kill a child process by default.
-    let mut review_tasks: Vec<tokio::task::JoinHandle<()>> = Vec::new();
-
-    // One output forwarder per terminal on this connection. The desktop
-    // subscribes again for every panel that shows an already-open terminal, and
-    // a second forwarder would repeat every chunk to the same client.
-    let mut subscribed = Subscriptions::new();
-
-    let mut lines = BufReader::new(read_half).lines();
-    while let Some(line) = lines.next_line().await? {
-        if line.trim().is_empty() {
-            continue;
-        }
-        match serde_json::from_str::<Request>(&line) {
-            Ok(request) => dispatch(request, &manager, &remote, &out, &mut review_tasks, &mut subscribed),
-            Err(error) => {
-                let _ = out.send(json!({"ok": false, "error": format!("bad request: {error}")}).to_string());
-            }
-        }
-    }
-
-    for task in review_tasks {
-        task.abort();
-    }
-    drop(out);
-    let _ = writer.await;
-    Ok(())
 }
 
 pub(crate) fn ok(id: &Option<String>, data: Value) -> String {
@@ -449,15 +389,18 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
         }
 
         "shared.subscribe" => {
-            shared::subscribe(out.clone());
+            // Ends with the connection, not with the next piece of news.
+            review_tasks.push(shared::subscribe(out.clone()));
             send(ok(&req.id, json!({})));
         }
         "activity.subscribe" => {
-            activity::subscribe(out.clone());
+            // Ends with the connection, not with the next piece of news.
+            review_tasks.push(activity::subscribe(out.clone()));
             send(ok(&req.id, json!({})));
         }
         "ci.subscribe" => {
-            crate::pull_requests::subscribe(out.clone());
+            // Ends with the connection, not with the next piece of news.
+            review_tasks.push(crate::pull_requests::subscribe(out.clone()));
             send(ok(&req.id, json!({})));
         }
         "remote.status" => {
@@ -502,6 +445,33 @@ impl Request {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpStream;
+
+    /// A client that subscribed to every kind of news and went away is let
+    /// go: its connection used to stay open until news arrived, which for
+    /// idle terminals could be never.
+    #[tokio::test]
+    async fn a_connection_ends_when_its_subscribed_client_goes_away() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        let (socket, _) = listener.accept().await.unwrap();
+        let served = tokio::spawn(conn::handle_conn(socket, PtyManager::new(), RemoteControl::default()));
+
+        for cmd in ["shared.subscribe", "activity.subscribe", "ci.subscribe"] {
+            client.write_all(format!("{{\"id\":\"1\",\"cmd\":\"{cmd}\"}}\n").as_bytes()).await.unwrap();
+        }
+        // Read what it was told, so it leaves cleanly, as clients do.
+        let mut replies = BufReader::new(&mut client).lines();
+        for _ in 0..3 {
+            replies.next_line().await.unwrap();
+        }
+        drop(client);
+
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(2), served).await;
+        assert!(ended.is_ok(), "the connection was kept after its client left");
+    }
 
     fn request(body: Value) -> Request {
         serde_json::from_value(body).expect("request")

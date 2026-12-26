@@ -85,7 +85,7 @@ mod tests {
         let handoff = bento_core::Handoff {
             terminals: vec![bento_core::HandedTerminal {
                 id: "pty-1".into(), fd: 9, pid: 42, title: "t".into(), cwd: "/r".into(),
-                scope: None, rows: 24, cols: 80, scrollback: "hola".into(),
+                scope: None, rows: 24, cols: 80, scrollback: "hola".into(), modes: String::new(),
             }],
         };
         write_handoff(&path, &handoff).unwrap();

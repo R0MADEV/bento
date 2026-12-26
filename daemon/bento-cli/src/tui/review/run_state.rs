@@ -47,6 +47,11 @@ impl ReviewState {
     }
 
     fn begin_stream(&mut self, body: Value, is_run: bool) {
+        // Dropping a task's handle only detaches it: the one before is ended,
+        // which closes its connection and has the daemon stop its agents.
+        if let Some(previous) = self.stream_task.take() {
+            previous.abort();
+        }
         let (rx, task) = review_stream::spawn_review_stream(body);
         self.stream_rx = Some(rx);
         self.stream_task = Some(task);

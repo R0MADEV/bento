@@ -54,7 +54,7 @@ fn tell(turned: &CiTurned) {
 
 /// Sends `out` a `ci.turned` event each time a pull request's CI passes or
 /// fails from now on, until the client goes away.
-pub(crate) fn subscribe(out: mpsc::UnboundedSender<String>) {
+pub(crate) fn subscribe(out: mpsc::UnboundedSender<String>) -> tokio::task::JoinHandle<()> {
     let mut heard = turns().subscribe();
     tokio::spawn(async move {
         loop {
@@ -67,7 +67,7 @@ pub(crate) fn subscribe(out: mpsc::UnboundedSender<String>) {
                 return;
             }
         }
-    });
+    })
 }
 
 /// Asks for every shared task's pull request, now and once a minute.

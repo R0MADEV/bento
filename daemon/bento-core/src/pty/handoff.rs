@@ -27,6 +27,11 @@ pub struct HandedTerminal {
     pub cols: u16,
     /// What it had shown, so a client attaching afterwards is not blank.
     pub scrollback: String,
+    /// The modes its program switched on (mouse, alternate screen…), which
+    /// have usually scrolled out of `scrollback`: without them a client stops
+    /// sending, say, a click to the program. Absent in older handoffs.
+    #[serde(default)]
+    pub modes: String,
 }
 
 /// Every terminal the daemon hands over.
@@ -62,10 +67,11 @@ impl PtyManager {
                 continue;
             }
             let scrollback = String::from_utf8_lossy(&instance.scrollback.lock().unwrap()).into_owned();
+            let modes = instance.modes.lock().unwrap().restore();
             let (rows, cols) = instance.size;
             terminals.push(HandedTerminal {
                 id: id.clone(), fd, pid, title: instance.title.clone(), cwd: instance.cwd.clone(),
-                scope: instance.scope.clone(), rows, cols, scrollback,
+                scope: instance.scope.clone(), rows, cols, scrollback, modes,
             });
         }
         Handoff { terminals }
@@ -92,7 +98,8 @@ impl PtyManager {
                 cwd: terminal.cwd,
                 scope: terminal.scope,
                 size: (terminal.rows, terminal.cols),
-                seen: terminal.scrollback.into_bytes(),
+                // The modes first: what was shown after them may switch some off.
+                seen: format!("{}{}", terminal.modes, terminal.scrollback).into_bytes(),
             };
             if self.start(terminal.id.clone(), parts) {
                 taken.push(terminal.id);
@@ -290,12 +297,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A full-screen program (herdr, vim) switches the mouse on once, at
+    /// start; the switch soon scrolls out of what is kept. Taken over without
+    /// it, the terminal stopped sending that program its clicks.
+    #[test]
+    fn the_modes_a_program_switched_on_are_handed_over() {
+        let before = PtyManager::new();
+        let opts = OpenOptions { id: Some("pty-mouse".into()), shell: Some("/bin/sh".into()), ..OpenOptions::default() };
+        before.open(opts).unwrap();
+        before.write("pty-mouse", "printf '\\033[?1000h\\033[?1006h'\n").unwrap();
+        let mouse_on = || before.scrollback("pty-mouse").is_some_and(|replay| replay.contains("\x1b[?1000h"));
+        assert!(wait_for(mouse_on), "the program never switched the mouse on");
+        // What is kept has scrolled past the switch.
+        before.instances.lock().unwrap().get("pty-mouse").unwrap().scrollback.lock().unwrap().clear();
+
+        let after = PtyManager::new();
+        after.take_over(before.hand_off().duplicated());
+
+        let replay = after.scrollback("pty-mouse").unwrap();
+        assert!(replay.contains("\x1b[?1000h") && replay.contains("\x1b[?1006h"), "{replay:?}");
+        before.kill_all();
+    }
+
     #[test]
     fn a_handoff_survives_being_written_down() {
         let handoff = Handoff {
             terminals: vec![HandedTerminal {
                 id: "pty-1".into(), fd: 7, pid: 42, title: "t".into(), cwd: "/r".into(),
-                scope: Some("task:/r/wt".into()), rows: 30, cols: 100, scrollback: "hola\n".into(),
+                scope: Some("task:/r/wt".into()), rows: 30, cols: 100, scrollback: "hola\n".into(), modes: "\x1b[?1000h".into(),
             }],
         };
         let text = serde_json::to_string(&handoff).unwrap();

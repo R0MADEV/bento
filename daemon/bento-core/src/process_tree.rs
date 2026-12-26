@@ -17,13 +17,19 @@ pub(crate) fn terminate_process_tree(root: u32) {
         pids
     };
 
-    let system = System::new_all();
+    // Only the processes: `new_all` also read disks, networks and sensors.
+    let processes = || {
+        let mut system = System::new();
+        system.refresh_processes();
+        system
+    };
+    let system = processes();
     for pid in members(&system) {
         // SAFETY: the PID comes from the current system process snapshot.
         unsafe { libc::kill(pid, libc::SIGTERM) };
     }
     std::thread::sleep(std::time::Duration::from_millis(150));
-    let system = System::new_all();
+    let system = processes();
     for pid in members(&system) {
         // Agents may ignore SIGTERM; SIGKILL guarantees their memory is released.
         unsafe { libc::kill(pid, libc::SIGKILL) };

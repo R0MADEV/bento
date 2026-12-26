@@ -77,7 +77,9 @@ pub struct ForegroundProcess {
 }
 
 struct Instance {
-    writer: Box<dyn Write + Send>,
+    /// Its own lock: a write the program does not read blocks once its
+    /// input queue is full, and must not hold the other terminals up.
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     master: Box<dyn portable_pty::MasterPty + Send>,
     child: Box<dyn portable_pty::Child + Send + Sync>,
     tx: broadcast::Sender<PtyEvent>,
@@ -121,6 +123,15 @@ pub struct PtyManager {
     counter: Arc<AtomicU64>,
 }
 
+/// The largest terminal there is: a bigger size (a client's bug, or anything
+/// on the local socket) made the screen model reserve billions of cells.
+pub const MAX_ROWS: u16 = 1000;
+pub const MAX_COLS: u16 = 1000;
+
+fn bounded((rows, cols): (u16, u16)) -> (u16, u16) {
+    (rows.min(MAX_ROWS), cols.min(MAX_COLS))
+}
+
 // Bounded so a slow subscriber can't grow memory without limit; a lagging
 // subscriber loses the oldest output (RecvError::Lagged) rather than blocking.
 const OUTPUT_BUFFER: usize = 2048;
@@ -161,6 +172,7 @@ impl PtyManager {
         }
         let rows = if opts.rows == 0 { 24 } else { opts.rows };
         let cols = if opts.cols == 0 { 80 } else { opts.cols };
+        let (rows, cols) = bounded((rows, cols));
         let pair = native_pty_system()
             .openpty(PtySize {
                 rows,
@@ -257,7 +269,7 @@ impl PtyManager {
             guard.insert(
                 id.clone(),
                 Instance {
-                    writer,
+                    writer: Arc::new(Mutex::new(writer)),
                     master,
                     child,
                     tx: tx.clone(),
@@ -317,17 +329,20 @@ impl PtyManager {
     }
 
     pub fn write(&self, id: &str, data: &str) -> Result<(), String> {
-        let mut guard = self.instances.lock().unwrap();
-        let instance = guard.get_mut(id).ok_or("pty not found")?;
-        instance.activity.lock().unwrap().attended();
-        instance
-            .writer
-            .write_all(data.as_bytes())
-            .map_err(|e| e.to_string())?;
-        instance.writer.flush().map_err(|e| e.to_string())
+        let writer = {
+            let guard = self.instances.lock().unwrap();
+            let instance = guard.get(id).ok_or("pty not found")?;
+            instance.activity.lock().unwrap().attended();
+            instance.writer.clone()
+        };
+        // Written with no lock on the other terminals held.
+        let mut writer = writer.lock().unwrap();
+        writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
+        writer.flush().map_err(|e| e.to_string())
     }
 
     pub fn resize(&self, id: &str, rows: u16, cols: u16) -> Result<(), String> {
+        let (rows, cols) = bounded((rows, cols));
         let mut guard = self.instances.lock().unwrap();
         let instance = guard.get_mut(id).ok_or("pty not found")?;
         // Same size: no SIGWINCH, so a client can ask as often as it likes.
@@ -355,13 +370,13 @@ impl PtyManager {
     }
 
     pub fn close(&self, id: &str) -> Result<(), String> {
-        match self.instances.lock().unwrap().remove(id) {
-            Some(instance) => {
-                terminate_instance(instance);
-                Ok(())
-            }
-            None => Err("pty not found".into()),
-        }
+        // Taken out first and ended with no lock held: ending its processes
+        // takes a scan and a grace period, which every other terminal would
+        // otherwise wait on.
+        let removed = self.instances.lock().unwrap().remove(id);
+        let Some(instance) = removed else { return Err("pty not found".into()) };
+        terminate_instance(instance);
+        Ok(())
     }
 
     /// Closes every terminal opened for `scope` (a task's, `task_scope`):
@@ -475,6 +490,61 @@ fn terminate_instance(mut instance: Instance) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A size no screen has (a client's bug, or anything on the local socket)
+    /// made the screen model reserve billions of cells and the daemon die.
+    #[test]
+    fn a_terminal_is_never_sized_past_what_a_screen_can_be() {
+        let manager = PtyManager::new();
+        let opts = OpenOptions { id: Some("pty-huge".into()), rows: u16::MAX, cols: u16::MAX, command: Some(vec!["sleep".into(), "5".into()]), ..OpenOptions::default() };
+        manager.open(opts).unwrap();
+        assert_eq!(manager.size("pty-huge"), Some((MAX_ROWS, MAX_COLS)));
+        manager.resize("pty-huge", u16::MAX, 10).unwrap();
+        assert_eq!(manager.size("pty-huge"), Some((MAX_ROWS, 10)));
+        let _ = manager.close("pty-huge");
+    }
+
+    /// Ending a terminal's processes takes a while (a scan, a grace period):
+    /// the other terminals are not held up meanwhile.
+    #[test]
+    fn closing_a_terminal_does_not_hold_up_the_others() {
+        let manager = PtyManager::new();
+        let opts = OpenOptions { id: Some("pty-closing".into()), command: Some(vec!["sleep".into(), "30".into()]), ..OpenOptions::default() };
+        manager.open(opts).unwrap();
+        let closer = manager.clone();
+        let closing = std::thread::spawn(move || closer.close("pty-closing"));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+
+        let started = std::time::Instant::now();
+        let _ = manager.list();
+        let waited = started.elapsed();
+        let _ = closing.join();
+        assert!(waited < std::time::Duration::from_millis(100), "listing waited {waited:?} on a close");
+    }
+
+    /// A write a program does not read blocks once its input queue is full:
+    /// it must not hold every other terminal up while it waits.
+    #[test]
+    fn a_write_nobody_reads_does_not_hold_up_the_other_terminals() {
+        let manager = PtyManager::new();
+        let opts = OpenOptions { id: Some("pty-deaf".into()), command: Some(vec!["sleep".into(), "30".into()]), ..OpenOptions::default() };
+        manager.open(opts).unwrap();
+        let writer = manager.clone();
+        std::thread::spawn(move || {
+            let flood = "a line that nobody is going to read\n".repeat(20_000);
+            let _ = writer.write("pty-deaf", &flood);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(500));
+
+        let (done, listed) = std::sync::mpsc::channel();
+        let lister = manager.clone();
+        std::thread::spawn(move || {
+            let _ = done.send(lister.list().len());
+        });
+        let answered = listed.recv_timeout(std::time::Duration::from_secs(3));
+        let _ = manager.close("pty-deaf");
+        assert_eq!(answered, Ok(1), "listing the terminals waited on a blocked write");
+    }
 
     // Bento launched from inside herdr inherits its pane variables; passing them
     // on would make `herdr` (and its agent hooks) treat a Bento terminal as one
