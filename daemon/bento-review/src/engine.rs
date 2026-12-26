@@ -10,7 +10,7 @@ use tokio::sync::mpsc::Sender;
 
 use crate::prompt::{build_review_prompt, build_synthesis_prompt, ReviewPromptFile, ReviewPromptInput};
 use crate::vcs::{is_safe_branch, review_diff};
-use crate::worktree::{prepare_branch_context, release_managed_context_path, set_review_worktree_writable};
+use crate::worktree::{prepare_branch_context, set_review_worktree_writable};
 
 /// A beat between a failed attempt and its retry.
 const RETRY_PAUSE: std::time::Duration = std::time::Duration::from_secs(3);
@@ -124,15 +124,12 @@ pub async fn run_review_cancellable(
         Err(_) => None,
     });
     let review_cwd = isolated.as_ref().map(|c| c.path.clone()).unwrap_or_else(|| request.cwd.clone());
+    // Removed however the run ends: a cancelled one is dropped mid-await and
+    // never reached the lines after it.
+    let _checkout = isolated.as_ref().map(|context| crate::worktree::ReleasedOnDrop::of(&context.path));
 
     let scoped = ReviewRequest { cwd: review_cwd, ..clone_request(request) };
     run_planned_cancellable(&scoped, &diff, branch, runner, tx, cancel).await;
-
-    if let Some(context) = isolated {
-        let path = std::path::Path::new(&context.path);
-        let _ = set_review_worktree_writable(path, true);
-        let _ = release_managed_context_path(path);
-    }
 }
 
 /// `ReviewRequest` isn't `Clone` on purpose (some callers put the whole diff

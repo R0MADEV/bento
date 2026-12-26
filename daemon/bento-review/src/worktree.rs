@@ -270,6 +270,24 @@ pub fn prepare_branch_context(
 
 
 
+/// A review's read-only checkout, removed when this goes out of scope —
+/// however the review ends: finished, failed, or stopped half way because
+/// the client cancelled or went away.
+pub struct ReleasedOnDrop(std::path::PathBuf);
+
+impl ReleasedOnDrop {
+    pub fn of(path: &str) -> Self {
+        Self(std::path::PathBuf::from(path))
+    }
+}
+
+impl Drop for ReleasedOnDrop {
+    fn drop(&mut self) {
+        let _ = set_review_worktree_writable(&self.0, true);
+        let _ = release_managed_context_path(&self.0);
+    }
+}
+
 pub fn release_managed_context_path(path: &Path) -> Result<(), String> {
     if !is_managed_review_worktree(path) {
         return Err("invalid managed review worktree path".into());
@@ -308,7 +326,26 @@ mod tests {
     use std::collections::HashSet;
     use std::path::{Path, PathBuf};
     use std::process::Command;
-    
+    use super::{set_review_worktree_writable, ReleasedOnDrop};
+
+    /// A review or question stopped half way (the client cancelled, the
+    /// connection dropped) used to leave its whole read-only checkout behind.
+    #[test]
+    fn a_review_s_checkout_goes_however_the_review_ends() {
+        let repo = crate::test_support::repo("release-on-drop");
+        crate::test_support::commit_file(&repo.0, "one", "first");
+        crate::test_support::run(&repo.0, &["branch", "feat/x"]);
+        let context = prepare_branch_context(&repo.0.display().to_string(), "feat/x", None, false).unwrap();
+        assert!(context.managed);
+        let path = PathBuf::from(&context.path);
+        let _ = set_review_worktree_writable(&path, false);
+        {
+            let _kept = ReleasedOnDrop::of(&context.path);
+            assert!(path.exists());
+        }
+        assert!(!path.exists(), "the checkout was left behind");
+    }
+
     fn git(repo: &Path, args: &[&str]) -> String {
         let output = Command::new("git")
             .args(args)

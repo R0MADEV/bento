@@ -81,6 +81,8 @@ async fn answer_with(cp: &Checkpoint, cwd: &str, agent: &str, question: &str, tx
     // checked out now (`bento_review::question::workspace_of`).
     let workspace = bento_review::question::workspace_of(cp);
     let fresh_cwd = workspace.as_ref().map(|w| w.path.clone()).unwrap_or_else(|| cwd.to_string());
+    // Removed however the question ends, a cancelled one included.
+    let _workspace = workspace.as_ref().map(|w| bento_review::worktree::ReleasedOnDrop::of(&w.path));
     let result = attempts(first_agent, resumable.as_deref(), |who, session| {
         // A resumed session already has the review: it only needs the question,
         // and it goes on where it was made.
@@ -94,9 +96,6 @@ async fn answer_with(cp: &Checkpoint, cwd: &str, agent: &str, question: &str, tx
         }
     })
     .await;
-    if let Some(workspace) = workspace {
-        let _ = bento_review::worktree::release_managed_context_path(std::path::Path::new(&workspace.path));
-    }
     // The reason goes down the same channel as the answer: without it a
     // failed ask showed nothing at all and read as the agent ignoring you.
     if let Err(reason) = result {
