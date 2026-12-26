@@ -56,6 +56,19 @@ pub struct RemoteInfo {
     pub url: String,
 }
 
+/// Bumped each time the phone server stops: every open phone session (a
+/// terminal's WebSocket) listens and ends, or it outlived the server it came
+/// through and could still be typed in.
+fn sessions_epoch() -> &'static watch::Sender<u64> {
+    static EPOCH: std::sync::OnceLock<watch::Sender<u64>> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(|| watch::channel(0).0)
+}
+
+/// What an open phone session waits on to end.
+pub(super) fn phone_sessions() -> watch::Receiver<u64> {
+    sessions_epoch().subscribe()
+}
+
 struct ActiveRemote {
     info: RemoteInfo,
     handle: JoinHandle<()>,
@@ -148,6 +161,7 @@ impl RemoteControl {
     pub fn stop(&self) {
         self.0.generation.fetch_add(1, Ordering::SeqCst);
         *self.0.active.lock().unwrap() = None;
+        sessions_epoch().send_modify(|epoch| *epoch += 1);
     }
 
     pub fn status(&self) -> RemoteInfo {
@@ -315,6 +329,16 @@ async fn fs_dirs_handler(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Turning the phone server off ended new connections only: a terminal
+    /// already open on the phone stayed connected, and could still be typed in.
+    #[tokio::test]
+    async fn turning_the_phone_server_off_ends_its_open_sessions() {
+        let mut sessions = phone_sessions();
+        RemoteControl::default().stop();
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(1), sessions.changed()).await;
+        assert!(matches!(ended, Ok(Ok(()))), "an open session was not told to end");
+    }
 
     #[test]
     fn lan_mode_binds_to_lan_ip_only() {

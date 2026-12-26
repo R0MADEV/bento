@@ -216,6 +216,11 @@ fn output_of(manager: &PtyManager, id: &str) -> Result<broadcast::Receiver<PtyEv
     manager.subscribe(id).ok_or_else(|| FromDaemon::Exit.text())
 }
 
+/// How often the phone is pinged, and how long it may say nothing at all
+/// (its pongs included) before it is taken for gone.
+const PING_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+const QUIET_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
+
 async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
     let mut rx = match output_of(&manager, &id) {
         Ok(rx) => rx,
@@ -243,8 +248,16 @@ async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
     }
 
     let outgoing = tokio::spawn(async move {
+        let mut ping = tokio::time::interval(PING_EVERY);
         loop {
-            match rx.recv().await {
+            let event = tokio::select! {
+                event = rx.recv() => event,
+                _ = ping.tick() => {
+                    if sender.send(Message::Ping(Vec::new())).await.is_err() { break; }
+                    continue;
+                }
+            };
+            match event {
                 Ok(PtyEvent::Resized { rows, cols }) => {
                     if sender.send(size_message(rows, cols)).await.is_err() { break; }
                 }
@@ -273,7 +286,17 @@ async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
         }
         let _ = manager.write(&id, text);
     };
-    while let Some(Ok(message)) = receiver.next().await {
+    // A phone that slept or lost its network says nothing more, not even to
+    // the pings: after a while of that the bridge ends instead of holding the
+    // terminal's output for it forever.
+    // Also ends when the phone server is turned off (`remote::phone_sessions`).
+    let mut server = super::phone_sessions();
+    loop {
+        let next = tokio::select! {
+            next = tokio::time::timeout(QUIET_LIMIT, receiver.next()) => next,
+            _ = server.changed() => break,
+        };
+        let Ok(Some(Ok(message))) = next else { break };
         match message {
             Message::Text(text) => match ToDaemon::read(&text) {
                 Some(ToDaemon::Resize { rows, cols }) => {

@@ -47,6 +47,7 @@ import kotlinx.serialization.json.Json
 internal data class Opened(val id: String)
 
 private const val CONNECT_TIMEOUT_MS = 8_000L
+private const val SOCKET_PING_EVERY_MS = 30_000L
 
 /** Whether the daemon at [pairing] answers to it, by asking once for its terminals; the
  *  client that asks is let go after, whatever the answer. */
@@ -172,7 +173,9 @@ class DaemonClient(private val pairing: Pairing, engine: HttpClientEngine? = nul
         // Tolerant at run time: a field the daemon adds later must not break an older app.
         // The contract test is the strict one.
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-        install(WebSockets)
+        // Pinged now and then: a phone that slept or changed network kept a
+        // half-dead socket that looked connected and never reconnected.
+        install(WebSockets) { pingIntervalMillis = SOCKET_PING_EVERY_MS }
         install(HttpTimeout) { connectTimeoutMillis = CONNECT_TIMEOUT_MS }
     }
 }
