@@ -151,8 +151,36 @@ impl Drop for Subscription {
     }
 }
 
-/// Terminals this connection forwards, by id.
-pub(crate) type Subscriptions = std::collections::HashMap<String, Subscription>;
+/// Bytes of output that may wait for one connection: past it, its terminals
+/// fall behind (their forwarders end, as on any lag) instead of the daemon's
+/// memory growing for a client that stopped reading.
+pub(crate) const BACKLOG_CAP: usize = 4 * 1024 * 1024;
+
+/// Terminals this connection forwards, by id, and the bytes of their output
+/// waiting to be written to it (`BACKLOG_CAP`).
+pub(crate) struct Subscriptions {
+    by_id: std::collections::HashMap<String, Subscription>,
+    pub(crate) backlog: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Subscriptions {
+    pub(crate) fn new() -> Self {
+        Self { by_id: std::collections::HashMap::new(), backlog: Arc::default() }
+    }
+}
+
+impl std::ops::Deref for Subscriptions {
+    type Target = std::collections::HashMap<String, Subscription>;
+    fn deref(&self) -> &Self::Target {
+        &self.by_id
+    }
+}
+
+impl std::ops::DerefMut for Subscriptions {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.by_id
+    }
+}
 
 fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mpsc::UnboundedSender<String>, review_tasks: &mut Vec<tokio::task::JoinHandle<()>>, subscribed: &mut Subscriptions) {
     let send = |line: String| { let _ = out.send(line); };
@@ -319,14 +347,22 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
                     send(ok(&req.id, json!({ "subscribed": id })));
                     let out = out.clone();
                     let pty_id = id.clone();
+                    let backlog = subscribed.backlog.clone();
                     let forwarder = tokio::spawn(async move {
                         loop {
                             match rx.recv().await {
                                 Ok(PtyEvent::Output(text)) => {
+                                    // The client is not reading: wait for room. Meanwhile
+                                    // the terminal runs ahead, and past its own buffer this
+                                    // forwarder lags and ends, as on any lag.
+                                    while backlog.load(std::sync::atomic::Ordering::SeqCst) > BACKLOG_CAP {
+                                        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                                    }
                                     if let Some(flow) = &flow { flow.sent(text.encode_utf16().count()) }
                                     // The connection is gone: stop, so its flow seat
                                     // is released instead of pausing the terminal.
                                     let line = json!({ "event": "terminal.output", "pty_id": pty_id, "data": text }).to_string();
+                                    backlog.fetch_add(line.len(), std::sync::atomic::Ordering::SeqCst);
                                     if out.send(line).is_err() { break }
                                 }
                                 // Renaming from one client has to show up in
@@ -551,6 +587,36 @@ mod tests {
         let _ = manager.close(&id);
 
         assert_eq!(marks, 1, "the output reached the connection {marks} times");
+    }
+
+    /// A client that stops reading (`bento attach` suspended with Ctrl-Z)
+    /// while a program floods its terminal used to grow the daemon's memory
+    /// without end: what waits for it is capped, and past that it falls behind.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn what_waits_for_a_client_that_does_not_read_is_capped() {
+        let manager = PtyManager::new();
+        let remote = RemoteControl::default();
+        let (id, _) = manager
+            .open(OpenOptions { command: Some(vec!["yes".into(), "a flood nobody reads".into()]), ..OpenOptions::default() })
+            .expect("pty");
+        let (out, mut out_rx) = mpsc::unbounded_channel();
+        let mut subscribed = Subscriptions::new();
+        dispatch(
+            request(json!({ "cmd": "terminal.subscribe", "pty_id": id })),
+            &manager,
+            &remote,
+            &out,
+            &mut Vec::new(),
+            &mut subscribed,
+        );
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+
+        let mut queued = 0;
+        while let Ok(line) = out_rx.try_recv() {
+            queued += line.len();
+        }
+        let _ = manager.close(&id);
+        assert!(queued <= BACKLOG_CAP + 64 * 1024, "{queued} bytes waited for a client that never read");
     }
 
     fn drain_output(out_rx: &mut mpsc::UnboundedReceiver<String>) -> usize {

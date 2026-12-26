@@ -34,6 +34,10 @@ pub(super) async fn handle_conn(socket: TcpStream, manager: PtyManager, remote: 
     let (read_half, mut write_half) = socket.into_split();
 
     let (out, mut out_rx) = mpsc::unbounded_channel::<String>();
+    // What is written stops counting as waiting (`BACKLOG_CAP`). Replies are
+    // never counted, so the count is only taken down as far as zero.
+    let subscribed_backlog: std::sync::Arc<std::sync::atomic::AtomicUsize> = Default::default();
+    let backlog = subscribed_backlog.clone();
     let writer = tokio::spawn(async move {
         while let Some(line) = out_rx.recv().await {
             if write_half.write_all(line.as_bytes()).await.is_err()
@@ -41,6 +45,10 @@ pub(super) async fn handle_conn(socket: TcpStream, manager: PtyManager, remote: 
             {
                 break;
             }
+            let written = line.len();
+            let _ = backlog.fetch_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |waiting| {
+                Some(waiting.saturating_sub(written))
+            });
         }
     });
 
@@ -59,6 +67,7 @@ pub(super) async fn handle_conn(socket: TcpStream, manager: PtyManager, remote: 
     // subscribes again for every panel that shows an already-open terminal, and
     // a second forwarder would repeat every chunk to the same client.
     let mut subscribed = Subscriptions::new();
+    subscribed.backlog = subscribed_backlog;
 
     let mut lines = BufReader::new(read_half).lines();
     // A read error (a client killed mid-write, a reset) ends the connection
