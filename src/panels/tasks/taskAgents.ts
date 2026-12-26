@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { taskT } from './i18n'
+import { everyWhileVisible } from '../../ui/helpers/everyWhileVisible'
 
 // The agents at work in each task, and what they are doing: which task a
 // terminal works on and what it is doing are the core's (`bento_core::task_of`,
@@ -32,9 +33,9 @@ export function followTaskAgents(list: HTMLElement): () => void {
     const agents = await loadTaskAgents([...slots.keys()])
     for (const [path, slot] of slots) paintTaskAgents(slot, agents[path] ?? [])
   }
-  const timer = setInterval(() => { void refresh() }, AGENTS_REFRESH_MS)
+  const stop = everyWhileVisible(() => { void refresh() }, AGENTS_REFRESH_MS)
   void refresh()
-  return () => clearInterval(timer)
+  return stop
 }
 
 export type AgentTone = 'calling' | 'waiting' | 'working' | 'quiet'

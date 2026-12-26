@@ -15,6 +15,7 @@ import { buildResumeCmd } from './agentResume'
 import { agentLocation, applyRunningAgent, type RunningAgent } from './runningAgent'
 import { isDefaultAgentName, nextAgentName } from './agentName'
 import { scopeOfTask, shouldAdoptTerminal, slotsToDrop } from './terminalAdoption'
+import { everyWhileVisible } from '../../ui/helpers/everyWhileVisible'
 
 const MAX_AGENTS = 20
 
@@ -414,7 +415,7 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
 
   // ── Dispose ───────────────────────────────────────────────────
   const teardown = (ending: 'detach' | 'dispose') => {
-    clearInterval(adoptInterval)
+    stopAdopting()
     window.removeEventListener('beforeunload', onBeforeUnload)
     if (publishToDock) window.removeEventListener(AGENT_ACTIVATE_EVENT, onActivateRequest)
     persistNow()
@@ -503,7 +504,8 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
       persistNow()
     }
   }
-  const adoptInterval = setInterval(() => { void adoptDaemonTerminals(); void probeRunningAgents() }, 4000)
+  // Only while the window can be seen: hidden, nothing here is painted.
+  const stopAdopting = everyWhileVisible(() => { void adoptDaemonTerminals(); void probeRunningAgents() }, 4000)
 
   // Flush current agents to storage without tearing them down. Lets an embedding
   // host (e.g. the Tasks worktree terminal) save on navigation, so idle agents

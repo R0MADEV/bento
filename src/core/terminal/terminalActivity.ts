@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { AgentAttention } from './agentDockState'
+import { everyWhileVisible } from '../../ui/helpers/everyWhileVisible'
 
 // Whether a terminal is working, waiting for the user or idle, and why it calls
 // for them, is the core's to say (`bento_core::activity`), for the CLI and the
@@ -26,10 +27,10 @@ export function attentionOf(attention: Attention): AgentAttention | undefined {
 }
 
 // One question to the daemon for every terminal open here, every 2 s, while
-// any of them is followed.
+// any of them is followed and the window can be seen.
 const ASK_EVERY_MS = 2_000
 const followers = new Map<string, Set<(state: TerminalActivity) => void>>()
-let asking: ReturnType<typeof setInterval> | null = null
+let stopAsking: (() => void) | null = null
 
 interface Listed { id: string; activity?: Activity; attention?: Attention }
 
@@ -46,14 +47,14 @@ export function followActivity(id: string, follow: (state: TerminalActivity) => 
   const following = followers.get(id) ?? new Set()
   following.add(follow)
   followers.set(id, following)
-  asking ??= setInterval(() => { void ask() }, ASK_EVERY_MS)
+  stopAsking ??= everyWhileVisible(() => { void ask() }, ASK_EVERY_MS)
   return () => {
     following.delete(follow)
     if (following.size === 0) followers.delete(id)
     const isNobodyFollowing = followers.size === 0
-    if (isNobodyFollowing && asking !== null) {
-      clearInterval(asking)
-      asking = null
+    if (isNobodyFollowing && stopAsking !== null) {
+      stopAsking()
+      stopAsking = null
     }
   }
 }
