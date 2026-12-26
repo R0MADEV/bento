@@ -13,6 +13,7 @@ interface ReviewClient {
   reviewRunId: string | null
   reviewSessionId: string | null
   q: string
+  leaveRunningWork: () => void
 }
 
 function load(): ReviewClient {
@@ -543,5 +544,24 @@ describe('the phone two-column diff', () => {
 
     expect(spy).toHaveBeenCalledWith('/api/review/diff/split?token=t', { method: 'POST', body: 'el diff' })
     expect(rows).toEqual(ROWS)
+  })
+
+  // Picking another project left the running review streaming over the new
+  // one's report, and its questions went to the old run.
+  it('stops the running review and question when another project is picked', () => {
+    const client = load()
+    const stopReview = vi.fn()
+    vi.stubGlobal('stopReview', stopReview)
+    const review = { close: vi.fn() }
+    const question = { close: vi.fn() }
+    const globals = globalThis as unknown as { reviewSse: unknown; askSse: unknown }
+    globals.reviewSse = review
+    globals.askSse = question
+
+    client.leaveRunningWork()
+
+    expect(stopReview).toHaveBeenCalledOnce()
+    expect(question.close).toHaveBeenCalledOnce()
+    expect(globals.askSse).toBeNull()
   })
 })

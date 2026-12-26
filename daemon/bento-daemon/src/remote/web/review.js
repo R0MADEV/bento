@@ -260,9 +260,18 @@ function switchReviewTab(name){
   if(name==='prs' && cwd()) loadPRs();
 }
 
+// What was running for the project being left: a review still streaming
+// painted over the new project's report, and its questions went to the old
+// run. Closing them also stops the daemon's agents (they end with the stream).
+function leaveRunningWork(){
+  if(typeof reviewSse!=='undefined'&&reviewSse)stopReview();
+  if(typeof askSse!=='undefined'&&askSse){askSse.close();askSse=null;}
+}
+
 function onProjectChange(){
   const dir=cwd();
   if(!dir) return;
+  leaveRunningWork();
   loadBranches(dir);
   // What to compare against is the daemon's to say, as for every client.
   void fetch('/api/review/base'+q+'&cwd='+encodeURIComponent(dir))
