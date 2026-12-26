@@ -85,9 +85,14 @@ function sendResize(){
 function connect(id){
   if(leaving)return;
   const dot=document.getElementById('dot');
-  ws=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws/'+id+q);
-  ws.onopen=()=>{dot.className='';reconnDelay=1000;sendResize()};
+  const socket=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws/'+id+q);
+  ws=socket;
+  // A socket left behind (going back, opening another) says nothing more:
+  // its late close reconnected to the old terminal over the new one.
+  const isCurrent=()=>ws===socket;
+  ws.onopen=()=>{if(!isCurrent())return;dot.className='';reconnDelay=1000;sendResize()};
   ws.onmessage=e=>{
+    if(!isCurrent())return;
     if(typeof e.data==='string'){
       try{
         const msg=JSON.parse(e.data);
@@ -99,7 +104,7 @@ function connect(id){
     }else{term&&term.write(new Uint8Array(e.data))}
   };
   ws.onclose=()=>{
-    if(leaving)return;
+    if(leaving||!isCurrent())return;
     dot.className='off';
     term&&term.write('\r\n\x1b[33m[reconectando en '+(reconnDelay/1000)+'s…]\x1b[0m\r\n');
     reconnTimer=setTimeout(()=>connect(id),reconnDelay);
@@ -113,6 +118,10 @@ function connect(id){
 // SGR events if the TUI captures the mouse), and it accumulates partial scrolling.
 // Synthesizing the wheel the browser doesn't emit is enough.
 function enableTouchScroll(el){
+  // Once per box: it stays while terminals come and go, and its handlers
+  // act on whichever is open (`term`).
+  if(el.dataset.touchScroll)return;
+  el.dataset.touchScroll='on';
   let lastY=null;
   el.addEventListener('touchstart',e=>{
     if(e.touches.length!==1)return;
