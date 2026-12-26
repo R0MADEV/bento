@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use super::output_batch::{OutputBatch, BATCH_CAP};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -35,6 +35,11 @@ pub struct PtyManager {
     /// with it (this is why the remote/phone server used to silently die at
     /// startup even though it briefly logged as started).
     connect_lock: tokio::sync::Mutex<()>,
+    /// The terminals on screen, subscribed again on every new connection.
+    pub(super) subscribed: super::subscribed::Subscribed,
+    /// Which connection is the current one: a reader that ends late must not
+    /// clear the newer connection's sender.
+    generation: Arc<AtomicU64>,
 }
 
 impl Default for PtyManager {
@@ -46,6 +51,8 @@ impl Default for PtyManager {
             counter: AtomicU64::new(0),
             app: Arc::new(Mutex::new(None)),
             connect_lock: tokio::sync::Mutex::new(()),
+            subscribed: Default::default(),
+            generation: Arc::new(AtomicU64::new(0)),
         }
     }
 }
@@ -71,6 +78,8 @@ impl PtyManager {
         let (read_half, mut write_half) = stream.into_split();
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();
         *self.tx.lock().unwrap() = Some(tx);
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let current = self.generation.clone();
 
         tauri::async_runtime::spawn(async move {
             while let Some(line) = rx.recv().await {
@@ -84,6 +93,7 @@ impl PtyManager {
 
         let pending = self.pending.clone();
         let tx_slot = self.tx.clone();
+        let app_for_resubscribe = app.clone();
         tauri::async_runtime::spawn(async move {
             let mut reader = BufReader::with_capacity(BATCH_CAP, read_half);
             let mut batch = OutputBatch::default();
@@ -163,8 +173,17 @@ impl PtyManager {
                 }
             }
             flush_output(&app, &mut batch);
-            // Daemon disconnected — clear tx so the next request auto-reconnects.
+            // Daemon disconnected. Only this connection's sender is cleared:
+            // a newer one may already be in place.
+            let is_current = current.load(Ordering::SeqCst) == generation;
+            if !is_current {
+                return;
+            }
             *tx_slot.lock().unwrap() = None;
+            // Reconnected now rather than on the next request: until then what
+            // is typed goes nowhere and the terminals on screen stay silent.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            reconnect(&app);
         });
         // Each connection asks to be told about shared changes, CI turns and
         // terminal activity:
@@ -172,6 +191,12 @@ impl PtyManager {
         let _ = self.send(json!({ "cmd": "shared.subscribe" }).to_string());
         let _ = self.send(json!({ "cmd": "ci.subscribe" }).to_string());
         let _ = self.send(json!({ "cmd": "activity.subscribe" }).to_string());
+        // The terminals on screen again. Each is cleared first: subscribing
+        // replays what it shows, which would otherwise be painted twice.
+        for id in self.subscribed.ids() {
+            let _ = app_for_resubscribe.emit(&format!("pty-reset-{id}"), ());
+            let _ = self.send(super::subscribed::subscribe_line(&id));
+        }
         Ok(())
     }
 
@@ -229,7 +254,10 @@ impl PtyManager {
         command["id"] = json!(id);
         let (send, recv) = oneshot::channel();
         self.pending.lock().unwrap().insert(id.clone(), send);
-        self.send(command.to_string())?;
+        if let Err(error) = self.send(command.to_string()) {
+            self.pending.lock().unwrap().remove(&id);
+            return Err(error);
+        }
         match tokio::time::timeout(wait, recv).await {
             Ok(Ok(value)) => {
                 if value.get("ok").and_then(Value::as_bool) == Some(true) {
@@ -254,6 +282,16 @@ fn flush_output(app: &AppHandle, batch: &mut OutputBatch) {
     for (id, data) in batch.take() {
         let _ = app.emit(&format!("pty-output-{id}"), data);
     }
+}
+
+/// Connects again in the background. Boxed: the connection it makes starts
+/// a reader that may call this again, and a future cannot contain itself.
+fn reconnect(app: &AppHandle) {
+    let manager = app.state::<Arc<PtyManager>>().inner().clone();
+    let again: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = Box::pin(async move {
+        let _ = manager.ensure_connected().await;
+    });
+    tauri::async_runtime::spawn(again);
 }
 
 /// Launch the daemon detached, so it keeps serving the CLI and the phone after

@@ -3,6 +3,7 @@
 
 mod client;
 mod output_batch;
+mod subscribed;
 
 pub use client::PtyManager;
 
@@ -36,7 +37,8 @@ pub async fn pty_spawn(
     });
     let data = manager.request(open).await?;
     let reattached = data.get("reattached").and_then(Value::as_bool).unwrap_or(false);
-    manager.send(json!({ "cmd": "terminal.subscribe", "pty_id": id, "flow": true }).to_string())?;
+    manager.send(subscribed::subscribe_line(&id))?;
+    manager.subscribed.remember(&id);
     Ok(reattached)
 }
 
@@ -125,11 +127,13 @@ pub fn pty_resize(id: String, rows: u16, cols: u16, state: tauri::State<Arc<PtyM
 /// daemon and a later `pty_spawn` with its id reattaches.
 #[tauri::command]
 pub fn pty_detach(id: String, state: tauri::State<Arc<PtyManager>>) -> Result<(), String> {
+    state.subscribed.forget(&id);
     state.send(json!({ "cmd": "terminal.unsubscribe", "pty_id": id }).to_string())
 }
 
 #[tauri::command]
 pub fn pty_kill(id: String, state: tauri::State<Arc<PtyManager>>) -> Result<(), String> {
+    state.subscribed.forget(&id);
     state.send(json!({ "cmd": "terminal.close", "pty_id": id }).to_string())
 }
 

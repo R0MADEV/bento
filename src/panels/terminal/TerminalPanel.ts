@@ -301,6 +301,13 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     store?.setTitle(id, event.payload)
   })
   listenTo(`pty-exit-${id}`, () => { if (!disposed) onExit?.() })
+  // Reconnected to the daemon (restarted, or upgraded in place): it replays
+  // what the terminal shows, so what is painted now is cleared first.
+  listenTo(`pty-reset-${id}`, () => {
+    if (disposed) return
+    pending = ''
+    term.reset()
+  })
 
   term.onData(data => {
     claimSize()
