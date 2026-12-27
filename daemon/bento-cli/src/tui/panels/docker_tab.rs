@@ -43,9 +43,9 @@ impl Panel {
         match code {
             KeyCode::Char('x') => {
                 let Some(cmd) = self.toggle_now().await else { return true };
-                self.container(cmd).await;
+                self.container(cmd);
             }
-            KeyCode::Char('R') => self.container("docker.restart").await,
+            KeyCode::Char('R') => self.container("docker.restart"),
             KeyCode::Char('e') => {
                 self.docker.errors_only = !self.docker.errors_only;
                 // The live one has its lines at hand; the other is read again.
@@ -103,7 +103,7 @@ impl Panel {
     fn show_live(&mut self) -> bool {
         let Some(lines) = self.docker.lines() else { return false };
         let end_before = self.detail_end();
-        self.detail = lines;
+        self.detail.set(lines);
         self.browser.scroll = scroll_after(self.browser.scroll, end_before, self.detail_end());
         true
     }
@@ -114,18 +114,6 @@ impl Panel {
             return None;
         }
         self.selected().map(|entry| format!("{} · ● {}", entry.item.label, t("en vivo")))
-    }
-
-    /// Runs a daemon command on the selected container, then shows the result.
-    pub(super) async fn container(&mut self, cmd: &str) {
-        let Some(entry) = self.selected() else { return };
-        let request = json!({ "id": "1", "cmd": cmd, "data": entry.key });
-        if let Err(error) = crate::request_data(request).await {
-            self.status = error.to_string();
-            return;
-        }
-        self.refresh(true).await;
-        self.load_detail().await;
     }
 }
 

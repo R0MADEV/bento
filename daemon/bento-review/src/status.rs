@@ -40,9 +40,35 @@ pub fn status(cwd: &str) -> Result<GitStatus, String> {
 /// Untracked files don't show up in `git diff`, but for reviewing they do
 /// count: they're added one by one as a diff against /dev/null.
 fn append_untracked_diffs(cwd: &str, combined: &mut String) {
-    for file in untracked_files(cwd) {
-        combined.push_str(&diff_no_index(cwd, &file));
+    combined.push_str(&untracked_diffs(cwd));
+}
+
+/// How many new files are diffed at once.
+const UNTRACKED_AT_ONCE: usize = 8;
+
+/// Every new file's whole-file diff, in the order git lists them. One git per
+/// file, run side by side: one after the other, a task with dozens of new
+/// files took about a second to show its changes.
+fn untracked_diffs(cwd: &str) -> String {
+    let files = untracked_files(cwd);
+    let mut combined = String::new();
+    for group in files.chunks(UNTRACKED_AT_ONCE) {
+        let diffs = std::thread::scope(|scope| {
+            let mut running = Vec::new();
+            for file in group {
+                running.push(scope.spawn(move || diff_no_index(cwd, file)));
+            }
+            let mut diffs = Vec::new();
+            for handle in running {
+                diffs.push(handle.join().unwrap_or_default());
+            }
+            diffs
+        });
+        for diff in diffs {
+            combined.push_str(&diff);
+        }
     }
+    combined
 }
 
 /// Everything uncommitted, new files included.
@@ -208,6 +234,26 @@ mod tests {
         assert!(diff.contains("diff --git a/new.txt b/new.txt"), "{diff}");
         assert!(diff.contains("+new content"), "{diff}");
         assert_eq!(run(&repo.0, &["status", "--short"]).trim(), "?? new.txt");
+    }
+
+    /// One git per new file, one after the other: a task with dozens of new
+    /// files took about a second to show its changes. They run side by side
+    /// now, and come out in the order git lists them.
+    #[test]
+    fn many_new_files_come_out_whole_and_in_git_s_order() {
+        let repo = repo("many-untracked");
+        commit_file(&repo.0, "base\n", "base");
+        for index in 0..24 {
+            fs::write(repo.0.join(format!("new{index:02}.txt")), format!("content {index}\n")).unwrap();
+        }
+        let cwd = repo.0.to_str().unwrap();
+        let diff = worktree_diff(cwd).unwrap();
+        let mut expected = String::new();
+        for file in untracked_files(cwd) {
+            expected.push_str(&diff_no_index(cwd, &file));
+        }
+        assert_eq!(untracked_diffs(cwd), expected);
+        assert!(diff.ends_with(&expected));
     }
 
     #[test]

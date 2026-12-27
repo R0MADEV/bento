@@ -31,56 +31,80 @@ impl Drop for Follow {
     }
 }
 
-/// Follows a container's log from its last `tail` lines. `on_line` gets each
-/// one, on threads of their own, until it answers false, the container stops
-/// or the [`Follow`] is dropped; when it ends by itself, `on_line` is dropped.
-pub fn container(id: &str, tail: u32, on_line: impl FnMut(LogLine) -> bool + Clone + Send + 'static) -> Result<Follow, String> {
+/// Most lines handed over at once, so a flood still shows steadily.
+pub const BATCH_LINES: usize = 500;
+
+/// Hands over a batch line by line, for whoever takes them one at a time.
+pub fn one_by_one(mut on_line: impl FnMut(LogLine) -> bool + Clone) -> impl FnMut(Vec<LogLine>) -> bool + Clone {
+    move |lines| {
+        for line in lines {
+            if !on_line(line) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Follows a container's log from its last `tail` lines. `on_lines` gets
+/// them, on threads of their own, the lines already waiting together, until it
+/// answers false, the container stops or the [`Follow`] is dropped; when it
+/// ends by itself, `on_lines` is dropped.
+pub fn container(id: &str, tail: u32, on_lines: impl FnMut(Vec<LogLine>) -> bool + Clone + Send + 'static) -> Result<Follow, String> {
     if !is_safe_container(id) {
         return Err("contenedor inválido".into());
     }
     let mut command = Command::new(docker_bin().ok_or("docker no encontrado")?);
     command.args(["logs", "-f", "--tail", &tail.to_string(), id]);
-    start(command, on_line)
+    start(command, on_lines)
 }
 
 /// Follows the log of every service of a worktree's stack.
-pub fn stack(worktree: &str, tail: u32, on_line: impl FnMut(LogLine) -> bool + Clone + Send + 'static) -> Result<Follow, String> {
+pub fn stack(worktree: &str, tail: u32, on_lines: impl FnMut(Vec<LogLine>) -> bool + Clone + Send + 'static) -> Result<Follow, String> {
     let mut command = Command::new(docker_bin().ok_or("docker no encontrado")?);
     command.args(["compose", "logs", "-f", "--tail", &tail.to_string()]).current_dir(worktree);
-    start(command, on_line)
+    start(command, on_lines)
 }
 
 /// Docker keeps what a container wrote to each stream apart, and both are its log.
-fn start(mut command: Command, on_line: impl FnMut(LogLine) -> bool + Clone + Send + 'static) -> Result<Follow, String> {
+fn start(mut command: Command, on_lines: impl FnMut(Vec<LogLine>) -> bool + Clone + Send + 'static) -> Result<Follow, String> {
     let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     if let Some(out) = child.stdout.take() {
-        let on_line = on_line.clone();
-        std::thread::spawn(move || read(out, on_line));
+        let on_lines = on_lines.clone();
+        std::thread::spawn(move || read(out, on_lines));
     }
     if let Some(err) = child.stderr.take() {
-        std::thread::spawn(move || read(err, on_line));
+        std::thread::spawn(move || read(err, on_lines));
     }
     Ok(Follow { child })
 }
 
 /// By bytes and not by text: a line that is not UTF-8 is shown as it can be,
-/// and the log goes on.
-fn read(stream: impl Read, mut on_line: impl FnMut(LogLine) -> bool) {
+/// and the log goes on. A batch is handed over as soon as nothing else is
+/// waiting in the buffer, so batching never holds a line back.
+fn read(stream: impl Read, mut on_lines: impl FnMut(Vec<LogLine>) -> bool) {
     let mut reader = BufReader::new(stream);
     let mut trail = ErrorTrail::default();
     let mut bytes = Vec::new();
+    let mut batch = Vec::new();
     loop {
         bytes.clear();
         match reader.read_until(b'\n', &mut bytes) {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => break,
             Ok(_) => {}
         }
         let text = String::from_utf8_lossy(&bytes);
         let text = text.trim_end_matches(['\n', '\r']).to_string();
         let is_error = trail.keeps(&text);
-        if !on_line(LogLine { text, is_error }) {
+        batch.push(LogLine { text, is_error });
+        let is_nothing_waiting = reader.buffer().is_empty();
+        let is_full = batch.len() >= BATCH_LINES;
+        if (is_nothing_waiting || is_full) && !on_lines(std::mem::take(&mut batch)) {
             return;
         }
+    }
+    if !batch.is_empty() {
+        on_lines(batch);
     }
 }
 
@@ -90,11 +114,33 @@ mod tests {
 
     fn lines_of(bytes: &[u8]) -> Vec<LogLine> {
         let mut seen = Vec::new();
-        read(bytes, |line| {
-            seen.push(line);
+        read(bytes, |lines| {
+            seen.extend(lines);
             true
         });
         seen
+    }
+
+    fn batches_of(bytes: &[u8]) -> Vec<usize> {
+        let mut sizes = Vec::new();
+        read(bytes, |lines| {
+            sizes.push(lines.len());
+            true
+        });
+        sizes
+    }
+
+    /// Each line was its own event: a chatty container meant thousands of
+    /// JavaScript evaluations a second in the app.
+    #[test]
+    fn lines_already_waiting_are_handed_over_together() {
+        assert_eq!(batches_of(b"a\nb\nc\nd\n"), [4]);
+    }
+
+    #[test]
+    fn a_flood_is_handed_over_in_bounded_batches() {
+        let flood = "line\n".repeat(BATCH_LINES + 1);
+        assert_eq!(batches_of(flood.as_bytes()), [BATCH_LINES, 1]);
     }
 
     fn line(text: &str, is_error: bool) -> LogLine {
@@ -118,12 +164,13 @@ mod tests {
 
     #[test]
     fn it_stops_reading_when_nobody_wants_more() {
-        let mut seen = 0;
-        read(&b"a\nb\nc\n"[..], |_| {
-            seen += 1;
-            seen < 2
+        let flood = "line\n".repeat(BATCH_LINES * 3);
+        let mut batches = 0;
+        read(flood.as_bytes(), |_| {
+            batches += 1;
+            false
         });
-        assert_eq!(seen, 2);
+        assert_eq!(batches, 1);
     }
 
     #[test]
@@ -142,7 +189,7 @@ mod tests {
     #[test]
     fn both_streams_are_followed_until_it_ends() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let _follow = start(shell("echo out; echo err >&2"), move |line| tx.send(line.text).is_ok()).unwrap();
+        let _follow = start(shell("echo out; echo err >&2"), one_by_one(move |line| tx.send(line.text).is_ok())).unwrap();
         // Ends only once nobody is left to send: both readers are done.
         let mut seen: Vec<String> = rx.iter().collect();
         seen.sort();

@@ -74,26 +74,6 @@ impl ReviewState {
         self.scroll = if next >= max { crate::tui::drawer::FOLLOW } else { next };
     }
 
-    /// Opens the review selected in the history: its report and, with it, the
-    /// verifier's session — which is what makes "keep asking about this one"
-    /// work later.
-    pub(super) async fn open_selected_review(&mut self) {
-        let Some(entry) = self.checkpoints.get(self.checkpoints_selected).cloned() else { return };
-        let base = entry.get("base").and_then(Value::as_str).unwrap_or(&self.base).to_string();
-        let mut body = json!({ "id": "1", "cmd": "review.checkpoint_get", "cwd": self.cwd, "base": base });
-        // Asking for this run rather than the newest of that branch, which is
-        // the whole point of keeping them apart.
-        if let Some(run) = entry.get("run_id").and_then(Value::as_str) {
-            body["run_id"] = json!(run);
-        }
-        let Ok(cp) = crate::request_data(body).await else {
-            self.status = t("no se pudo abrir esa review").into();
-            return;
-        };
-        let stale = entry.get("stale").and_then(Value::as_bool).unwrap_or(false);
-        self.show_checkpoint(&cp, stale);
-    }
-
     /// A saved review in the drawer, with the verifier's session so asking it
     /// goes on where it left off.
     pub(super) fn show_checkpoint(&mut self, cp: &Value, stale: bool) {
@@ -117,27 +97,6 @@ impl ReviewState {
             true => t("esta review es de un commit que la rama ya dejó atrás").into(),
             false => String::new(),
         };
-    }
-
-    /// Deletes the review selected in the history and asks for the list
-    /// again. Naming the run is what makes the delete reach the file; by base
-    /// alone it missed and the entry came back on the next listing.
-    pub(super) async fn delete_selected_review(&mut self) {
-        let Some(entry) = self.checkpoints.get(self.checkpoints_selected).cloned() else { return };
-        let Some(base) = entry.get("base").and_then(Value::as_str).map(String::from) else { return };
-        let run = entry.get("run_id").and_then(Value::as_str).map(String::from);
-        let body = json!({
-            "id": "1", "cmd": "review.checkpoint_delete",
-            "cwd": self.cwd, "base": base, "run_id": run,
-        });
-        if crate::request_data(body).await.is_err() {
-            self.status = t("no se pudo borrar esa review").into();
-            return;
-        }
-        self.checkpoints.remove(self.checkpoints_selected);
-        if self.checkpoints_selected >= self.checkpoints.len() {
-            self.checkpoints_selected = self.checkpoints.len().saturating_sub(1);
-        }
     }
 
     /// Swaps the drawer between the report and the list of past reviews,

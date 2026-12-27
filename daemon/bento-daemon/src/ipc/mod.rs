@@ -6,10 +6,12 @@ mod review;
 pub(crate) mod shared;
 mod tasks;
 mod task_log;
+pub(crate) mod typing;
+mod forward;
 pub(crate) mod task_overview;
 
 use crate::remote::RemoteControl;
-use bento_core::{OpenOptions, PtyEvent, PtyManager};
+use bento_core::{OpenOptions, PtyManager};
 use serde::Deserialize;
 use std::sync::Arc;
 use serde_json::{json, Value};
@@ -161,11 +163,13 @@ pub(crate) const BACKLOG_CAP: usize = 4 * 1024 * 1024;
 pub(crate) struct Subscriptions {
     by_id: std::collections::HashMap<String, Subscription>,
     pub(crate) backlog: Arc<std::sync::atomic::AtomicUsize>,
+    /// What this client types, per terminal (`typing`).
+    pub(crate) typing: typing::Typing,
 }
 
 impl Subscriptions {
     pub(crate) fn new() -> Self {
-        Self { by_id: std::collections::HashMap::new(), backlog: Arc::default() }
+        Self { by_id: std::collections::HashMap::new(), backlog: Arc::default(), typing: typing::Typing::default() }
     }
 }
 
@@ -268,10 +272,18 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             send(ok(&req.id, Value::Null));
         }
         "terminal.write" => match (&req.pty_id, &req.data) {
-            (Some(id), Some(data)) => match manager.write(id, data) {
-                Ok(()) => send(ok(&req.id, Value::Null)),
-                Err(error) => send(fail(&req.id, error)),
-            },
+            (Some(id), Some(data)) => {
+                let out = out.clone();
+                let request = req.id.clone();
+                let answer: typing::Answer = Box::new(move |result| {
+                    let line = match result {
+                        Ok(()) => ok(&request, Value::Null),
+                        Err(error) => fail(&request, error),
+                    };
+                    let _ = out.send(line);
+                });
+                subscribed.typing.write(manager, id, data.clone(), answer);
+            }
             _ => send(fail(&req.id, "pty_id and data required".into())),
         },
 
@@ -329,7 +341,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
                 send(ok(&req.id, json!({ "subscribed": id, "duplicate": true })))
             }
             Some(id) => match manager.subscribe(id) {
-                Some(mut rx) => {
+                Some(rx) => {
                     let flow = req.flow.unwrap_or(false).then(|| manager.flow_client(id)).flatten().map(Arc::new);
                     let seat = flow.clone();
                     // The size the terminal has now, which may be another
@@ -345,50 +357,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
                         }
                     }
                     send(ok(&req.id, json!({ "subscribed": id })));
-                    let out = out.clone();
-                    let pty_id = id.clone();
-                    let backlog = subscribed.backlog.clone();
-                    let forwarder = tokio::spawn(async move {
-                        loop {
-                            match rx.recv().await {
-                                Ok(PtyEvent::Output(text)) => {
-                                    // The client is not reading: wait for room. Meanwhile
-                                    // the terminal runs ahead, and past its own buffer this
-                                    // forwarder lags and ends, as on any lag.
-                                    while backlog.load(std::sync::atomic::Ordering::SeqCst) > BACKLOG_CAP {
-                                        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-                                    }
-                                    if let Some(flow) = &flow { flow.sent(text.encode_utf16().count()) }
-                                    // The connection is gone: stop, so its flow seat
-                                    // is released instead of pausing the terminal.
-                                    let line = json!({ "event": "terminal.output", "pty_id": pty_id, "data": text }).to_string();
-                                    backlog.fetch_add(line.len(), std::sync::atomic::Ordering::SeqCst);
-                                    if out.send(line).is_err() { break }
-                                }
-                                // Renaming from one client has to show up in
-                                // the others: HTTP already sent it and here it was
-                                // dropped, so the desktop never found out.
-                                Ok(PtyEvent::TitleChanged(title)) => {
-                                    let _ = out.send(
-                                        json!({ "event": "terminal.title", "pty_id": pty_id, "title": title }).to_string(),
-                                    );
-                                }
-                                Ok(PtyEvent::Resized { rows, cols }) => {
-                                    let _ = out.send(
-                                        json!({ "event": "terminal.size", "pty_id": pty_id, "rows": rows, "cols": cols }).to_string(),
-                                    );
-                                }
-                                Ok(PtyEvent::Exit(code)) => {
-                                    let _ = out.send(
-                                        json!({ "event": "terminal.exit", "pty_id": pty_id, "code": code }).to_string(),
-                                    );
-                                    break;
-                                }
-                                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => break,
-                                Err(_) => break,
-                            }
-                        }
-                    });
+                    let forwarder = forward::forward(rx, out.clone(), id.clone(), flow, subscribed.backlog.clone(), manager.clone());
                     subscribed.insert(id.clone(), Subscription { flow: seat, forwarder: forwarder.abort_handle() });
                 }
                 None => send(fail(&req.id, "pty not found".into())),

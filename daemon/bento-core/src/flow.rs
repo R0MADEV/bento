@@ -5,7 +5,7 @@
 //! PTY, so the program blocks on its own writes instead of the backlog piling
 //! up in the client's memory (a fast producer used to queue >1 GB in the UI).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -30,11 +30,20 @@ pub(crate) struct FlowControl {
 struct State {
     next_client: u64,
     unacked: HashMap<u64, usize>,
+    /// Clients that let a wait run out (a hidden window, a hung one): they no
+    /// longer pause the reader, nor count what is sent to them, until they
+    /// ack again.
+    stalled: HashSet<u64>,
 }
 
 impl State {
     fn any_above(&self, mark: usize) -> bool {
-        self.unacked.values().any(|&pending| pending > mark)
+        for (client, &pending) in &self.unacked {
+            if pending > mark && !self.stalled.contains(client) {
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -58,22 +67,32 @@ impl FlowControl {
     }
 
     pub(crate) fn unregister(&self, client: u64) {
-        self.state.lock().unwrap().unacked.remove(&client);
+        let mut state = self.state.lock().unwrap();
+        state.unacked.remove(&client);
+        state.stalled.remove(&client);
+        drop(state);
         self.caught_up.notify_all();
     }
 
     /// `amount` more output went to `client`.
     pub(crate) fn sent(&self, client: u64, amount: usize) {
-        if let Some(pending) = self.state.lock().unwrap().unacked.get_mut(&client) {
+        let mut state = self.state.lock().unwrap();
+        if state.stalled.contains(&client) {
+            return;
+        }
+        if let Some(pending) = state.unacked.get_mut(&client) {
             *pending += amount;
         }
     }
 
     /// `client` painted `amount` of what it was sent.
     pub(crate) fn ack(&self, client: u64, amount: usize) {
-        if let Some(pending) = self.state.lock().unwrap().unacked.get_mut(&client) {
+        let mut state = self.state.lock().unwrap();
+        state.stalled.remove(&client);
+        if let Some(pending) = state.unacked.get_mut(&client) {
             *pending = pending.saturating_sub(amount);
         }
+        drop(state);
         self.caught_up.notify_all();
     }
 
@@ -88,11 +107,17 @@ impl FlowControl {
         let mut state = state;
         while state.any_above(self.low) {
             let Some(left) = deadline.checked_duration_since(Instant::now()) else {
-                // Whatever is still unacked is presumed lost (painted by no one):
-                // start over so it can't stall every chunk after this one.
-                for pending in state.unacked.values_mut() {
+                // Whatever is still unacked is presumed lost (painted by no one),
+                // and whoever is still behind sits out until it acks again, so
+                // it can't stall every chunk after this one.
+                let mut behind = Vec::new();
+                for (client, pending) in state.unacked.iter_mut() {
+                    if *pending > self.low {
+                        behind.push(*client);
+                    }
                     *pending = 0;
                 }
+                state.stalled.extend(behind);
                 return;
             };
             state = self.caught_up.wait_timeout(state, left).unwrap().0;
@@ -228,6 +253,37 @@ mod tests {
         flow.wait_for_clients();
 
         assert!(start.elapsed() < Duration::from_millis(50));
+    }
+
+    /// A hidden window stops acking: forgiving its count only let it pause the
+    /// reader again a megabyte later, so every client froze for the whole
+    /// timeout again and again.
+    #[test]
+    fn a_client_that_stalled_once_no_longer_pauses_the_reader() {
+        let flow = gate(150);
+        let silent = flow.register();
+        flow.sent(silent, HIGH * 10);
+        flow.wait_for_clients();
+
+        flow.sent(silent, HIGH * 10);
+        let start = Instant::now();
+        flow.wait_for_clients();
+
+        assert!(start.elapsed() < Duration::from_millis(50));
+    }
+
+    #[test]
+    fn a_stalled_client_that_acks_again_counts_again() {
+        let flow = gate(150);
+        let client = flow.register();
+        flow.sent(client, HIGH * 10);
+        flow.wait_for_clients();
+
+        flow.ack(client, 1);
+        flow.sent(client, HIGH * 10);
+        let blocked = wait_in_background(&flow).join().unwrap();
+
+        assert!(blocked >= Duration::from_millis(150));
     }
 
     #[test]

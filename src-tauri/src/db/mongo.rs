@@ -2,7 +2,7 @@
 
 use bento_db::ForeignKey;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_list_mongo(
     container: String,
     host: String,
@@ -13,7 +13,7 @@ pub fn db_docker_list_mongo(
     bento_db::mongo::db_docker_list_mongo(container, host, port, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_mongo_collections(
     container: String,
     host: String,
@@ -25,7 +25,7 @@ pub fn db_docker_mongo_collections(
     bento_db::mongo::db_docker_mongo_collections(container, host, port, db, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_mongo_docs(
     container: String,
     host: String,
@@ -38,7 +38,7 @@ pub fn db_docker_mongo_docs(
     bento_db::mongo::db_docker_mongo_docs(container, host, port, db, collection, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_mongo_query(
     container: String,
     host: String,
@@ -51,7 +51,7 @@ pub fn db_docker_mongo_query(
     bento_db::mongo::db_docker_mongo_query(container, host, port, db, script, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_mongo_refs(
     container: String,
     host: String,

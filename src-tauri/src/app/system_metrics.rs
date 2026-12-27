@@ -291,7 +291,7 @@ fn physical_memory(_pid: Pid, fallback: &Process) -> u64 {
 // metric instead of adding RSS. The process tree is rebuilt every
 // TREE_REFRESH_EVERY calls; between rebuilds only the known PIDs are
 // refreshed, avoiding a full system-wide scan.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn app_memory_usage(state: State<'_, SystemMetricsState>) -> Result<MemoryUsage, String> {
     let mut ms = state.0.lock().map_err(|e| e.to_string())?;
     let root = Pid::from_u32(std::process::id());

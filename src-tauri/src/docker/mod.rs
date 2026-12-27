@@ -82,9 +82,10 @@ pub async fn docker_logs(id: String, tail: u32) -> Result<String, String> {
 #[derive(Default)]
 pub struct LogStreams(Mutex<HashMap<String, Follow>>);
 
-/// Sends each line to the window as `event`, for as long as it is followed.
-fn emitting(app: AppHandle, event: String) -> impl FnMut(LogLine) -> bool + Clone + Send + 'static {
-    move |line| app.emit(&event, line).is_ok()
+/// Sends the lines to the window as `event`, the ones that arrived together in
+/// one event, for as long as it is followed.
+fn emitting(app: AppHandle, event: String) -> impl FnMut(Vec<LogLine>) -> bool + Clone + Send + 'static {
+    move |lines| app.emit(&event, lines).is_ok()
 }
 
 #[tauri::command]

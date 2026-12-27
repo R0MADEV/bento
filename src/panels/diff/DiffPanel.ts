@@ -1,9 +1,10 @@
+import { invoke } from '@tauri-apps/api/core'
 import { open as pickFolder } from '@tauri-apps/plugin-dialog'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { renderPatchHtml, buildCommitFileList } from '../tasks/TaskCodeView'
 import { icon } from '../../ui/helpers/icons'
 import type { CommitEntry } from '../../core/git/gitTypes'
-import { loadPatchFiles } from '../../core/git/diffStats'
+import type { DiffFiles } from '../../core/git/diffStats'
 import { diffGit } from './diffGitClient'
 import { diffT } from './i18n'
 
@@ -214,8 +215,8 @@ export function createDiffPanel(sessionPath?: string, panelId?: string): { eleme
 
     if (mode === 'worktree') {
       try {
-        const raw = await diffGit.diff(repoPath)
-        const files = await loadPatchFiles(raw)
+        // Already cut into files by the core: the diff doesn't go back to be cut.
+        const { files } = await invoke<DiffFiles>('git_diff_files', { path: repoPath })
         if (!files.length) {
           setItems([])
           detail.replaceChildren(hint(diffT('noChanges')))

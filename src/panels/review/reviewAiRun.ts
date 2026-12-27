@@ -10,6 +10,7 @@ import { askAboutReview } from '../../ui/askAi'
 import { techReviewConversationKey } from '../../core/ai/chatHistory'
 import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import type { ReviewChangeFile } from './reviewFormat'
+import { createTailPainter } from '../../ui/helpers/tailPainter'
 
 export interface ReviewAiRunDom {
   aiReviewBtn: HTMLButtonElement
@@ -134,6 +135,7 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
       disabled: true,
     })
     const progressStream = Object.assign(document.createElement('pre'), { className: 'review-ai-progress-stream' })
+    const appendProgress = createTailPainter(progressStream, 40_000)
     const progressToggleBtn = state.mkIconBtn('review-ai-toggle-btn', 'Ocultar/mostrar la salida del agente', 'chevron-up')
     progressToggleBtn.addEventListener('click', () => {
       const collapsed = progressStream.classList.toggle('collapsed')
@@ -244,10 +246,7 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
           onStatus: text => { progressStatus.textContent = text },
           // What the agent is looking at, as the progress line.
           onTool: tool => { progressStatus.textContent = tool.slice(0, 1_000) },
-          onChunk: text => {
-            progressStream.textContent = ((progressStream.textContent ?? '') + text).slice(-40_000)
-            progressStream.scrollTop = progressStream.scrollHeight
-          },
+          onChunk: appendProgress,
         },
       )
       // Stop now reaches the agents themselves, not just this listener.

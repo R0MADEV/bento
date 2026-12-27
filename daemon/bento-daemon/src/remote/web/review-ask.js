@@ -59,7 +59,7 @@ function sendAsk(){
       return;
     }
     buf+=data;
-    appendPinned(msgs,()=>{aEl.innerHTML=mdToHtml(buf);});
+    paintPinnedSoon(msgs,()=>{aEl.innerHTML=mdToHtml(buf);});
   };
   askSse.onerror=()=>{
     askSse.close();askSse=null;

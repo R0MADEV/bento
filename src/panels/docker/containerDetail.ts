@@ -90,7 +90,9 @@ export function renderContainerLogs(c: Container, target: HTMLElement): DetailLi
     rawLogs = ''; liveLines = []; pre.textContent = ''
     try {
       // Listening first: the last lines come as soon as it starts.
-      const stopListening = await listen<LogLine>(`docker-logs-${c.name}`, e => onLine(e.payload))
+      const stopListening = await listen<LogLine[]>(`docker-logs-${c.name}`, e => {
+        for (const line of e.payload) onLine(line)
+      })
       const isLeft = disposed || !live || generation !== streamGeneration
       if (isLeft) { stopListening(); return }
       unlisten = stopListening

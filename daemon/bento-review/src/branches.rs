@@ -109,7 +109,8 @@ pub fn reviewed(cwd: &str, branch: Option<&str>) -> Option<String> {
 pub fn review_base(cwd: &str) -> String {
     let branch = default_branch(cwd);
     let remote = format!("origin/{branch}");
-    let has_remote = review_branches(cwd).unwrap_or_default().contains(&remote);
+    // One check of that ref: listing every branch to look for it took four.
+    let has_remote = is_safe_branch(&branch) && git_cmd(cwd, &["rev-parse", "--verify", "-q", &format!("refs/remotes/{remote}")]).is_ok();
     if has_remote { remote } else { branch }
 }
 
@@ -126,8 +127,19 @@ pub fn base_or_review_base(asked: Option<&str>, cwd: &str) -> String {
 /// The branches that can be reviewed: local ones first (the tasks), then
 /// the qualified remote ones like `origin/main`.
 pub fn review_branches(cwd: &str) -> Result<Vec<String>, String> {
-    let local = for_each_ref(cwd, "refs/heads")?;
-    let remote = for_each_ref(cwd, "refs/remotes")?;
+    if !is_git_repo(cwd) {
+        return Err("not a git repository".into());
+    }
+    // Both kinds in one call; the full name says which kind each one is.
+    let raw = git_cmd(cwd, &["for-each-ref", "--format=%(refname)%09%(refname:short)", "refs/heads", "refs/remotes"])?;
+    let mut local = String::new();
+    let mut remote = String::new();
+    for line in raw.lines() {
+        let Some((full, short)) = line.split_once('\t') else { continue };
+        let target = if full.starts_with("refs/heads/") { &mut local } else { &mut remote };
+        target.push_str(short);
+        target.push('\n');
+    }
     Ok(parse_review_branches(&local, &remote))
 }
 
@@ -156,6 +168,59 @@ fn parse_review_branches(local: &str, remote: &str) -> Vec<String> {
         branches.push(branch.to_string());
     }
     branches
+}
+
+#[cfg(test)]
+mod one_call_tests {
+    use super::*;
+    use crate::test_support::{commit_file, repo, run};
+    use std::path::Path;
+
+    /// What two `for-each-ref` (and two repo checks) answered before.
+    fn the_old_branches(cwd: &str) -> Vec<String> {
+        let local = git_cmd(cwd, &["for-each-ref", "--format=%(refname:short)", "refs/heads"]).unwrap();
+        let remote = git_cmd(cwd, &["for-each-ref", "--format=%(refname:short)", "refs/remotes"]).unwrap();
+        parse_review_branches(&local, &remote)
+    }
+
+    fn clone_with_branches(name: &str) -> (crate::test_support::TestRepo, crate::test_support::TestRepo) {
+        let origin = repo(&format!("{name}-origin"));
+        commit_file(&origin.0, "base\n", "base");
+        run(&origin.0, &["branch", "feat/remote-only"]);
+        let clone = repo(&format!("{name}-clone"));
+        std::fs::remove_dir_all(&clone.0).unwrap();
+        run(Path::new("/"), &["clone", "-q", origin.0.to_str().unwrap(), clone.0.to_str().unwrap()]);
+        run(&clone.0, &["branch", "task/local"]);
+        (origin, clone)
+    }
+
+    /// The branches and the base cost four and five git calls; one each now,
+    /// with the same answer.
+    #[test]
+    fn the_branches_read_in_one_call_are_the_same() {
+        let (_origin, clone) = clone_with_branches("branches-one");
+        let cwd = clone.0.to_str().unwrap();
+        assert_eq!(review_branches(cwd).unwrap(), the_old_branches(cwd));
+        assert!(review_branches(cwd).unwrap().contains(&"origin/feat/remote-only".to_string()));
+    }
+
+    #[test]
+    fn the_base_is_origin_s_main_branch_when_origin_has_it_and_the_branch_otherwise() {
+        let (_origin, clone) = clone_with_branches("base-one");
+        let cwd = clone.0.to_str().unwrap();
+        let branch = default_branch(cwd);
+        assert_eq!(review_base(cwd), format!("origin/{branch}"));
+
+        let alone = repo("base-alone");
+        commit_file(&alone.0, "base\n", "base");
+        let alone_cwd = alone.0.to_str().unwrap();
+        assert_eq!(review_base(alone_cwd), default_branch(alone_cwd));
+    }
+
+    #[test]
+    fn a_folder_that_is_not_a_repo_has_no_branches() {
+        assert!(review_branches("/no/such/repo").is_err());
+    }
 }
 
 #[cfg(test)]

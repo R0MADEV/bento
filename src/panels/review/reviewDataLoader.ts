@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { open as pickFolder } from '@tauri-apps/plugin-dialog'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
-import { loadPatchFiles } from '../../core/git/diffStats'
+import { loadPatchFiles, type DiffFiles } from '../../core/git/diffStats'
 import { diffGit } from '../diff/diffGitClient'
 import { reviewT } from './i18n'
 import { renderMarkdown } from '../../core/notes/renderMarkdown'
@@ -103,6 +103,22 @@ function ciStateOf(report: { total: number; failed: number; pending: number }): 
   return 'success'
 }
 
+const decMap: Record<string, { text: string; cls: string }> = {
+  APPROVED: { text: '✓ Approved', cls: 'review-decision--approved' },
+  CHANGES_REQUESTED: { text: '✗ Changes requested', cls: 'review-decision--changes' },
+  REVIEW_REQUIRED: { text: '? Review required', cls: 'review-decision--required' },
+}
+
+interface BranchPr {
+  number: number; title: string; url: string; body: string; state?: string; mergedAt?: string | null
+  statusCheckRollup: StatusRollupEntry[]
+  reviewDecision: string | null
+}
+
+// A branch's PR, kept for a few seconds: going back and forth between two
+// branches asked GitHub again each time.
+const PR_KEPT_MS = 10_000
+
 const REPO_KEY = 'bento.review.repo'
 const BASE_KEY = 'bento.review.base'
 
@@ -110,6 +126,16 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
   const { filterBar, diffSearchInput, diffView, prMetaEl, prBodyEl, discussionEl, commentBar, branchInput, viewedCounterEl, commentNavWrap, commentInput, approveBtn, requestChangesBtn } = dom
 
   const ghBranch = (b: string): string => b.replace(/^[^/]+\//, '')
+
+  const prsKept = new Map<string, { at: number; pr: BranchPr | null }>()
+  const branchPr = async (repoPath: string, branch: string): Promise<BranchPr | null> => {
+    const key = `${repoPath}\0${branch}`
+    const kept = prsKept.get(key)
+    if (kept && Date.now() - kept.at < PR_KEPT_MS) return kept.pr
+    const pr = await invoke<BranchPr | null>('gh_pr_view_branch', { path: repoPath, branch })
+    prsKept.set(key, { at: Date.now(), pr })
+    return pr
+  }
 
   /// The comments whose thread GitHub considers resolved.
   /// The core says which (`bento_review::threads::resolved_comment_ids`).
@@ -123,41 +149,46 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
   const loadExistingComments = async (): Promise<void> => {
     if (state.getCurrentPrNumber() === null) { state.setExistingComments([]); return }
     try {
-      const raw = await invoke<GhComment[]>('gh_pr_list_comments', { path: state.getRepoPath(), prNumber: state.getCurrentPrNumber() })
+      // GitHub says which are resolved, per conversation: it's its mark and
+      // the whole team sees it. Asked together with the comments.
+      const [raw, resolved] = await Promise.all([
+        invoke<GhComment[]>('gh_pr_list_comments', { path: state.getRepoPath(), prNumber: state.getCurrentPrNumber() }),
+        resolvedCommentIds(),
+      ])
       // Drawn under the line the core anchors them to: one on code that
       // changed since keeps the line it was written on.
       const anchored = raw.map(c => ({ ...c, line: c.anchor ?? c.line }))
       state.setExistingComments(anchored.filter(c => c.line != null))
-      // GitHub says which are resolved, per conversation: it's its mark and
-      // the whole team sees it.
-      state.setResolvedComments(await resolvedCommentIds())
+      state.setResolvedComments(resolved)
     } catch { state.setExistingComments([]) }
   }
 
   // ── Load diff ─────────────────────────────────────────────────────────────
-  // The diff being reviewed, as git (or GitHub, for a merged PR) has it now.
-  const fetchDiff = async (): Promise<string> => {
+  // The diff being reviewed, as git (or GitHub, for a merged PR) has it now,
+  // already cut into its files by the core: it no longer comes here whole to
+  // be sent back to be cut.
+  const fetchDiff = async (): Promise<DiffFiles> => {
     const repoPath = state.getRepoPath()
     const baseBranch = state.getBaseBranch()
     const selectedBranch = state.getSelectedBranch()
-    let raw = selectedBranch === state.getActiveLocalBranch()
-      ? await diffGit.reviewWorktreeDiff(repoPath, baseBranch)
-      : await invoke<string>('git_ref_diff', { path: repoPath, base: baseBranch, target: selectedBranch })
-    if (!raw.trim() && state.getCurrentPrState() === 'MERGED' && state.getCurrentPrNumber() !== null) {
-      const prDiff = await invoke<string>('gh_pr_diff_number', { path: repoPath, prNumber: state.getCurrentPrNumber() }).catch(() => '')
-      if (prDiff.trim()) raw = prDiff
-    }
-    return raw
+    const diff = selectedBranch === state.getActiveLocalBranch()
+      ? await invoke<DiffFiles>('git_review_worktree_diff_files', { path: repoPath, base: baseBranch })
+      : await invoke<DiffFiles>('git_ref_diff_files', { path: repoPath, base: baseBranch, target: selectedBranch })
+    const isMergedWithoutDiff = diff.files.length === 0 && state.getCurrentPrState() === 'MERGED' && state.getCurrentPrNumber() !== null
+    if (!isMergedWithoutDiff) return diff
+    const prDiff = await invoke<string>('gh_pr_diff_number', { path: repoPath, prNumber: state.getCurrentPrNumber() }).catch(() => '')
+    if (!prDiff.trim()) return diff
+    return { hash: `pr:${prDiff}`, files: await loadPatchFiles(prDiff) }
   }
 
-  const showDiff = async (raw: string): Promise<void> => {
-    if (!raw.trim()) {
+  const showDiff = async ({ files }: DiffFiles): Promise<void> => {
+    if (files.length === 0) {
       state.setTotalFiles(0); state.setLastFiles([]); state.updateViewedCounter()
       diffView.replaceChildren(Object.assign(document.createElement('div'), { className: 'review-no-changes', textContent: describeReviewNoBranchChanges(state.getCurrentPrState(), state.getBaseBranch()) }))
       return
     }
     // Cut, counted and stated by the core, as the CLI lists them.
-    const lastFiles = (await loadPatchFiles(raw)) as ReviewChangeFile[]
+    const lastFiles = files as ReviewChangeFile[]
     state.setLastFiles(lastFiles)
     state.setTotalFiles(lastFiles.length)
     // Before painting: the "already reviewed" checkboxes come from this, and now
@@ -176,9 +207,9 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
     state.setFileTypeFilter('all')
     diffView.replaceChildren(Object.assign(document.createElement('div'), { className: 'review-loading', textContent: reviewT('loading') }))
     try {
-      const raw = await fetchDiff()
-      shownDiff = raw
-      await showDiff(raw)
+      const diff = await fetchDiff()
+      shownDiff = diff.hash
+      await showDiff(diff)
     } catch (e) {
       shownDiff = null
       diffView.replaceChildren(Object.assign(document.createElement('div'), { className: 'review-error', textContent: String(e) }))
@@ -193,13 +224,47 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
     if (refreshing) return
     refreshing = true
     try {
-      const raw = await fetchDiff()
-      if (raw === shownDiff) return
-      shownDiff = raw
-      await showDiff(raw)
+      const diff = await fetchDiff()
+      if (diff.hash === shownDiff) return
+      shownDiff = diff.hash
+      await showDiff(diff)
     } catch { /* the last diff stays on screen */ } finally {
       refreshing = false
     }
+  }
+
+  // ── Discussion thread — loaded separately so a failure doesn't break PR info ──
+  const loadDiscussion = (repoPath: string, prNumber: number): void => {
+    const myDiscSeq = state.nextDiscSeq()
+    // Which entries show and in what order is the core's
+    // (`bento_review::pr_discussion`), as for the CLI and the phone.
+    invoke<DiscussionEntry[]>('gh_pr_conversation', { path: repoPath, prNumber })
+      .then(discItems => {
+        if (state.getDiscSeq() !== myDiscSeq) return // newer loadPrInfo started
+        if (discItems.length === 0) return
+        const hdr = Object.assign(document.createElement('div'), {
+          className: 'review-discussion-header',
+          textContent: reviewT('discussionCount', { count: discItems.length }),
+        })
+        const messages: HTMLElement[] = []
+        for (const item of discItems) {
+          const msg = document.createElement('div')
+          msg.className = 'review-discussion-item'
+          const meta = document.createElement('div')
+          meta.className = 'review-discussion-meta'
+          meta.append(Object.assign(document.createElement('span'), { className: 'review-comment-author', textContent: item.author }))
+          const decision = item.decision ? decMap[item.decision] : undefined
+          if (decision) meta.append(Object.assign(document.createElement('span'), { className: `review-decision ${decision.cls} review-decision--sm`, textContent: decision.text }))
+          if (item.time) meta.append(Object.assign(document.createElement('span'), { className: 'review-comment-time', textContent: relativeTime(item.time) }))
+          const bodyDiv = Object.assign(document.createElement('div'), { className: 'review-discussion-body' })
+          bodyDiv.innerHTML = renderMarkdown(item.body)
+          msg.append(meta, bodyDiv)
+          messages.push(msg)
+        }
+        discussionEl.replaceChildren(hdr, ...messages)
+        discussionEl.classList.remove('hidden')
+      })
+      .catch(() => { /* discussion unavailable, PR info unaffected */ })
   }
 
   // ── Load PR info ──────────────────────────────────────────────────────────
@@ -212,17 +277,17 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
     state.setLastChecks(null)
     try {
       const repoPath = state.getRepoPath()
-      const pr = await invoke<{
-        number: number; title: string; url: string; body: string; state?: string; mergedAt?: string | null
-        statusCheckRollup: StatusRollupEntry[]
-        reviewDecision: string | null
-      } | null>('gh_pr_view_branch', { path: repoPath, branch: ghBranch(state.getSelectedBranch()) })
+      const pr = await branchPr(repoPath, ghBranch(state.getSelectedBranch()))
       if (state.getPrInfoSeq() !== myPrSeq) return
       if (pr) {
         state.setCurrentPrNumber(pr.number)
         state.setCurrentPrTitle(pr.title)
         state.setCurrentPrBody(pr.body ?? '')
         state.setCurrentPrState(pr.state ?? null)
+        // The comments, their resolved marks and the conversation are asked
+        // now, together with the check report, not one after the other.
+        const comments = loadExistingComments()
+        loadDiscussion(repoPath, pr.number)
         const statusRollup = pr.statusCheckRollup ?? []
         const link = Object.assign(document.createElement('a'), { className: 'review-pr-link', textContent: reviewT('prTitle', { number: pr.number, title: pr.title }), href: '#' })
         link.addEventListener('click', e => { e.preventDefault(); openUrl(pr.url).catch(() => {}) })
@@ -246,11 +311,6 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
           prMetaEl.append(ciEl)
         }
 
-        const decMap: Record<string, { text: string; cls: string }> = {
-          APPROVED: { text: '✓ Approved', cls: 'review-decision--approved' },
-          CHANGES_REQUESTED: { text: '✗ Changes requested', cls: 'review-decision--changes' },
-          REVIEW_REQUIRED: { text: '? Review required', cls: 'review-decision--required' },
-        }
         const dec = pr.reviewDecision ? decMap[pr.reviewDecision] : null
         if (dec) prMetaEl.append(Object.assign(document.createElement('span'), { className: `review-decision ${dec.cls}`, textContent: dec.text }))
 
@@ -259,39 +319,8 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
           prBodyEl.classList.remove('hidden')
         }
         commentBar.classList.remove('hidden')
-        await loadExistingComments()
+        await comments
 
-        // ── Discussion thread — loaded separately so a failure doesn't break PR info ──
-        const myDiscSeq = state.nextDiscSeq()
-        // Which entries show and in what order is the core's
-        // (`bento_review::pr_discussion`), as for the CLI and the phone.
-        invoke<DiscussionEntry[]>('gh_pr_conversation', { path: repoPath, prNumber: pr.number })
-          .then(discItems => {
-            if (state.getDiscSeq() !== myDiscSeq) return // newer loadPrInfo started
-            if (discItems.length === 0) return
-            const hdr = Object.assign(document.createElement('div'), {
-              className: 'review-discussion-header',
-              textContent: reviewT('discussionCount', { count: discItems.length }),
-            })
-            const messages: HTMLElement[] = []
-            for (const item of discItems) {
-              const msg = document.createElement('div')
-              msg.className = 'review-discussion-item'
-              const meta = document.createElement('div')
-              meta.className = 'review-discussion-meta'
-              meta.append(Object.assign(document.createElement('span'), { className: 'review-comment-author', textContent: item.author }))
-              const decision = item.decision ? decMap[item.decision] : undefined
-              if (decision) meta.append(Object.assign(document.createElement('span'), { className: `review-decision ${decision.cls} review-decision--sm`, textContent: decision.text }))
-              if (item.time) meta.append(Object.assign(document.createElement('span'), { className: 'review-comment-time', textContent: relativeTime(item.time) }))
-              const bodyDiv = Object.assign(document.createElement('div'), { className: 'review-discussion-body' })
-              bodyDiv.innerHTML = renderMarkdown(item.body)
-              msg.append(meta, bodyDiv)
-              messages.push(msg)
-            }
-            discussionEl.replaceChildren(hdr, ...messages)
-            discussionEl.classList.remove('hidden')
-          })
-          .catch(() => { /* discussion unavailable, PR info unaffected */ })
 
         if (state.getSidebarMode() === 'prs') state.renderPrList()
       }
@@ -326,6 +355,8 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
       await invoke<string>('gh_pr_submit_review', { path: state.getRepoPath(), prNumber: currentPrNumber, event, body })
       commentInput.value = ''
       state.showCommentStatus(reviewT('reviewSubmitted'))
+      // What was just sent changes the PR: it is asked for afresh.
+      prsKept.clear()
       await loadPrInfo()
       state.injectExistingComments()
     } catch (e) {

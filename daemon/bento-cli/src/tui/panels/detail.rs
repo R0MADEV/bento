@@ -3,10 +3,10 @@
 //! files with what is picked, found and gone to marked; on Docker and Notes,
 //! the detail. Apart from `panels.rs` to keep it in budget.
 
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
-use super::{docker_tab, Panel};
+use super::Panel;
 use crate::tui::code_search::{self, CodeSearch};
 use crate::tui::tasks::TasksState;
 use crate::tui::nav::Tab;
@@ -24,45 +24,101 @@ fn remembered_as(tab: Tab) -> Option<&'static str> {
 
 /// The furthest `lines`, wrapped `width` wide, scroll in `height` rows.
 pub(super) fn end_of(lines: &[Line<'static>], width: u16, height: u16) -> usize {
-    let wrapped = Paragraph::new(lines.to_vec()).wrap(Wrap { trim: false }).line_count(width);
+    let wrapped = Paragraph::new(borrowed(lines)).wrap(Wrap { trim: false }).line_count(width);
     wrapped.saturating_sub(usize::from(height))
 }
 
+/// `lines` borrowing their text, to draw or measure them without copying
+/// every line of a log.
+pub(super) fn borrowed<'a>(lines: &'a [Line<'static>]) -> Vec<Line<'a>> {
+    let mut shown = Vec::with_capacity(lines.len());
+    for line in lines {
+        let mut spans = Vec::with_capacity(line.spans.len());
+        for span in &line.spans {
+            spans.push(Span::styled(span.content.as_ref(), span.style));
+        }
+        shown.push(Line { spans, style: line.style, alignment: line.alignment });
+    }
+    shown
+}
+
+/// (revision, width, height) and the end measured for them.
+type Measured = ((u64, u16, u16), usize);
+
+/// The Docker or Notes detail, and how far it scrolls as last measured. A
+/// live log is measured on every frame and after every batch, and each
+/// measure wrapped a copy of all its lines.
+#[derive(Default)]
+pub(super) struct Detail {
+    lines: Vec<Line<'static>>,
+    revision: u64,
+    end: std::cell::Cell<Option<Measured>>,
+    /// How many times it was measured, for the tests.
+    measured: std::cell::Cell<usize>,
+}
+
+impl Detail {
+    pub(super) fn set(&mut self, lines: Vec<Line<'static>>) {
+        self.lines = lines;
+        self.revision += 1;
+    }
+
+    pub(super) fn lines(&self) -> &[Line<'static>] {
+        &self.lines
+    }
+
+    /// The furthest it scrolls, `width` by `height`: measured again only
+    /// when the lines or the size changed.
+    pub(super) fn end(&self, width: u16, height: u16) -> usize {
+        let key = (self.revision, width, height);
+        if let Some((measured_for, end)) = self.end.get() {
+            if measured_for == key {
+                return end;
+            }
+        }
+        self.measured.set(self.measured.get() + 1);
+        let end = end_of(&self.lines, width, height);
+        self.end.set(Some((key, end)));
+        end
+    }
+}
+
 impl Panel {
-    /// Reads the selected row's detail, or follows it when it is a live log.
+    /// Reads the selected row's detail. A task's dock, a live log or a
+    /// container's logs are fetched once the row stays picked (`settled`):
+    /// each fetched on the way made a held arrow lag behind.
     pub(super) async fn load_detail(&mut self) {
         let selected = self.selected().map(|entry| entry.key.clone());
         if let (Some(tasks), Some(path)) = (&mut self.tasks, &selected) {
             tasks.start_changes(path);
-            tasks.dock.show(path).await;
+            // Another task's terminal is not shown under this one meanwhile.
+            if !tasks.dock.is_on(path) {
+                tasks.dock.let_go();
+            }
+            self.settle.want(path.clone(), std::time::Instant::now());
             return;
         }
         if self.jira_detail() {
             return;
         }
         let Some(entry) = self.selected() else {
-            self.detail.clear();
+            self.detail.set(Vec::new());
+            self.settle.forget();
             return;
         };
-        if self.tab == Tab::Docker && self.docker.following {
+        if self.tab == Tab::Docker {
             let container = entry.key.clone();
-            self.follow_log(&container);
+            self.settle.want(container, std::time::Instant::now());
             return;
         }
-        let answer = match self.tab {
-            Tab::Docker => docker_tab::logs(&entry.key, self.docker.errors_only).await,
-            _ => Ok(listing::note::lines(entry.body.as_deref().unwrap_or_default())),
-        };
-        match answer {
-            Ok(lines) => self.detail_arrived(lines),
-            Err(error) => self.status = error.to_string(),
-        }
+        let lines = listing::note::lines(entry.body.as_deref().unwrap_or_default());
+        self.detail_arrived(lines);
     }
 
     /// A row's detail arrived: kept as the tab's pick for the next run, and
     /// a container's logs shown from their newest line, as a log is read.
     pub(super) fn detail_arrived(&mut self, lines: Vec<Line<'static>>) {
-        self.detail = lines;
+        self.detail.set(lines);
         if self.tab == Tab::Docker {
             self.browser.scroll = u16::MAX;
         }
@@ -76,23 +132,25 @@ impl Panel {
     /// still there. Read before the list arrives: its first row, picked
     /// meanwhile, is kept as the pick too.
     pub(super) async fn first_read(&mut self) {
-        let remembered = remembered_as(self.tab).and_then(remembered::picked);
-        self.refresh(true).await;
-        if let Some(key) = remembered {
-            self.browser.selected = listing::reselect(&self.entries, Some(&key), self.browser.selected);
+        // Docker and Notes are read off the loop, landing on that row.
+        if super::listed::lists_off_loop(self.tab) {
+            self.wanted = remembered_as(self.tab).and_then(remembered::picked);
+            self.start_listing();
+            return;
         }
+        self.refresh(true).await;
         self.load_detail().await;
     }
 
     /// How far the Docker or Notes detail scrolls, as last laid out.
     pub(super) fn detail_end(&self) -> u16 {
         let (width, height) = self.pane.get();
-        u16::try_from(end_of(&self.detail, width, height)).unwrap_or(u16::MAX)
+        u16::try_from(self.detail.end(width, height)).unwrap_or(u16::MAX)
     }
 
     /// The pane's lines `width` by `height`, and how far they are scrolled
     /// when they are the whole of them.
-    pub(super) fn detail_lines(&self, width: u16, height: u16, focus_changes: bool) -> (Vec<Line<'static>>, u16) {
+    pub(super) fn detail_lines(&self, width: u16, height: u16, focus_changes: bool) -> (Vec<Line<'_>>, u16) {
         if self.help {
             return (crate::tui::shortcuts::lines(self.place(focus_changes)), 0);
         }
@@ -122,7 +180,7 @@ impl Panel {
                 (lines, 0)
             }
             // Docker's logs open on their end, which is only known here.
-            None => (self.detail.clone(), self.browser.scroll.min(self.detail_end())),
+            None => (borrowed(self.detail.lines()), self.browser.scroll.min(self.detail_end())),
         }
     }
 }
@@ -130,6 +188,29 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_end_is_measured_once_until_the_lines_or_the_size_change() {
+        let mut detail = Detail::default();
+        detail.set(vec![Line::raw("a".repeat(25)), Line::raw("b"), Line::raw("c")]);
+        assert_eq!(detail.end(10, 2), 3);
+        assert_eq!(detail.end(10, 2), 3);
+        assert_eq!(detail.measured.get(), 1, "drawn again, it is not measured again");
+        assert_eq!(detail.end(40, 2), 1);
+        detail.set(vec![Line::raw("d")]);
+        assert_eq!(detail.end(40, 2), 0);
+        assert_eq!(detail.measured.get(), 3);
+    }
+
+    #[test]
+    fn borrowed_lines_keep_their_text_and_style() {
+        use ratatui::style::{Color, Style};
+        use ratatui::text::Span;
+        let lines = vec![Line::from(vec![Span::styled(String::from("err"), Style::new().fg(Color::Red)), Span::raw(String::from(" boom"))])];
+        let shown = borrowed(&lines);
+        assert_eq!(shown, lines);
+        assert!(matches!(shown[0].spans[0].content, std::borrow::Cow::Borrowed(_)), "the text is not copied");
+    }
 
     #[test]
     fn the_end_counts_long_lines_as_the_rows_they_wrap_to() {

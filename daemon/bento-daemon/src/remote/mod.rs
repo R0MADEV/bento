@@ -244,6 +244,8 @@ pub(super) fn router(state: Arc<RemoteState>) -> Router {
             .route("/api/review/file", get(review_file_handler))
             .route("/api/review/prs", get(review_prs_handler))
             .route("/api/review/pr/diff", get(review_pr_diff_handler))
+            // Already numbered: the page doesn't post the diff back to be numbered.
+            .route("/api/review/pr/diff_lines", get(review::pr_diff_lines_handler))
             // The page sends a diff it already has; a whole PR can pass axum's 2 MB default.
             .route("/api/review/diff/lines", post(diff_lines_handler).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
             .route("/api/review/diff/split", post(diff_split_handler).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))

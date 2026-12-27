@@ -272,18 +272,26 @@ pub fn list_files_of(cwd: &str, base: &str, branch: Option<&str>) -> Result<Vec<
         return Err("unsafe base".into());
     }
     check_repo(cwd)?;
+    // The calls are independent: asked side by side, not one after another.
     let Some(branch) = branch else {
-        let name_status = git_cmd(cwd, &["diff", "--name-status", base])?;
-        let numstat = git_cmd(cwd, &["diff", "--numstat", base]).unwrap_or_default();
-        return Ok(build_file_list(&name_status, &numstat, &untracked_files(cwd)));
+        let (name_status, (numstat, untracked)) = std::thread::scope(|scope| {
+            let numstat = scope.spawn(|| git_cmd(cwd, &["diff", "--numstat", base]).unwrap_or_default());
+            let untracked = scope.spawn(|| untracked_files(cwd));
+            let name_status = git_cmd(cwd, &["diff", "--name-status", base]);
+            (name_status, (numstat.join().unwrap_or_default(), untracked.join().unwrap_or_default()))
+        });
+        return Ok(build_file_list(&name_status?, &numstat, &untracked));
     };
     if !is_safe_branch(branch) {
         return Err("rama inválida".into());
     }
     let range = format!("{base}...{branch}");
-    let name_status = git_cmd(cwd, &["diff", "--name-status", &range])?;
-    let numstat = git_cmd(cwd, &["diff", "--numstat", &range]).unwrap_or_default();
-    Ok(build_file_list(&name_status, &numstat, &[]))
+    let (name_status, numstat) = std::thread::scope(|scope| {
+        let numstat = scope.spawn(|| git_cmd(cwd, &["diff", "--numstat", &range]).unwrap_or_default());
+        let name_status = git_cmd(cwd, &["diff", "--name-status", &range]);
+        (name_status, numstat.join().unwrap_or_default())
+    });
+    Ok(build_file_list(&name_status?, &numstat, &[]))
 }
 
 /// The whole change under review: a branch against `base` (committed work

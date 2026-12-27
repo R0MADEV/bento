@@ -1,6 +1,7 @@
 //! The review commands the app exposes: checkpoints and prompts. The logic
 //! lives in the shared `bento-review` crate.
 
+pub mod diff_files;
 pub mod run;
 
 #[tauri::command]
@@ -20,7 +21,7 @@ pub fn review_checkpoint_get(
 
 /// Whether `branch` moved on from the `commit` a saved review was made
 /// against (`bento_review::checkpoints::moved_on_since`, every client's rule).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn review_moved_on(cwd: String, branch: String, commit: String) -> bool {
     bento_review::checkpoints::moved_on_since(&cwd, &branch, Some(&commit))
 }
@@ -114,14 +115,14 @@ pub fn review_viewed_set(cwd: String, base: String, paths: Vec<String>) -> Resul
 
 /// A PR's conversations with their resolved mark, GitHub's own: the whole
 /// team sees it, unlike a note each client keeps to itself.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn review_pr_threads(cwd: String, pr: u64) -> Result<serde_json::Value, String> {
     bento_review::threads::review_threads(&cwd, pr)
 }
 
 /// Resolves a comment's conversation, or reopens it. By the comment, which
 /// is what the panel knows: GitHub resolves threads, not comments.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn review_pr_thread_resolve(cwd: String, pr: u64, comment_id: u64, resolved: bool) -> Result<(), String> {
     let threads = bento_review::threads::review_threads(&cwd, pr)?;
     let thread = bento_review::threads::thread_of(&threads, comment_id)
@@ -129,14 +130,14 @@ pub fn review_pr_thread_resolve(cwd: String, pr: u64, comment_id: u64, resolved:
     bento_review::threads::set_thread_resolved(&cwd, &thread, resolved)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn review_checkpoints_list(cwd: String) -> Vec<bento_review::checkpoints::CheckpointMeta> {
     bento_review::checkpoints::list_checkpoint_metas(&cwd)
 }
 
 /// Naming the run is what makes this reach a review saved today: every client
 /// stamps one, and without it only the runless entry was ever removed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn review_checkpoint_delete(cwd: String, base: String, run_id: Option<String>) -> Result<(), String> {
     bento_review::checkpoints::delete_checkpoint(&cwd, &base, run_id.as_deref())
 }

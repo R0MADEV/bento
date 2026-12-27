@@ -118,7 +118,7 @@ fn log_container(args: &[String]) -> Option<&String> {
 /// Prints a container's log as it is written, until it stops or Ctrl+C.
 async fn follow(container: &str, tail: u32) -> std::io::Result<()> {
     let (tx, mut lines) = tokio::sync::mpsc::channel(256);
-    let _follow = bento_docker::log_follow::container(container, tail, move |line| tx.blocking_send(line).is_ok()).map_err(std::io::Error::other)?;
+    let _follow = bento_docker::log_follow::container(container, tail, bento_docker::log_follow::one_by_one(move |line| tx.blocking_send(line).is_ok())).map_err(std::io::Error::other)?;
     while let Some(line) = lines.recv().await {
         print_text(&format!("{}\n", line.text));
     }

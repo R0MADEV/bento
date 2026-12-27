@@ -37,7 +37,9 @@ impl ReviewState {
     /// What the status filter and the search let through, by the core's rule
     /// (`bento_review::file_filter`), the one the desktop and the phone use.
     fn filtered_files(&self) -> file_filter::FilteredFiles {
-        file_filter::filter(&self.filter_input(), self.file_filter, &self.file_search)
+        let filter = format!("{:?}", self.file_filter);
+        let mark = super::filter_memo::mark(&self.files, &self.inline_comments, &filter, &self.file_search);
+        self.filter_memo.borrow_mut().get(mark, || file_filter::filter(&self.filter_input(), self.file_filter, &self.file_search))
     }
 
     /// The files as the filters see them: their status, their path, and

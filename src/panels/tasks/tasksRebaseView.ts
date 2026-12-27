@@ -14,7 +14,7 @@ import { buildSubHead, showDetail } from './tasksPanelHelpers'
 import { buildDiffView, showChanges } from './tasksDiffView'
 import { load } from './tasksLifecycle'
 import { note } from './tasksPanelHelpers'
-import { commitDraftIn, shouldRedraw } from './diffRedraw'
+import { commitDraftIn, isPicking, shouldRedraw, swapKeepingPlace } from './diffRedraw'
 
 // ---- detail: interactive rebase ----
 
@@ -276,9 +276,10 @@ export function showRebasePaused(ctx: TasksPanelCtx, wt: Worktree, st: RebaseSta
         .then(async raw => {
           const isFirst = shown === null
           if (!isFirst && !shouldRedraw(shown ?? '', raw, commitDraftIn(diffWrap, subject))) return
+          if (!isFirst && isPicking(diffWrap)) return
           const files = await loadWorktreeChanges(raw)
           shown = raw
-          diffWrap.replaceChildren(buildDiffView(ctx, raw, wt, { files, initAmend: true, initMessage: subject }))
+          swapKeepingPlace(diffWrap, buildDiffView(ctx, raw, wt, { files, initAmend: true, initMessage: subject }))
         })
         .catch(() => {})
         .finally(() => { refreshing = false })

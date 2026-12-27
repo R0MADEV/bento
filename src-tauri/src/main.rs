@@ -14,6 +14,7 @@ mod jira;
 mod locale;
 mod http;
 mod notes;
+mod off_main_thread;
 mod pty;
 mod review;
 mod scripts;
@@ -113,6 +114,8 @@ fn main() {
             http::http_fetch_base64,
             app_identifier,
             app::system_metrics::app_memory_usage,
+            app::frame_trace::frame_trace_enabled,
+            app::frame_trace::frame_trace_write,
             agent::start_agent,
             agent::cancel_agent,
             agent::sessions::agent_resume_line,
@@ -135,6 +138,9 @@ fn main() {
             review::review_file_tree,
             review::review_default_base,
             review::git_patch_files,
+            review::diff_files::git_diff_files,
+            review::diff_files::git_ref_diff_files,
+            review::diff_files::git_review_worktree_diff_files,
             review::review_resolved_comments,
             review::review_viewed_set,
             review::review_context_get,

@@ -5,7 +5,6 @@
 use crossterm::event::KeyEvent;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
 
 use super::terminal_keys::{key_event_to_bytes, paste_bytes};
 
@@ -79,15 +78,14 @@ impl Session {
     /// Subscribes to a terminal. With `claim` it also asks the terminal to take
     /// that size, which is what a client that is going to be used does.
     async fn open(id: &str, claim: Option<(u16, u16)>) -> std::io::Result<Self> {
-        let stream = TcpStream::connect(crate::addr()).await?;
+        let stream = bento_core::wire::connect(crate::addr()).await?;
         let (read_half, write_half) = stream.into_split();
 
         let (out_tx, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         let writer = tokio::spawn(async move {
             let mut write_half = write_half;
             while let Some(line) = out_rx.recv().await {
-                if write_half.write_all(line.as_bytes()).await.is_err() { break; }
-                if write_half.write_all(b"\n").await.is_err() { break; }
+                if write_half.write_all(&bento_core::wire::framed(&line)).await.is_err() { break; }
             }
         });
 

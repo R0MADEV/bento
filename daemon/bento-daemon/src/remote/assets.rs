@@ -24,6 +24,13 @@ const REVIEW_JS: &str = include_str!("web/review.js");
 const REVIEW_ASK_JS: &str = include_str!("web/review-ask.js");
 const REVIEW_RUN_JS: &str = include_str!("web/review-run.js");
 const REVIEW_PR_JS: &str = include_str!("web/review-pr.js");
+const FRAMES_JS: &str = include_str!("web/frames.js");
+// xterm, served from here: from a CDN a phone without internet (on the same
+// Wi-Fi as the Mac) had no terminal at all. The versions the desktop uses.
+const XTERM_JS: &str = include_str!("web/vendor/xterm.js");
+const XTERM_CSS: &str = include_str!("web/vendor/xterm.css");
+const XTERM_FIT_JS: &str = include_str!("web/vendor/xterm-addon-fit.js");
+const XTERM_SEARCH_JS: &str = include_str!("web/vendor/xterm-addon-search.js");
 
 /// The agent list, generated from `bento_review::agents` instead of
 /// written out again in the phone bundle. Built only once.
@@ -49,6 +56,11 @@ pub(super) fn routes() -> Router<Arc<RemoteState>> {
         .route("/review-run.js", get(|| asset("text/javascript", REVIEW_RUN_JS)))
         .route("/review-pr.js", get(|| asset("text/javascript", REVIEW_PR_JS)))
         .route("/agents.js", get(|| asset("text/javascript", agents_js())))
+        .route("/frames.js", get(|| asset("text/javascript", FRAMES_JS)))
+        .route("/vendor/xterm.js", get(|| asset("text/javascript", XTERM_JS)))
+        .route("/vendor/xterm.css", get(|| asset("text/css", XTERM_CSS)))
+        .route("/vendor/xterm-addon-fit.js", get(|| asset("text/javascript", XTERM_FIT_JS)))
+        .route("/vendor/xterm-addon-search.js", get(|| asset("text/javascript", XTERM_SEARCH_JS)))
 }
 
 async fn index(State(state): State<Arc<RemoteState>>, Query(auth): Query<Auth>) -> impl IntoResponse {
@@ -91,6 +103,18 @@ mod tests {
             );
         }
         assert!(!REVIEW_RUN_JS.contains("const AGENT_LABELS={claude:"));
+    }
+
+    /// xterm came from unpkg: a slow first load on a phone's network, and no
+    /// terminal at all without internet, even on the same Wi-Fi as the Mac.
+    #[test]
+    fn the_terminal_library_is_served_by_the_daemon_itself() {
+        assert!(!MOBILE_HTML.contains("unpkg.com"));
+        assert!(MOBILE_HTML.contains(r#"src="/vendor/xterm.js""#));
+        assert!(MOBILE_HTML.contains(r#"src="/vendor/xterm-addon-fit.js""#));
+        assert!(MOBILE_HTML.contains(r#"src="/vendor/xterm-addon-search.js""#));
+        assert!(MOBILE_HTML.contains(r#"href="/vendor/xterm.css""#));
+        assert!(MOBILE_HTML.contains(r#"src="/frames.js""#));
     }
 
     #[test]

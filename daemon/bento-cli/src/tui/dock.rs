@@ -104,6 +104,11 @@ impl Dock {
         };
     }
 
+    /// Whether it is on the task at `path`.
+    pub(super) fn is_on(&self, path: &str) -> bool {
+        self.path == path
+    }
+
     /// Drops the connection to the shown terminal, not the terminal: `show`
     /// connects again.
     pub(super) fn let_go(&mut self) {

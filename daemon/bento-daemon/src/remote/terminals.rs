@@ -247,21 +247,30 @@ async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
         }
     }
 
+    let catching_up = manager.clone();
+    let lagged_id = id.clone();
     let outgoing = tokio::spawn(async move {
         let mut ping = tokio::time::interval(PING_EVERY);
+        // The event that ended the last merge, handled next.
+        let mut held = None;
         loop {
-            let event = tokio::select! {
-                event = rx.recv() => event,
-                _ = ping.tick() => {
-                    if sender.send(Message::Ping(Vec::new())).await.is_err() { break; }
-                    continue;
-                }
+            let event = match held.take() {
+                Some(event) => event,
+                None => tokio::select! {
+                    event = rx.recv() => event,
+                    _ = ping.tick() => {
+                        if sender.send(Message::Ping(Vec::new())).await.is_err() { break; }
+                        continue;
+                    }
+                },
             };
             match event {
                 Ok(PtyEvent::Resized { rows, cols }) => {
                     if sender.send(size_message(rows, cols)).await.is_err() { break; }
                 }
                 Ok(PtyEvent::Output(text)) => {
+                    let (text, next) = bento_core::gather::gather(text, &mut rx);
+                    held = next;
                     if sender.send(Message::Text(text)).await.is_err() { break; }
                 }
                 Ok(PtyEvent::TitleChanged(value)) => {
@@ -271,7 +280,17 @@ async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
                     let _ = sender.send(Message::Text(FromDaemon::Exit.text())).await;
                     break;
                 }
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                // Output went by without the phone: skipping it left a garbled
+                // screen until the next full repaint, so it gets a reset and
+                // the terminal as it is now.
+                // Once for all it missed: a fast program would otherwise lap
+                // it again while each catch-up was made.
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    held = None;
+                    rx = rx.resubscribe();
+                    let Some(text) = catching_up.catch_up(&lagged_id) else { break };
+                    if sender.send(Message::Text(text)).await.is_err() { break; }
+                }
                 Err(_) => break,
             }
         }
@@ -280,12 +299,6 @@ async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
     // The size this client asked for: typing takes it back when someone else
     // resized the terminal (`bento_core::pty::size_to_claim`).
     let mut own: Option<(u16, u16)> = None;
-    let type_in = |own: Option<(u16, u16)>, text: &str| {
-        if let Some((rows, cols)) = bento_core::size_to_claim(own, manager.size(&id)) {
-            let _ = manager.resize(&id, rows, cols);
-        }
-        let _ = manager.write(&id, text);
-    };
     // A phone that slept or lost its network says nothing more, not even to
     // the pings: after a while of that the bridge ends instead of holding the
     // terminal's output for it forever.
@@ -303,10 +316,10 @@ async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
                     own = Some((rows, cols));
                     let _ = manager.resize(&id, rows, cols);
                 }
-                None => type_in(own, &text),
+                None => type_in(&manager, &id, own, text).await,
             },
             Message::Binary(bytes) => {
-                if let Ok(text) = std::str::from_utf8(&bytes) { type_in(own, text); }
+                if let Ok(text) = String::from_utf8(bytes) { type_in(&manager, &id, own, text).await; }
             }
             Message::Close(_) => break,
             _ => {}
@@ -314,6 +327,17 @@ async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
     }
     outgoing.abort();
 }
+/// Types what the phone sent. The write waits on a blocking thread: a program
+/// that doesn't read its input would otherwise hold a runtime thread.
+async fn type_in(manager: &PtyManager, id: &str, own: Option<(u16, u16)>, text: String) {
+    if let Some((rows, cols)) = bento_core::size_to_claim(own, manager.size(id)) {
+        let _ = manager.resize(id, rows, cols);
+    }
+    let manager = manager.clone();
+    let id = id.to_string();
+    let _ = tokio::task::spawn_blocking(move || manager.write(&id, &text)).await;
+}
+
 // ── /api/fs/dirs ──────────────────────────────────────────────────────────────
 
 #[cfg(test)]

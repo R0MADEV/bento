@@ -8,7 +8,6 @@
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use bento_review::stream::{parse_ipc_line, IpcLine, StreamLine};
-use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
 pub(crate) enum ReviewEvent {
@@ -35,12 +34,12 @@ pub(crate) fn spawn_review_stream(body: Value) -> (mpsc::UnboundedReceiver<Revie
 }
 
 async fn run(body: Value, tx: mpsc::UnboundedSender<ReviewEvent>) {
-    let Ok(mut stream) = TcpStream::connect(crate::addr()).await else {
+    let Ok(mut stream) = bento_core::wire::connect(crate::addr()).await else {
         let _ = tx.send(ReviewEvent::Marker(StreamLine::Error(crate::i18n::t("no se pudo conectar al daemon").into())));
         let _ = tx.send(ReviewEvent::Done);
         return;
     };
-    if stream.write_all(body.to_string().as_bytes()).await.is_err() || stream.write_all(b"\n").await.is_err() {
+    if stream.write_all(&bento_core::wire::framed(&body.to_string())).await.is_err() {
         let _ = tx.send(ReviewEvent::Done);
         return;
     }

@@ -15,7 +15,10 @@ pub async fn serve(listener: TcpListener, manager: PtyManager, remote: RemoteCon
         // taken, or the descriptors ran out for a moment): leaving here would
         // end the daemon and every terminal with it.
         let socket = match listener.accept().await {
-            Ok((socket, _)) => socket,
+            Ok((socket, _)) => {
+                bento_core::wire::quick(&socket);
+                socket
+            }
             Err(error) => {
                 eprintln!("bento-daemon: accept failed: {error}");
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -40,9 +43,7 @@ pub(super) async fn handle_conn(socket: TcpStream, manager: PtyManager, remote: 
     let backlog = subscribed_backlog.clone();
     let writer = tokio::spawn(async move {
         while let Some(line) = out_rx.recv().await {
-            if write_half.write_all(line.as_bytes()).await.is_err()
-                || write_half.write_all(b"\n").await.is_err()
-            {
+            if write_half.write_all(&bento_core::wire::framed(&line)).await.is_err() {
                 break;
             }
             let written = line.len();

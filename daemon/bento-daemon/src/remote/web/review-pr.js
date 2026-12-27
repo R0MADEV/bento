@@ -27,10 +27,12 @@ async function openPR(number, title){
 
   // reset to Diff tab
   switchPRTab('diff');
-  // Conversations before the diff: they are painted under their line, so they
-  // have to be there when it's painted.
-  await loadPRThreads();
-  loadPRDiff();
+  prLineComments=[];prThreads=[];prResolved=new Set();
+  // The diff and its conversations at once: the diff is painted as soon as it
+  // comes, and each comment goes under its line when they arrive.
+  const diff=loadPRDiff();
+  const threads=loadPRThreads(number).then(()=>{if(currentPR===number)injectPRComments()});
+  await Promise.all([diff,threads]);
 }
 
 function closePRView(){
@@ -70,17 +72,22 @@ async function commentOnLine(anchor){
 let prLineComments=[];
 let prThreads=[];
 
-async function loadPRThreads(){
+// For `pr`: answers for a PR left meanwhile are dropped.
+async function loadPRThreads(pr){
   const dir=cwd();
-  const at=q+'&cwd='+encodeURIComponent(dir)+'&pr='+currentPR;
+  const at=q+'&cwd='+encodeURIComponent(dir)+'&pr='+pr;
   try{
     const [comments,threads,resolved]=await Promise.all([
       fetch('/api/review/pr/line_comments'+at).then(r=>r.ok?r.json():[]),
       fetch('/api/review/pr/threads'+at).then(r=>r.ok?r.json():[]),
       fetch('/api/review/pr/resolved'+at).then(r=>r.ok?r.json():[]),
     ]);
+    if(currentPR!==pr)return;
     prLineComments=comments;prThreads=threads;prResolved=new Set(resolved);
-  }catch(_){prLineComments=[];prThreads=[];prResolved=new Set()}
+  }catch(_){
+    if(currentPR!==pr)return;
+    prLineComments=[];prThreads=[];prResolved=new Set();
+  }
 }
 
 // Whether a comment's conversation is resolved, according to GitHub: the daemon
@@ -114,7 +121,7 @@ async function replyToComment(id){
       body:JSON.stringify({comment_id:id,body:body.trim()}),
     });
   }catch(_){}
-  await loadPRThreads();loadPRDiff();
+  await loadPRThreads(currentPR);injectPRComments();
 }
 
 async function toggleResolved(id){
@@ -125,52 +132,126 @@ async function toggleResolved(id){
       body:JSON.stringify({comment_id:id,resolved:!isResolved(id)}),
     });
   }catch(_){}
-  await loadPRThreads();loadPRDiff();
+  await loadPRThreads(currentPR);injectPRComments();
 }
 
-// The diff being viewed, to repaint it when switching view without asking
-// the daemon for it again.
-let prDiffText=null;
-// Each paint has its turn: if another one was requested while the rows were arriving
-// (switching view, another PR), the late one doesn't overwrite the new one.
+// The diff being viewed, as the daemon numbered it (`/api/review/pr/diff_lines`),
+// one group of lines or rows per file.
+let prDiffFiles=null;
+// Each fetch has its turn: one that answers after another was asked (switching
+// view, another PR) doesn't paint over it.
 let prDiffPaint=0;
+// The files painted at once; the rest when asked, or when scrolled near.
+const PR_FILES_AT_ONCE=5;
+
+// The file a line or a row of either view is in.
+function fileOf(item,split){
+  if(!split)return item.file||'';
+  const side=item.left||item.right;
+  return side?side.file||'':'';
+}
+
+function groupByFile(items,split){
+  const files=[];
+  let current=null;
+  for(const item of items){
+    const file=fileOf(item,split);
+    if(!current||current.file!==file){current={file,items:[]};files.push(current)}
+    current.items.push(item);
+  }
+  return files;
+}
 
 // What's commentable is marked here and not when painting the diff, which the
-// review and the PR share and only here is there a PR to comment on. Both views mark
-// with `data-line` what GitHub allows commenting on (in two columns, the right-hand
-// cell, which is the new file's); comments go under their row.
-async function paintPRDiff(text){
-  prDiffText=text;
-  const turn=++prDiffPaint;
-  const {html}=await diffHtml(text);
-  if(turn!==prDiffPaint)return;
-  const el=document.getElementById('rv-pr-diff-content');
-  el.innerHTML=html;
-
-  // Their line is the daemon's to say (`anchor`, `bento_review::pr::comment_line`).
-  const commentsOf=(file,line)=>prLineComments.filter(c=>c.path===file && c.anchor===line);
-  for(const row of el.querySelectorAll('[data-line]')){
+// review and the PR share and only here is there a PR to comment on. Both views
+// mark with `data-line` what GitHub allows commenting on (in two columns, the
+// right-hand cell, which is the new file's).
+function wireCommentable(scope){
+  for(const row of scope.querySelectorAll('[data-line]')){
     const anchor={file:row.dataset.file,line:parseInt(row.dataset.line,10)};
     row.classList.add('dl-commentable');
     row.onclick=()=>commentOnLine(anchor);
-    const mine=commentsOf(anchor.file,anchor.line);
+  }
+}
+
+// The conversations under their line, in what is painted of the diff. Called
+// again when they arrive or change, without painting the diff again. Their line
+// is the daemon's to say (`anchor`, `bento_review::pr::comment_line`).
+function injectPRComments(scope){
+  const el=scope||document.getElementById('rv-pr-diff-content');
+  if(!el)return;
+  for(const old of el.querySelectorAll('.pr-line-comment'))old.remove();
+  for(const row of el.querySelectorAll('[data-line]')){
+    const file=row.dataset.file,line=parseInt(row.dataset.line,10);
+    const mine=prLineComments.filter(c=>c.path===file && c.anchor===line);
     if(!mine.length)continue;
     const under=row.closest('.split-row')||row;
     under.insertAdjacentHTML('afterend',mine.map(commentRow).join(''));
   }
 }
 
+function showPRFile(index){
+  const section=document.querySelector('.pr-file[data-index="'+index+'"]');
+  if(!section||!prDiffFiles||section.dataset.painted)return;
+  const {files,split}=prDiffFiles;
+  const group=files[index];
+  section.dataset.painted='1';
+  section.innerHTML=split?renderSplitRows(group.items,group.file):renderLines(group.items,group.file);
+  wireCommentable(section);
+  injectPRComments(section);
+}
+
+let prFileWatcher=null;
+function watchPRFiles(el){
+  if(prFileWatcher)prFileWatcher.disconnect();
+  prFileWatcher=null;
+  if(typeof IntersectionObserver==='undefined')return;
+  prFileWatcher=new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      if(!entry.isIntersecting)continue;
+      prFileWatcher.unobserve(entry.target);
+      showPRFile(entry.target.dataset.index);
+    }
+  },{rootMargin:'800px'});
+  for(const section of el.querySelectorAll('.pr-file:not([data-painted])'))prFileWatcher.observe(section);
+}
+
+function paintPRDiff(items,split){
+  const files=groupByFile(items,split);
+  prDiffFiles={files,split};
+  const el=document.getElementById('rv-pr-diff-content');
+  let html='';
+  for(let index=0;index<files.length;index++){
+    const label=esc(files[index].file)+' · '+files[index].items.length+' líneas';
+    html+=`<div class="pr-file" data-index="${index}"><button class="pr-file-more" data-index="${index}">Mostrar ${label}</button></div>`;
+  }
+  el.innerHTML=html;
+  for(const more of el.querySelectorAll('.pr-file-more'))more.addEventListener('click',()=>showPRFile(more.dataset.index));
+  for(let index=0;index<Math.min(PR_FILES_AT_ONCE,files.length);index++)showPRFile(index);
+  watchPRFiles(el);
+}
+
 async function loadPRDiff(){
   const dir=cwd();
+  const pr=currentPR;
+  const split=splitView;
+  const turn=++prDiffPaint;
   const el=document.getElementById('rv-pr-diff-content');
   el.innerHTML='<span class="dl dl-ctx">Cargando diff&#8230;</span>';
-
+  const view=split?'&view=split':'';
   try{
-    const r=await fetch('/api/review/pr/diff'+q+'&cwd='+encodeURIComponent(dir)+'&pr='+currentPR);
-    const text=await r.text();
-    if(!r.ok){prDiffText=null;el.innerHTML=`<span class="dl dl-del">${esc(text)}</span>`;return}
-    paintPRDiff(text);
+    const r=await fetch('/api/review/pr/diff_lines'+q+'&cwd='+encodeURIComponent(dir)+'&pr='+pr+view);
+    if(!r.ok){
+      const error=await r.text();
+      if(turn!==prDiffPaint)return;
+      prDiffFiles=null;el.innerHTML=`<span class="dl dl-del">${esc(error)}</span>`;
+      return;
+    }
+    const items=await r.json();
+    if(turn!==prDiffPaint)return;
+    paintPRDiff(items,split);
   }catch(e){
+    if(turn!==prDiffPaint)return;
     el.innerHTML='<span class="dl dl-del">Error de conexión.</span>';
   }
 }

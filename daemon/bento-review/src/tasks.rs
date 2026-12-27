@@ -118,23 +118,34 @@ pub fn upstream_of(cwd: &str) -> Upstream {
     Upstream { name: Some(name.trim().to_string()), state: sync_state(ahead, behind).into(), ahead, behind }
 }
 
-fn status_of(cwd: &str) -> TaskStatus {
-    parse_status(&git_cmd(cwd, &["status", "--porcelain"]).unwrap_or_default())
-}
+/// How many tasks are read at once.
+const TASKS_AT_ONCE: usize = 8;
 
-/// The repo's tasks, each with what it has pending.
+/// The repo's tasks, each with what it has pending: one git per task
+/// (`task_state`), the tasks read side by side, in git's order.
 pub fn list(cwd: &str) -> Vec<Task> {
-    worktrees::list(cwd)
-        .into_iter()
-        .map(|WorktreeInfo { path, branch, head, is_main, .. }| Task {
-            status: status_of(&path),
-            upstream: upstream_of(&path),
-            path,
-            branch,
-            head,
-            is_main,
-        })
-        .collect()
+    let worktrees = worktrees::list(cwd);
+    let mut tasks = Vec::new();
+    for group in worktrees.chunks(TASKS_AT_ONCE) {
+        let states = std::thread::scope(|scope| {
+            let mut running = Vec::new();
+            for worktree in group {
+                running.push(scope.spawn(move || crate::task_state::task_state(&worktree.path)));
+            }
+            let mut states = Vec::new();
+            for handle in running {
+                states.push(handle.join().unwrap_or_default());
+            }
+            states
+        });
+        let mut states = states.into_iter();
+        for worktree in group {
+            let (status, upstream) = states.next().unwrap_or_default();
+            let WorktreeInfo { path, branch, head, is_main, .. } = worktree.clone();
+            tasks.push(Task { status, upstream, path, branch, head, is_main });
+        }
+    }
+    tasks
 }
 
 /// Creates a task: a new branch from `base` in its own worktree, next to the
@@ -261,6 +272,38 @@ pub fn push(cwd: &str, force: bool) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each task's state was asked one task after the other; they are asked
+    /// side by side now, and still come in git's order with their own state.
+    #[test]
+    fn every_task_comes_in_git_s_order_with_its_own_changes() {
+        let repo = crate::test_support::repo("tasks-order");
+        crate::test_support::commit_file(&repo.0, "base\n", "base");
+        let mut paths = vec![repo.0.clone()];
+        for index in 1..=5 {
+            let path = repo.0.with_file_name(format!("{}-t{index}", repo.0.file_name().unwrap().to_string_lossy()));
+            crate::test_support::run(&repo.0, &["worktree", "add", "-q", "-b", &format!("t{index}"), path.to_str().unwrap()]);
+            for file in 0..index {
+                std::fs::write(path.join(format!("new{file}.txt")), "x").unwrap();
+            }
+            paths.push(path);
+        }
+
+        let tasks = list(repo.0.to_str().unwrap());
+
+        let mut seen = Vec::new();
+        for task in &tasks {
+            seen.push((task.branch.clone().unwrap_or_default(), task.status.untracked));
+        }
+        let mut expected = vec![(crate::vcs::current_branch(repo.0.to_str().unwrap()).unwrap(), 0)];
+        for index in 1..=5u32 {
+            expected.push((format!("t{index}"), index));
+        }
+        assert_eq!(seen, expected);
+        for path in paths.iter().skip(1) {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
 
     #[test]
     fn status_counts_each_kind_of_change() {

@@ -167,9 +167,16 @@ pub async fn find_task_issue(branch: &str) -> Option<TaskIssue> {
     None
 }
 
+/// The HTTP client every Jira client uses: one connection pool, so a lookup
+/// reuses the TLS connection the one before it opened.
+fn shared_http() -> &'static reqwest::Client {
+    static HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    HTTP.get_or_init(reqwest::Client::new)
+}
+
 impl Client {
     pub fn new(account: Account) -> Self {
-        Client { account, http: reqwest::Client::new() }
+        Client { account, http: shared_http().clone() }
     }
 
     pub fn account(&self) -> &Account {
@@ -416,6 +423,13 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
+    /// A client per lookup opened a new TLS connection to Jira every time:
+    /// every task's issue paid the handshake again.
+    #[test]
+    fn every_client_shares_one_connection_pool() {
+        assert!(std::ptr::eq(super::shared_http(), super::shared_http()));
+    }
+
     #[test]
     fn no_query_is_the_account_s_open_issues() {
         assert_eq!(super::query_or_mine(None), super::MY_OPEN_ISSUES);

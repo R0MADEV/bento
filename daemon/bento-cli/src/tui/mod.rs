@@ -11,6 +11,7 @@ mod code_selection;
 mod delete_task;
 mod diff_view;
 mod dock;
+mod in_flight;
 mod drawer;
 mod listing;
 mod nav;
@@ -20,6 +21,7 @@ mod panels;
 mod review;
 mod rail;
 mod screen;
+mod settle;
 mod shortcuts;
 mod sidebar;
 mod switch;
@@ -74,7 +76,9 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
     let mut events = EventStream::new();
     let mut wheel = rail::Wheel::default();
     let mut mode = Mode::List;
-    let mut items = terminals::fetch_terminals().await.unwrap_or_default();
+    // Filled when the first listing lands (`listing`, below): the panel is
+    // drawn at once instead of waiting for the daemon to answer.
+    let mut items: Vec<terminals::TerminalInfo> = Vec::new();
     let mut selected: usize = 0;
     let mut refresh = tokio::time::interval(std::time::Duration::from_secs(2));
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
@@ -102,10 +106,24 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
     let mut profile: Option<usize> = None;
     let mut status = String::new();
 
-    // The selected terminal, shown live while browsing the list.
+    // The selected terminal, shown live while browsing the list, once its
+    // row stays picked: connecting to each row on the way made a held arrow
+    // lag. One that could not be reached is not tried again in a loop.
     let mut preview: Option<terminals::Preview> = None;
+    let mut preview_settle: settle::Settle<String> = settle::Settle::default();
+    let mut unreachable: Option<String> = None;
+    // The list read again on the tick, off the loop.
+    let mut listing: in_flight::InFlight<Vec<terminals::TerminalInfo>> = in_flight::InFlight::default();
+    listing.start(async { terminals::fetch_terminals().await.unwrap_or_default() });
+    // A rename is saved off the loop too; the list that comes back after the
+    // latest one is what is shown.
+    let mut renamed: in_flight::Latest<Vec<terminals::TerminalInfo>> = in_flight::Latest::default();
+    // False after an event that changed nothing on screen: the pointer
+    // moving reports every cell it crosses.
+    let mut redraw = true;
 
     loop {
+        let draw_now = std::mem::replace(&mut redraw, true);
         if !matches!(mode, Mode::List) {
             preview = None;
         }
@@ -113,15 +131,19 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
             Mode::List => {
                 // Choosing a row shows that terminal as it is right now, like
                 // the app does; Enter is only needed to type in it.
-                let wanted = items.get(selected).map(|item| item.pty_id.as_str());
-                let is_showing_it = preview.as_ref().map(|shown| shown.pty_id.as_str()) == wanted;
-                if !is_showing_it {
-                    preview = match wanted {
-                        Some(pty_id) => terminals::Preview::open(pty_id).await,
-                        None => None,
-                    };
+                let wanted = items.get(selected).map(|item| item.pty_id.clone());
+                let is_showing_it = preview.as_ref().map(|shown| &shown.pty_id) == wanted.as_ref();
+                match &wanted {
+                    None => {
+                        preview = None;
+                        preview_settle.forget();
+                    }
+                    Some(pty_id) if !is_showing_it && unreachable.as_ref() != Some(pty_id) => preview_settle.want(pty_id.clone(), std::time::Instant::now()),
+                    Some(_) => {}
                 }
-                terminal.draw(|f| {
+                // Another row's terminal is not shown under this one meanwhile.
+                let shown = preview.as_ref().filter(|_| is_showing_it).map(|shown| &shown.screen);
+                if draw_now { terminal.draw(|f| {
                     nav::draw(f, f.area(), Tab::Terminals);
                     terminals::draw_list(
                         f, nav::panel_area(f.area()), &items, selected, sidebar_width, &status,
@@ -129,16 +151,27 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             profile: profile.map(|index| profiles[index].name.as_str()),
                             resizing,
                             renaming: renaming.as_deref(),
-                            preview: preview.as_ref().map(|shown| &shown.screen),
+                            preview: shown,
                         },
                     )
-                })?;
+                })?; }
+                let preview_due = preview_settle.deadline();
                 tokio::select! {
                     _ = ci_notice::changed() => {}
+                    _ = settle::until(preview_due) => {
+                        let due = preview_settle.take_due(std::time::Instant::now());
+                        let picked = due.filter(|pty_id| items.get(selected).is_some_and(|item| item.pty_id == *pty_id));
+                        if let Some(pty_id) = picked {
+                            preview = terminals::Preview::open(&pty_id).await;
+                            unreachable = preview.is_none().then_some(pty_id);
+                        }
+                    }
                     _ = terminals::Preview::changed(&mut preview) => {}
                     _ = refresh.tick() => {
-                        terminals::reload(&mut items, &mut selected).await;
+                        listing.start(async { terminals::fetch_terminals().await.unwrap_or_default() });
                     }
+                    fetched = listing.arrived() => terminals::listed(&mut items, &mut selected, fetched),
+                    fetched = renamed.arrived() => terminals::listed(&mut items, &mut selected, fetched),
                     maybe_event = events.next() => {
                         let Some(Ok(event)) = maybe_event else { continue };
                         let event = match nav::route(event, terminal.size()?.width) {
@@ -146,6 +179,10 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             Routed::Switch(tab) => { mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await; continue }
                             Routed::Ignored => continue,
                         };
+                        if rail::is_bare_move(&event) {
+                            redraw = false;
+                            continue;
+                        }
                         if let Event::Key(key) = event {
                             if rail::quits(key, renaming.is_some()) {
                                 return Ok(());
@@ -157,9 +194,12 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                 terminals::Rename::Typing(name) => Some(name),
                                 terminals::Rename::Cancel => None,
                                 terminals::Rename::Save(name) => {
-                                    if let Some(item) = items.get(selected) {
-                                        let _ = terminals::rename_terminal(&item.pty_id, &name).await;
-                                        items = terminals::fetch_terminals().await.unwrap_or_default();
+                                    // Shown at once; the daemon's list follows.
+                                    if let Some(pty_id) = terminals::retitle(&mut items, selected, &name) {
+                                        renamed.start(async move {
+                                            let _ = terminals::rename_terminal(&pty_id, &name).await;
+                                            terminals::fetch_terminals().await.unwrap_or_default()
+                                        });
                                     }
                                     None
                                 }
@@ -300,12 +340,14 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
             // juggling either — the panel never gives up the screen now.
             Mode::Attached(attached) => {
                 let Attached { session, screen } = &mut **attached;
-                terminal.draw(|f| {
-                    nav::draw(f, f.area(), Tab::Terminals);
-                    terminals::draw_attached(
-                        f, nav::panel_area(f.area()), &items, selected, sidebar_width, &status, screen, searching.as_deref(),
-                    )
-                })?;
+                if draw_now {
+                    terminal.draw(|f| {
+                        nav::draw(f, f.area(), Tab::Terminals);
+                        terminals::draw_attached(
+                            f, nav::panel_area(f.area()), &items, selected, sidebar_width, &status, screen, searching.as_deref(),
+                        )
+                    })?;
+                }
 
                 // The pty must wrap to the box it is painted in, and that box
                 // changes whenever the window or the rail does.
@@ -327,6 +369,12 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             Routed::Switch(tab) => { mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await; continue }
                             Routed::Ignored => continue,
                         };
+                        // A bare move is still handed to a program that asked
+                        // for the mouse, but draws nothing: what it changes
+                        // arrives as its output.
+                        if rail::is_bare_move(&event) {
+                            redraw = false;
+                        }
                         match event {
                             // With the search open the keys are its own.
                             Event::Key(key) if searching.is_some() => {
@@ -417,10 +465,12 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                 if review.due_for_refresh() {
                     review.request_refresh();
                 }
-                terminal.draw(|f| {
-                    nav::draw(f, f.area(), Tab::Review);
-                    review::draw(f, nav::panel_area(f.area()), &review, sidebar_width, resizing)
-                })?;
+                if draw_now {
+                    terminal.draw(|f| {
+                        nav::draw(f, f.area(), Tab::Review);
+                        review::draw(f, nav::panel_area(f.area()), &review, sidebar_width, resizing)
+                    })?;
+                }
                 tokio::select! {
                     _ = ci_notice::changed() => {}
                     maybe_event = events.next() => {
@@ -444,6 +494,7 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                 }
                                 continue;
                             }
+                            let hover_before = review.hover_tip();
                             review::ReviewMouse {
                                 width: &mut sidebar_width,
                                 restored: &mut restored_width,
@@ -454,6 +505,12 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             }
                             .handle(&mut review, mouse)
                             .await;
+                            // The pointer moving draws again only when the
+                            // tooltip under it changed.
+                            let is_quiet_move = mouse.kind == crossterm::event::MouseEventKind::Moved && review.hover_tip() == hover_before;
+                            if is_quiet_move {
+                                redraw = false;
+                            }
                             continue;
                         }
                         // The same size mode as in the list: here there are two

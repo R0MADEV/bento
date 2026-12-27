@@ -7,15 +7,19 @@
 
 mod context;
 mod draw;
+mod file_diff;
+mod filter_memo;
 mod drawer_state;
 mod format;
 mod input;
 mod mouse;
 pub(in crate::tui) use mouse::ReviewMouse;
+mod pr_acted;
 mod pr_actions;
 mod pr_review;
 mod rail_header;
 mod rows;
+mod saved_reviews;
 pub(in crate::tui) mod syntax;
 mod run_state;
 mod visible;
@@ -114,6 +118,14 @@ pub(super) enum Fetched {
     },
     /// The PR's saved review and whether its branch moved on, if it has one.
     PrReview { pr: u64, found: Option<(Value, bool)> },
+    /// What a PR action came back with, and what it changed, read back.
+    PrActed { pr: u64, status: String, comments: Option<Vec<Value>>, threads: Option<Value>, detail: bool },
+    /// A review from the history, opened, with whether its branch moved on.
+    SavedReview { opened: Option<(Value, bool)> },
+    /// A review deleted from the history, or not.
+    SavedReviewGone { base: String, run: Option<String>, gone: bool },
+    /// A file's diff, for the comparison it was asked in.
+    FileDiff { path: String, of: file_diff::DiffOf, diff: String },
     /// The daemon said no: shown, not drawn as an empty list ("there is nothing").
     Failed(String),
 }
@@ -170,6 +182,8 @@ pub(super) struct ReviewState {
     /// part and the drawing asks for them every frame, so they're cached until
     /// what's visible changes: what's expanded, the search or the two columns.
     parsed: std::cell::RefCell<ParsedDiffs>,
+    /// The file filter's last answer, kept while what it reads stays the same.
+    filter_memo: std::cell::RefCell<filter_memo::FilterMemo>,
     /// Where the visible part starts, as it was left by the last draw.
     /// The drawing records it —it's what knows how many rows there are and how
     /// many fit— and the mouse reads it to translate a screen row.
@@ -319,6 +333,7 @@ impl ReviewState {
             files: Vec::new(),
             files_selected: 0,
             parsed: std::cell::RefCell::new(ParsedDiffs::default()),
+            filter_memo: std::cell::RefCell::new(filter_memo::FilterMemo::default()),
             files_offset: std::cell::Cell::new(0),
             expanded: std::collections::HashMap::new(),
             split: false,
@@ -434,6 +449,10 @@ impl ReviewState {
                 }
             }
             Fetched::PrReview { pr, found } => self.pr_review_arrived(pr, found),
+            Fetched::PrActed { pr, status, comments, threads, detail } => self.pr_acted(pr, status, (comments, threads), detail),
+            Fetched::FileDiff { path, of, diff } => self.diff_arrived(path, of, diff),
+            Fetched::SavedReview { opened } => self.saved_review_arrived(opened),
+            Fetched::SavedReviewGone { base, run, gone } => self.saved_review_gone(&base, run.as_deref(), gone),
             Fetched::Failed(message) => self.status = format!("error: {message}"),
         }
     }
@@ -1873,7 +1892,7 @@ mod tests {
         state.handle_files_mouse(drag(40, 6), area).await;
         assert!(state.comment_range().is_some());
 
-        state.toggle_file("b.rs".to_string()).await;
+        state.toggle_file("b.rs".to_string());
 
         assert_eq!(state.comment_range(), None, "abrir otro fichero retira la selección");
     }

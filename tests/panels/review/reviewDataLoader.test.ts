@@ -186,6 +186,9 @@ function corePatchFiles(patch: string) {
 function mockInvoke(map: Record<string, unknown>) {
   mocks.invoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
     if (cmd in map) return map[cmd]
+    // The diff comes already cut by the core, with what tells it apart.
+    const raw = cmd.endsWith('_files') ? map[cmd.slice(0, -'_files'.length)] : undefined
+    if (typeof raw === 'string') return { hash: raw, files: corePatchFiles(raw) }
     if (cmd === 'git_patch_files') return corePatchFiles(String(args?.patch ?? ''))
     throw new Error(`unmocked invoke: ${cmd}`)
   })
@@ -198,7 +201,9 @@ describe('loadDiff', () => {
     mockInvoke({ git_ref_diff: DIFF_A })
     const loader = buildReviewDataLoader(h.dom, h.state)
     await loader.loadDiff()
-    expect(mocks.invoke).toHaveBeenCalledWith('git_ref_diff', { path: '/repo', base: 'origin/main', target: 'origin/feat' })
+    expect(mocks.invoke).toHaveBeenCalledWith('git_ref_diff_files', { path: '/repo', base: 'origin/main', target: 'origin/feat' })
+    // The diff came cut into files: it isn't sent back over IPC to be cut.
+    expect(mocks.invoke).not.toHaveBeenCalledWith('git_patch_files', expect.anything())
     expect(h.data.lastFiles).toHaveLength(1)
     expect(h.data.totalFiles).toBe(1)
     expect(h.renderFiles).toHaveBeenCalled()
@@ -235,7 +240,7 @@ describe('loadDiff', () => {
     expect(h.renderFiles).not.toHaveBeenCalled()
 
     await Promise.all([loader.refreshDiff(), loader.refreshDiff()])
-    expect(mocks.invoke.mock.calls.filter(([command]) => command === 'git_ref_diff')).toHaveLength(3)
+    expect(mocks.invoke.mock.calls.filter(([command]) => command === 'git_ref_diff_files')).toHaveLength(3)
   })
 
   it('uses the worktree diff when the selected branch is the active local branch', async () => {
@@ -244,7 +249,7 @@ describe('loadDiff', () => {
     mockInvoke({ git_review_worktree_diff: DIFF_A })
     const loader = buildReviewDataLoader(h.dom, h.state)
     await loader.loadDiff()
-    expect(mocks.invoke).toHaveBeenCalledWith('git_review_worktree_diff', { path: '/repo', base: 'origin/main' })
+    expect(mocks.invoke).toHaveBeenCalledWith('git_review_worktree_diff_files', { path: '/repo', base: 'origin/main' })
     expect(h.data.lastFiles).toHaveLength(1)
   })
 
@@ -358,6 +363,45 @@ describe('loadPrInfo', () => {
     expect(h.dom.prMetaEl.querySelector('.review-ci')).toBeNull()
   })
 
+  // Comments waited for the check report, the resolved marks for the
+  // comments, and the conversation for both: about 2-3s of GitHub in a row.
+  it('asks GitHub for comments, resolved marks and the conversation at once', async () => {
+    setup()
+    const h = makeHarness({ selectedBranch: 'origin/feat' })
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'gh_pr_view_branch') return pr
+      if (cmd === 'gh_pr_check_report') return new Promise(() => {})
+      if (cmd === 'gh_pr_list_comments') return new Promise(() => {})
+      return new Promise(() => {})
+    })
+    void buildReviewDataLoader(h.dom, h.state).loadPrInfo()
+    for (let index = 0; index < 20; index += 1) await Promise.resolve()
+    const asked = mocks.invoke.mock.calls.map(([command]) => command)
+    expect(asked).toEqual(expect.arrayContaining(['gh_pr_list_comments', 'review_resolved_comments', 'gh_pr_conversation', 'gh_pr_check_report']))
+  })
+
+  it("keeps a branch's PR for a few seconds, and asks again after a review is sent", async () => {
+    setup()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.stubGlobal('confirm', () => true)
+    const h = makeHarness({ selectedBranch: 'origin/feat' })
+    mockInvoke({
+      gh_pr_view_branch: pr, gh_pr_list_comments: [], gh_pr_conversation: [], review_resolved_comments: [],
+      gh_pr_check_report: { verdicts: [], failed: 0, pending: 0, total: 0 }, gh_pr_submit_review: 'ok',
+    })
+    const loader = buildReviewDataLoader(h.dom, h.state)
+    const asked = () => mocks.invoke.mock.calls.filter(([command]) => command === 'gh_pr_view_branch').length
+    await loader.loadPrInfo()
+    await loader.loadPrInfo()
+    expect(asked()).toBe(1)
+    vi.setSystemTime(Date.now() + 11_000)
+    await loader.loadPrInfo()
+    expect(asked()).toBe(2)
+    await loader.submitReview('APPROVE')
+    expect(asked()).toBe(3)
+    vi.useRealTimers()
+  })
+
   it('ignores a stale response when a newer loadPrInfo call has already started', async () => {
     setup()
     const h = makeHarness({ selectedBranch: 'origin/feat' })
@@ -398,10 +442,10 @@ describe('selectBranch', () => {
   it('does not inject comments for a branch superseded by a newer selection', async () => {
     setup()
     const h = makeHarness()
-    let resolveFirstDiff!: (v: string) => void
+    let resolveFirstDiff!: (v: { hash: string; files: [] }) => void
     mocks.invoke.mockImplementation(async (cmd: string) => {
-      if (cmd === 'git_ref_diff') {
-        return new Promise<string>(resolve => { resolveFirstDiff = resolve })
+      if (cmd === 'git_ref_diff_files') {
+        return new Promise<{ hash: string; files: [] }>(resolve => { resolveFirstDiff = resolve })
       }
       if (cmd === 'gh_pr_view_branch') return null
       throw new Error(`unmocked: ${cmd}`)
@@ -410,13 +454,13 @@ describe('selectBranch', () => {
     const firstSelect = loader.selectBranch('origin/a')
     // Supersede before the first diff resolves.
     mocks.invoke.mockImplementation(async (cmd: string) => {
-      if (cmd === 'git_ref_diff') return ''
+      if (cmd === 'git_ref_diff_files') return { hash: '', files: [] }
       if (cmd === 'gh_pr_view_branch') return null
       throw new Error(`unmocked: ${cmd}`)
     })
     await loader.selectBranch('origin/b')
     expect(h.injectExistingComments).toHaveBeenCalledTimes(1)
-    resolveFirstDiff('')
+    resolveFirstDiff({ hash: '', files: [] })
     await firstSelect
     // The stale first selectBranch call must not fire a second injection.
     expect(h.injectExistingComments).toHaveBeenCalledTimes(1)

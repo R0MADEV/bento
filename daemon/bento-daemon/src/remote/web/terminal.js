@@ -39,6 +39,8 @@ document.getElementById('inp').addEventListener('keydown',e=>{
   if(e.key==='Enter'){e.preventDefault();sendInp()}
 });
 
+// What the list shows now, to leave it alone when nothing changed.
+let listShown=null;
 async function load(){
   const el=document.getElementById('list');
   try{
@@ -47,6 +49,11 @@ async function load(){
     // The general terminals only: the daemon leaves a task's docked ones out.
     const ts=await r.json();
     if(!ts.length){el.innerHTML='<div class="empty">No hay terminales abiertos.<br>Abre un agente o terminal en Bento.</div>';return}
+    // Rebuilt only when what it shows changed: replacing it every few seconds
+    // could take a button away from under a finger about to tap it.
+    const shown=JSON.stringify(ts);
+    if(shown===listShown&&el.querySelector('.tb'))return;
+    listShown=shown;
     el.innerHTML='<div class="list-head">Terminales activos</div>';
     ts.forEach(t=>{
       const b=document.createElement('button');
@@ -70,6 +77,17 @@ const TONE_WORDS={calling:'te llama',waiting:'esperándote'};
 // (`ownSize`) when it's the one being used: on open, on screen rotation and
 // on typing.
 let ownSize=null,sharedSize=null;
+// Output held while a synchronized frame is open (frames.js), per connection.
+let frames=null;
+// The size asked for once the box stops changing: the keyboard opening or the
+// URL bar moving changes the height many times a second, and each size sent
+// made the program inside repaint its whole screen.
+const RESIZE_SETTLE_MS=150;
+let resizeTimer=null;
+function askResize(){
+  clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(()=>{resizeTimer=null;sendResize()},RESIZE_SETTLE_MS);
+}
 function drawAtSharedSize(){
   const grid=sharedSize||ownSize;
   if(term&&grid&&(term.rows!==grid.rows||term.cols!==grid.cols))term.resize(grid.cols,grid.rows);
@@ -87,6 +105,9 @@ function connect(id){
   const dot=document.getElementById('dot');
   const socket=new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws/'+id+q);
   ws=socket;
+  if(frames)frames.stop();
+  frames=makeFrameBuffer(text=>{if(term)term.write(text)});
+  const paint=frames;
   // A socket left behind (going back, opening another) says nothing more:
   // its late close reconnected to the old terminal over the new one.
   const isCurrent=()=>ws===socket;
@@ -94,13 +115,17 @@ function connect(id){
   ws.onmessage=e=>{
     if(!isCurrent())return;
     if(typeof e.data==='string'){
-      try{
-        const msg=JSON.parse(e.data);
-        if(msg.type==='title'){activeTitle=msg.value;document.getElementById('ttitle').textContent=msg.value;return}
-        if(msg.type==='exit'){goBack();return}
-        if(msg.type==='size'){sharedSize={rows:msg.rows,cols:msg.cols};drawAtSharedSize();return}
-      }catch(_){}
-      term&&term.write(e.data);
+      // The daemon's own messages are JSON objects; output rarely starts like
+      // one, so it isn't parsed for nothing on every chunk.
+      if(e.data.startsWith('{"type":')){
+        try{
+          const msg=JSON.parse(e.data);
+          if(msg.type==='title'){activeTitle=msg.value;document.getElementById('ttitle').textContent=msg.value;return}
+          if(msg.type==='exit'){goBack();return}
+          if(msg.type==='size'){sharedSize={rows:msg.rows,cols:msg.cols};drawAtSharedSize();return}
+        }catch(_){}
+      }
+      paint.feed(e.data);
     }else{term&&term.write(new Uint8Array(e.data))}
   };
   ws.onclose=()=>{
@@ -169,7 +194,7 @@ function attach(id,title){
   term.open(con);fit.fit();
   enableTouchScroll(con);
   term.onData(d=>s(d));
-  ro=new ResizeObserver(()=>{if(fit)sendResize()});
+  ro=new ResizeObserver(()=>{if(fit)askResize()});
   ro.observe(con);
   connect(id);
 }
@@ -177,7 +202,8 @@ function attach(id,title){
 function goBack(){
   const bar=document.getElementById('tsearch');
   if(bar)bar.style.display='none';
-  leaving=true;clearTimeout(reconnTimer);
+  leaving=true;clearTimeout(reconnTimer);clearTimeout(resizeTimer);
+  if(frames){frames.stop();frames=null}
   if(ro){ro.disconnect();ro=null}
   if(ws){ws.close();ws=null}
   if(term){term.dispose();term=null}

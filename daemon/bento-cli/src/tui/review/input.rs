@@ -1,11 +1,11 @@
 //! Key handling for the Review tab, one handler per view. Every handler
 
 use crossterm::event::{Event, KeyCode, KeyEventKind};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::format::{next_agent, next_optional_agent};
 use super::{Focus, InputPurpose, ReviewState, SidebarTab};
-use crate::i18n::{t, tf};
+use crate::i18n::tf;
 
 impl ReviewState {
     /// Opens the search with whatever was already typed, so it can be refined.
@@ -172,8 +172,8 @@ impl ReviewState {
                                     self.checkpoints_selected += 1;
                                 }
                             }
-                            KeyCode::Enter => self.open_selected_review().await,
-                            KeyCode::Char('d') => self.delete_selected_review().await,
+                            KeyCode::Enter => self.open_selected_review(),
+                            KeyCode::Char('d') => self.delete_selected_review(),
                             _ => {}
                         }
                         false
@@ -330,7 +330,7 @@ impl ReviewState {
             KeyCode::Char(' ') => {
                 // Over a comment, the same gesture marks it resolved.
                 if let Some(id) = self.selected_comment() {
-                    self.toggle_resolved(id).await;
+                    self.toggle_resolved(id);
                     return false;
                 }
                 if let Some(path) = self.selected_path() {
@@ -363,7 +363,7 @@ impl ReviewState {
                     return false;
                 }
                 if let Some(path) = self.selected_path() {
-                    self.toggle_file(path).await;
+                    self.toggle_file(path);
                 }
                 false
             }
@@ -372,7 +372,7 @@ impl ReviewState {
                 false
             }
             KeyCode::Char('d') if self.selected_comment().is_some() => {
-                self.delete_selected_comment().await;
+                self.delete_selected_comment();
                 false
             }
             _ => false,
@@ -394,37 +394,12 @@ impl ReviewState {
         let all = super::format::paths(self.visible_files());
         let total = all.len();
         for path in all.into_iter().take(AT_MOST) {
-            self.toggle_file(path).await;
+            self.toggle_file(path);
         }
         self.status = match total > AT_MOST {
             true => tf("abiertos {open} de {total}: los demás, uno a uno con Enter", &[("open", &AT_MOST), ("total", &total)]),
             false => String::new(),
         };
-    }
-
-    /// Opens a file's diff under its row, or closes it if already open.
-    /// The desktop lets several be open at once; that's why it's a map and
-    /// not a "current" file.
-    pub(super) async fn toggle_file(&mut self, path: String) {
-        // Expanding or closing moves every row, so a marked block is
-        // no longer the one it was: a selection from another file
-        // was left, with its numbers, over the one you just opened.
-        self.drag_anchor = None;
-        if self.expanded.remove(&path).is_some() {
-            return;
-        }
-        let mut body = json!({
-            "id": "1", "cmd": "review.file", "cwd": self.cwd, "base": self.base, "path": path,
-        });
-        // With a branch picked, the diff is its own; without it, the working
-        // tree's. Without sending it the latter was opened.
-        if let Some(branch) = &self.branch {
-            body["branch"] = json!(branch);
-        }
-        let data = crate::request_data(body).await;
-        let diff = data.ok().and_then(|v| v.as_str().map(String::from))
-            .unwrap_or_else(|| t("(no se pudo cargar el diff)").to_string());
-        self.expanded.insert(path, diff);
     }
 
     async fn handle_text_input(&mut self, code: KeyCode) {
@@ -440,12 +415,12 @@ impl ReviewState {
                     Some(InputPurpose::Ask) => {
                         if !self.input.trim().is_empty() { self.start_ask(); }
                     }
-                    Some(InputPurpose::PrComment) => self.submit_pr_comment().await,
-                    Some(InputPurpose::FileComment) => self.submit_file_comment().await,
-                    Some(InputPurpose::InlineComment(line)) => self.submit_inline_comment(line).await,
-                    Some(InputPurpose::CommentReply(id)) => self.submit_comment_reply(id).await,
-                    Some(InputPurpose::CommentEdit(id)) => self.submit_comment_edit(id).await,
-                    Some(InputPurpose::PrReview(event)) => self.submit_pr_review(event).await,
+                    Some(InputPurpose::PrComment) => self.submit_pr_comment(),
+                    Some(InputPurpose::FileComment) => self.submit_file_comment(),
+                    Some(InputPurpose::InlineComment(line)) => self.submit_inline_comment(line),
+                    Some(InputPurpose::CommentReply(id)) => self.submit_comment_reply(id),
+                    Some(InputPurpose::CommentEdit(id)) => self.submit_comment_edit(id),
+                    Some(InputPurpose::PrReview(event)) => self.submit_pr_review(event),
                     Some(InputPurpose::Context) => self.context = std::mem::take(&mut self.input),
                     Some(InputPurpose::Search) => {
                         self.search = std::mem::take(&mut self.input);

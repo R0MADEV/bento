@@ -11,6 +11,7 @@ use crate::output::{drain_utf8, push_scrollback};
 mod handoff;
 mod naming;
 mod activity_of;
+mod replay;
 use naming::{default_title, is_foreign_session_var, next_free_id};
 #[cfg(unix)]
 pub use handoff::{HandedTerminal, Handoff};
@@ -290,7 +291,9 @@ impl PtyManager {
         let manager = self.clone();
         let reader_id = id;
         std::thread::spawn(move || {
-            let mut buf = [0u8; 4096];
+            // Big enough that a busy program is read in a few gulps, not in
+            // hundreds of 4 KB chunks each sent on to every client.
+            let mut buf = vec![0u8; 16 * 1024];
             let mut pending: Vec<u8> = Vec::new();
             loop {
                 match reader.read(&mut buf) {
@@ -313,19 +316,6 @@ impl PtyManager {
             let _ = tx.send(PtyEvent::Exit(code));
         });
         true
-    }
-
-    /// Recent output for a terminal, so a (re)attaching client can be primed.
-    pub fn scrollback(&self, id: &str) -> Option<String> {
-        self.instances
-            .lock()
-            .unwrap()
-            .get(id)
-            .map(|instance| {
-                let modes = instance.modes.lock().unwrap().restore();
-                let recent = instance.scrollback.lock().unwrap();
-                format!("{modes}{}", instance.screen.lock().unwrap().replay(&recent))
-            })
     }
 
     pub fn write(&self, id: &str, data: &str) -> Result<(), String> {

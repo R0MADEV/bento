@@ -159,6 +159,13 @@ pub(super) fn is_wheel(mouse: crossterm::event::MouseEvent) -> bool {
     matches!(mouse.kind, crossterm::event::MouseEventKind::ScrollUp | crossterm::event::MouseEventKind::ScrollDown)
 }
 
+/// Whether an event is the pointer moving with no button down. The terminal
+/// reports every cell it crosses, and drawing the whole panel again for each
+/// competed with the program's output and the keys.
+pub(super) fn is_bare_move(event: &crossterm::event::Event) -> bool {
+    matches!(event, crossterm::event::Event::Mouse(mouse) if mouse.kind == crossterm::event::MouseEventKind::Moved)
+}
+
 /// The wheel's direction, +1 downwards.
 fn wheel_direction(mouse: crossterm::event::MouseEvent) -> i16 {
     match mouse.kind {
@@ -233,6 +240,16 @@ pub(super) fn resize_key(key: crossterm::event::KeyEvent, active: bool) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_pointer_moving_without_a_button_is_a_bare_move() {
+        use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        let at = |kind| Event::Mouse(MouseEvent { kind, column: 3, row: 4, modifiers: KeyModifiers::NONE });
+        assert!(is_bare_move(&at(MouseEventKind::Moved)));
+        assert!(!is_bare_move(&at(MouseEventKind::Drag(MouseButton::Left))), "a drag moves an edge or a selection");
+        assert!(!is_bare_move(&at(MouseEventKind::Down(MouseButton::Left))));
+        assert!(!is_bare_move(&Event::FocusGained));
+    }
 
     #[test]
     fn a_paste_is_one_line_of_what_was_pasted() {

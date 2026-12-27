@@ -49,7 +49,7 @@ impl DockerLog {
         self.live = None;
         let (tx, rx) = mpsc::channel(BATCH);
         // Waits when the panel is behind, so a log that pours does not pile up.
-        let follow = log_follow::container(container, TAIL, move |line| tx.blocking_send(line).is_ok())?;
+        let follow = log_follow::container(container, TAIL, log_follow::one_by_one(move |line| tx.blocking_send(line).is_ok()))?;
         self.live = Some(Live { lines: VecDeque::new(), arriving: rx, _follow: Some(follow) });
         Ok(())
     }

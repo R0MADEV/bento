@@ -52,6 +52,44 @@ fn code_rows(patch: &str) -> Vec<CodeRow> {
     rows
 }
 
+/// A PR's numbered diff: one column, or two when `view` is "split".
+#[derive(serde::Deserialize)]
+pub struct PrDiffQuery {
+    pub token: Option<String>,
+    pub cwd: Option<String>,
+    pub pr: Option<u64>,
+    pub view: Option<String>,
+}
+
+/// The patch as the page draws it: numbered lines, or paired rows.
+fn numbered(patch: &str, split: bool) -> serde_json::Value {
+    if split {
+        return serde_json::to_value(code_rows(patch)).unwrap_or_default();
+    }
+    serde_json::to_value(code_lines(patch)).unwrap_or_default()
+}
+
+/// `/api/review/pr/diff_lines`: a PR's diff, already numbered, so the page
+/// doesn't send it back to be numbered.
+pub async fn pr_diff_lines_handler(State(state): State<Arc<RemoteState>>, Query(q): Query<PrDiffQuery>) -> impl IntoResponse {
+    if !authorized(&state, &Auth { token: q.token }) {
+        return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+    }
+    let Some(cwd) = q.cwd.filter(|cwd| !cwd.is_empty()) else {
+        return (StatusCode::BAD_REQUEST, "missing cwd").into_response();
+    };
+    let Some(pr) = q.pr else {
+        return (StatusCode::BAD_REQUEST, "missing pr").into_response();
+    };
+    let split = q.view.as_deref() == Some("split");
+    let answer = tokio::task::spawn_blocking(move || bento_review::pr::diff(&cwd, pr).map(|patch| numbered(&patch, split))).await;
+    match answer {
+        Ok(Ok(numbered)) => Json(numbered).into_response(),
+        Ok(Err(error)) => (StatusCode::INTERNAL_SERVER_ERROR, error).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+    }
+}
+
 pub async fn diff_lines_handler(
     State(state): State<Arc<RemoteState>>,
     Query(auth): Query<Auth>,
@@ -137,6 +175,32 @@ mod tests {
         let auth = Auth { token: Some("wrong".into()) };
         let response = diff_lines_handler(State(state()), Query(auth), "@@ -1 +1 @@\n-a\n+b\n".into()).await.into_response();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// The phone used to fetch a PR's diff and post it straight back to be
+    /// numbered: the whole diff crossed the phone's network twice.
+    #[test]
+    fn a_pr_s_diff_comes_already_numbered_in_either_view() {
+        let patch = "diff --git a/x.ts b/x.ts\n@@ -1 +1 @@\n-a\n+b\n";
+        assert_eq!(numbered(patch, false), serde_json::to_value(code_lines(patch)).unwrap());
+        assert_eq!(numbered(patch, true), serde_json::to_value(code_rows(patch)).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_pr_s_numbered_diff_needs_the_token() {
+        let query = PrDiffQuery { token: Some("wrong".into()), cwd: Some("/repo".into()), pr: Some(1), view: None };
+        let response = pr_diff_lines_handler(State(state()), Query(query)).await.into_response();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn a_pr_s_numbered_diff_needs_the_project_and_the_pr() {
+        let query = PrDiffQuery { token: Some("secret".into()), cwd: None, pr: Some(1), view: None };
+        let response = pr_diff_lines_handler(State(state()), Query(query)).await.into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let query = PrDiffQuery { token: Some("secret".into()), cwd: Some("/repo".into()), pr: None, view: None };
+        let response = pr_diff_lines_handler(State(state()), Query(query)).await.into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

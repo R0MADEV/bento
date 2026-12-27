@@ -3,7 +3,6 @@
 
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
 
 use i18n::n_;
 
@@ -168,9 +167,8 @@ pub(crate) async fn request_data(body: Value) -> std::io::Result<Value> {
 }
 
 async fn request_data_inner(body: Value) -> std::io::Result<Value> {
-    let mut stream = TcpStream::connect(addr()).await?;
-    stream.write_all(body.to_string().as_bytes()).await?;
-    stream.write_all(b"\n").await?;
+    let mut stream = bento_core::wire::connect(addr()).await?;
+    stream.write_all(&bento_core::wire::framed(&body.to_string())).await?;
     let (read_half, _write) = stream.into_split();
     let mut lines = BufReader::new(read_half).lines();
     if let Some(line) = lines.next_line().await? {

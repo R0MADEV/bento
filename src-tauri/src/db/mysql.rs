@@ -2,7 +2,7 @@
 
 use bento_db::{ForeignKey, TableData};
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_list_mysql(
     container: String,
     host: String,
@@ -13,7 +13,7 @@ pub fn db_docker_list_mysql(
     bento_db::mysql::db_docker_list_mysql(container, host, port, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_mysql_tables(
     container: String,
     host: String,
@@ -25,7 +25,7 @@ pub fn db_docker_mysql_tables(
     bento_db::mysql::db_docker_mysql_tables(container, host, port, db, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_mysql_rows(
     container: String,
     host: String,
@@ -38,7 +38,7 @@ pub fn db_docker_mysql_rows(
     bento_db::mysql::db_docker_mysql_rows(container, host, port, db, table, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_mysql_query(
     container: String,
     host: String,
@@ -51,7 +51,7 @@ pub fn db_docker_mysql_query(
     bento_db::mysql::db_docker_mysql_query(container, host, port, db, sql, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_mysql_fks(
     container: String,
     host: String,
@@ -63,7 +63,7 @@ pub fn db_docker_mysql_fks(
     bento_db::mysql::db_docker_mysql_fks(container, host, port, db, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_mysql_pk(
     container: String,
     host: String,

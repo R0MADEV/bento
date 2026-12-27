@@ -50,6 +50,7 @@ pub mod test_support;
 
 pub mod sync;
 pub mod tasks;
+pub mod task_state;
 pub mod task_badges;
 pub mod task_names;
 pub mod vcs;

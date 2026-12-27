@@ -4,7 +4,6 @@
 
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
 
 #[cfg(unix)]
 use std::os::unix::io::RawFd;
@@ -52,11 +51,10 @@ fn split_valid_utf8(bytes: &[u8]) -> (String, usize) {
 /// when stdin isn't a real tty (piped input, scripts) and as the whole
 /// implementation on non-unix, where raw termios/ioctl aren't available.
 async fn attach_fallback(id: &str) -> std::io::Result<()> {
-    let stream = TcpStream::connect(crate::addr()).await?;
+    let stream = bento_core::wire::connect(crate::addr()).await?;
     let (read_half, mut write_half) = stream.into_split();
     let subscribe = json!({ "id": "1", "cmd": "terminal.subscribe", "pty_id": id }).to_string();
-    write_half.write_all(subscribe.as_bytes()).await?;
-    write_half.write_all(b"\n").await?;
+    write_half.write_all(&bento_core::wire::framed(&subscribe)).await?;
 
     tokio::spawn(async move {
         let mut lines = BufReader::new(read_half).lines();
@@ -82,8 +80,7 @@ async fn attach_fallback(id: &str) -> std::io::Result<()> {
     while let Some(line) = stdin.next_line().await? {
         let write =
             json!({ "cmd": "terminal.write", "pty_id": id, "data": format!("{line}\r") }).to_string();
-        write_half.write_all(write.as_bytes()).await?;
-        write_half.write_all(b"\n").await?;
+        write_half.write_all(&bento_core::wire::framed(&write)).await?;
     }
     Ok(())
 }
@@ -131,7 +128,7 @@ fn term_size(fd: RawFd) -> Option<(u16, u16)> {
 
 #[cfg(unix)]
 async fn attach_unix(id: &str) -> std::io::Result<()> {
-    let stream = TcpStream::connect(crate::addr()).await?;
+    let stream = bento_core::wire::connect(crate::addr()).await?;
     let (read_half, write_half) = stream.into_split();
 
     // Single writer task: both the stdin loop and the resize watcher just
@@ -141,8 +138,7 @@ async fn attach_unix(id: &str) -> std::io::Result<()> {
     let writer = tokio::spawn(async move {
         let mut write_half = write_half;
         while let Some(line) = out_rx.recv().await {
-            if write_half.write_all(line.as_bytes()).await.is_err() { break; }
-            if write_half.write_all(b"\n").await.is_err() { break; }
+            if write_half.write_all(&bento_core::wire::framed(&line)).await.is_err() { break; }
         }
     });
 

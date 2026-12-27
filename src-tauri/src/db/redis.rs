@@ -2,7 +2,7 @@
 
 use bento_db::redis::RedisValue;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_redis_dbs(
     container: String,
     host: String,
@@ -12,7 +12,7 @@ pub fn db_docker_redis_dbs(
     bento_db::redis::db_docker_redis_dbs(container, host, port, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_redis_keys(
     container: String,
     host: String,
@@ -23,7 +23,7 @@ pub fn db_docker_redis_keys(
     bento_db::redis::db_docker_redis_keys(container, host, port, db, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_redis_value(
     container: String,
     host: String,
@@ -50,7 +50,7 @@ pub fn db_docker_redis_hset(
     bento_db::redis::db_docker_redis_hset(container, host, port, db, key, field, value, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_redis_set(
     container: String,
     host: String,
@@ -63,7 +63,7 @@ pub fn db_docker_redis_set(
     bento_db::redis::db_docker_redis_set(container, host, port, db, key, value, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_redis_ttl(
     container: String,
     host: String,
@@ -75,7 +75,7 @@ pub fn db_docker_redis_ttl(
     bento_db::redis::db_docker_redis_ttl(container, host, port, db, key, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_redis_command(
     container: String,
     host: String,

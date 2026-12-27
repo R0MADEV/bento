@@ -52,19 +52,19 @@ export async function loadTaskData(options: {
     // GitHub CLI can be slow (or wait for a daemon/login) on CI and Windows,
     // but must never leave the whole panel stuck on “Loading…”.
     void renderList(new Map(worktrees.map(wt => [wt.path, 0])), new Set())
-    const fetchedAt = worktrees[0] ? (await invoke<{ fetchedAt: number }>('git_fetch_info', { path: worktrees[0].path }).catch(() => ({ fetchedAt: 0 }))).fetchedAt : 0
-    if (fetchedAt) {
-      const ageMinutes = Math.max(0, Math.floor((Date.now() / 1000 - fetchedAt) / 60))
-      fetchAgeEl.textContent = ageMinutes < 1 ? taskT('fetchNow') : ageMinutes < 60 ? taskT('fetchMinutes', { count: ageMinutes }) : taskT('fetchHours', { count: Math.floor(ageMinutes / 60) })
-      fetchAgeEl.classList.toggle('tasks-fetch-age--stale', ageMinutes > 60); fetchAgeEl.title = new Date(fetchedAt * 1000).toLocaleString()
-    } else { fetchAgeEl.textContent = taskT('noFetch'); fetchAgeEl.classList.add('tasks-fetch-age--stale') }
-    // Everything the rows show, in one answer from the core; the issue each
-    // branch names comes from Jira on its own.
-    const [{ statuses, running: runningPaths }] = await Promise.all([
-      // Without the daemon the rows stay as drawn, with nothing more on them.
-      loadTaskOverview(repoPath, baseBranch).catch(() => []).then(rows => applyOverview(rows, maps)),
-      mapWithConcurrency(worktrees, 4, async wt => { maps.issue.set(wt.path, await fetchTaskIssue(wt.branch)) }),
-    ])
+    // When the repo was last fetched is shown when it comes: nothing waits on it.
+    if (worktrees[0]) {
+      void invoke<{ fetchedAt: number }>('git_fetch_info', { path: worktrees[0].path })
+        .catch(() => ({ fetchedAt: 0 }))
+        .then(({ fetchedAt }) => showFetchAge(fetchAgeEl, fetchedAt))
+    } else showFetchAge(fetchAgeEl, 0)
+    // The issue each branch names comes from Jira on its own, and is patched
+    // in when it comes: ahead/behind, the PR, the rebase and the selection
+    // being restored no longer wait for the slowest lookup.
+    const issues = mapWithConcurrency(worktrees, 4, async wt => { maps.issue.set(wt.path, await fetchTaskIssue(wt.branch)) })
+    // Everything the rows show, in one answer from the core. Without the
+    // daemon the rows stay as drawn, with nothing more on them.
+    const { statuses, running: runningPaths } = applyOverview(await loadTaskOverview(repoPath, baseBranch).catch(() => []), maps)
     // The rows must be on screen before the saved one is looked up among them.
     await renderList(statuses, runningPaths)
     const selectedWt = shouldRestoreSelection()
@@ -79,5 +79,26 @@ export async function loadTaskData(options: {
         if (rebase?.active) showRebasePaused(selectedWt, rebase); else showChanges(selectedWt)
       }
     }
+    await issues
+    const isAnyIssue = [...maps.issue.values()].some(issue => issue !== null)
+    if (isAnyIssue) await renderList(statuses, runningPaths)
   } catch (error) { listWrap.replaceChildren(note(String(error), 'db-detail-error')) }
+}
+
+function showFetchAge(fetchAgeEl: HTMLElement, fetchedAt: number): void {
+  if (!fetchedAt) {
+    fetchAgeEl.textContent = taskT('noFetch')
+    fetchAgeEl.classList.add('tasks-fetch-age--stale')
+    return
+  }
+  const ageMinutes = Math.max(0, Math.floor((Date.now() / 1000 - fetchedAt) / 60))
+  fetchAgeEl.textContent = fetchAgeText(ageMinutes)
+  fetchAgeEl.classList.toggle('tasks-fetch-age--stale', ageMinutes > 60)
+  fetchAgeEl.title = new Date(fetchedAt * 1000).toLocaleString()
+}
+
+function fetchAgeText(ageMinutes: number): string {
+  if (ageMinutes < 1) return taskT('fetchNow')
+  if (ageMinutes < 60) return taskT('fetchMinutes', { count: ageMinutes })
+  return taskT('fetchHours', { count: Math.floor(ageMinutes / 60) })
 }

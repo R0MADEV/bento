@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const SOURCE = readFileSync('daemon/bento-daemon/src/remote/web/terminal.js', 'utf8')
+const FRAMES = readFileSync('daemon/bento-daemon/src/remote/web/frames.js', 'utf8')
 
 class FakeSocket {
   static made: FakeSocket[] = []
@@ -29,6 +30,7 @@ function load(): Client {
   vi.stubGlobal('WebSocket', FakeSocket)
   const client = globalThis as unknown as Client
   client.q = '?token=t'
+  ;(0, eval)(FRAMES.replace(/^(let|const) /gm, 'var '))
   ;(0, eval)(SOURCE.replace(/^(let|const) /gm, 'var '))
   return client
 }

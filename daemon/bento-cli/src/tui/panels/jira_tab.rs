@@ -105,7 +105,7 @@ impl Panel {
         jira.focus = Focus::Issue;
         jira.opened = None;
         jira.open(&issue);
-        self.detail = listing::jira::waiting_lines(&issue, t("Cargando…"));
+        self.detail.set(listing::jira::waiting_lines(&issue, t("Cargando…")));
         self.browser.scroll = 0;
     }
 
@@ -118,10 +118,10 @@ impl Panel {
             Arrival::Opened { key, result } => {
                 let is_shown = jira.focus == Focus::Issue && picked.as_ref().is_some_and(|issue| issue.key == key);
                 let Some(issue) = picked.filter(|_| is_shown) else { return };
-                self.detail = match result.as_ref() {
+                self.detail.set(match result.as_ref() {
                     Ok(opened) => listing::jira::detail_lines(&issue, &opened.detail, &opened.comments, &opened.transitions),
                     Err(error) => listing::jira::waiting_lines(&issue, &tf("No se pudo abrir: {error}", &[("error", &error)])),
-                };
+                });
                 jira.opened = Some((key, result));
             }
             Arrival::Me(result) => match result {

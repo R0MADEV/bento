@@ -11,6 +11,7 @@ pub use std::process::{Child, Command, Stdio};
 
 use serde::Serialize;
 
+pub mod bin_cache;
 pub mod compose;
 pub mod compose_yaml;
 pub mod devcontainer;
@@ -128,7 +129,13 @@ pub fn login_shell_output(cmd: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+/// Where docker is, looked for once (`bin_cache`).
 pub fn docker_bin() -> Option<String> {
+    static BIN: std::sync::OnceLock<bin_cache::BinCache> = std::sync::OnceLock::new();
+    BIN.get_or_init(bin_cache::BinCache::default).get(std::time::Instant::now(), find_docker)
+}
+
+fn find_docker() -> Option<String> {
     let on_path = Command::new("docker")
         .arg("--version")
         .output()

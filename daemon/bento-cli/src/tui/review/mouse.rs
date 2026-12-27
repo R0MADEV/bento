@@ -130,6 +130,11 @@ impl ReviewState {
         self.hover = self.tip_at(mouse, sidebar_width, height).filter(|_| is_rest);
     }
 
+    /// The tooltip shown, to tell whether a move changed anything on screen.
+    pub(in crate::tui) fn hover_tip(&self) -> Option<super::rail_header::Tip> {
+        self.hover
+    }
+
     fn tip_at(&self, mouse: MouseEvent, sidebar_width: u16, height: u16) -> Option<super::rail_header::Tip> {
         use super::rail_header::{footer_tip_at, tip_at, Tip, BUTTON_LINES};
         let is_drawn = sidebar_width > crate::tui::sidebar::COLLAPSED_WIDTH;
@@ -240,7 +245,7 @@ impl ReviewState {
                 // the click only marks it: it's the one that gets the comment.
                 if on_file {
                     if let Some(path) = self.selected_path() {
-                        self.toggle_file(path).await;
+                        self.toggle_file(path);
                     }
                 }
             }

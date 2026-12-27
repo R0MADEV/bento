@@ -135,7 +135,9 @@ export function createTaskDockerView(options: TaskDockerViewOptions) {
       output.textContent = ''
       try {
         // Listening first: the last lines come as soon as it starts.
-        const stopListening = await listen<LogLine>(event, eventData => appendKept(output, eventData.payload.text))
+        const stopListening = await listen<LogLine[]>(event, eventData => {
+          for (const line of eventData.payload) appendKept(output, line.text)
+        })
         const isLeft = disposed || !live || generation !== streamGeneration
         if (isLeft) { stopListening(); return }
         unlisten = stopListening

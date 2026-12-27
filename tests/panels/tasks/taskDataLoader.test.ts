@@ -15,10 +15,12 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
 vi.mock('../../../src/panels/tasks/taskGitClient', () => ({ taskGit: taskGitMock }))
 
 import { loadTaskData } from '../../../src/panels/tasks/TaskDataLoader'
+import { forgetTaskIssues } from '../../../src/panels/tasks/taskJiraClient'
 
 describe('loadTaskData', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    forgetTaskIssues()
     taskGitMock.remoteBranches.mockResolvedValue([])
     taskGitMock.worktrees.mockResolvedValue([
       { path: 'C:/repo', branch: 'main', head: 'abc', bare: false },
@@ -205,5 +207,88 @@ describe('loadTaskData', () => {
     const [statuses, running] = renderList.mock.calls.at(-1)!
     expect(statuses.get('C:/repo')).toBe(2)
     expect([...running]).toEqual(['C:/repo'])
+  })
+
+  function options(overrides: Record<string, unknown> = {}) {
+    return {
+      repoPath: 'C:\\repo',
+      panelStore: { loadSettings: async () => {}, savedBase: () => null, setBase: () => {}, selected: () => 'C:/tarea unicode ñ', setSelected: () => {} },
+      baseSelect: document.createElement('select'),
+      filterInput: document.createElement('input'),
+      listWrap: document.createElement('div'),
+      fetchAgeEl: document.createElement('span'),
+      note: (text: string) => Object.assign(document.createElement('div'), { textContent: text }),
+      setBaseBranch: () => {},
+      setWorktrees: () => {},
+      maps: { issue: new Map(), aheadBehind: new Map(), pr: new Map(), backup: new Map(), rebase: new Map(), upstream: new Map(), facts: new Map() },
+      renderList: vi.fn(),
+      shouldRestoreSelection: () => true,
+      selectRow: () => {},
+      showChanges: vi.fn(),
+      showRebasePaused: () => {},
+      ...overrides,
+    }
+  }
+
+  function rowsOn(listWrap: HTMLElement) {
+    return () => {
+      const rows = ['C:/repo', 'C:/tarea unicode ñ'].map(() => Object.assign(document.createElement('div'), { className: 'tasks-row' }))
+      rows[0].dataset.path = 'C:/repo'
+      rows[1].dataset.path = 'C:/tarea unicode ñ'
+      listWrap.replaceChildren(...rows)
+    }
+  }
+
+  // Ahead/behind, the PR and the rebase came on the rows only once the
+  // slowest Jira lookup answered, and so did the selection being restored.
+  it('draws what the core says and restores the selection without waiting for Jira', async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'git_default_branch') return Promise.resolve('main')
+      if (command === 'git_fetch_info') return Promise.resolve({ fetchedAt: 0 })
+      if (command === 'task_overview') return Promise.resolve([])
+      if (command === 'jira_task_issue') return new Promise(() => {})
+      return Promise.resolve(null)
+    })
+    const listWrap = document.createElement('div')
+    const opts = options({ listWrap })
+    opts.renderList.mockImplementation(rowsOn(listWrap))
+
+    void loadTaskData(opts)
+    for (let index = 0; index < 20; index += 1) await Promise.resolve()
+
+    expect(opts.renderList).toHaveBeenCalledTimes(2)
+    expect(opts.showChanges).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not wait for when the repo was last fetched', async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === 'git_default_branch') return Promise.resolve('main')
+      if (command === 'git_fetch_info') return new Promise(() => {})
+      if (command === 'task_overview') return Promise.resolve([])
+      return Promise.resolve(null)
+    })
+    const opts = options()
+
+    void loadTaskData(opts)
+    for (let index = 0; index < 20; index += 1) await Promise.resolve()
+
+    expect(opts.renderList).toHaveBeenCalledTimes(2)
+  })
+
+  it('draws the rows again once Jira names an issue', async () => {
+    const taskIssue = { key: 'KAN-1', summary: 'S', statusName: 'To Do', statusCategory: 'new', accountId: 'a1', url: 'u' }
+    invokeMock.mockImplementation((command: string, args?: { branch?: string }) => {
+      if (command === 'git_default_branch') return Promise.resolve('main')
+      if (command === 'git_fetch_info') return Promise.resolve({ fetchedAt: 0 })
+      if (command === 'task_overview') return Promise.resolve([])
+      if (command === 'jira_task_issue') return Promise.resolve(args?.branch === 'task/e2e' ? taskIssue : null)
+      return Promise.resolve(null)
+    })
+    const opts = options({ shouldRestoreSelection: () => false })
+
+    await loadTaskData(opts)
+
+    expect(opts.renderList).toHaveBeenCalledTimes(3)
+    expect(opts.maps.issue.get('C:/tarea unicode ñ')).toEqual(taskIssue)
   })
 })

@@ -37,6 +37,8 @@ export interface JiraClient {
   fetchAgileBoards: (filter?: string) => Promise<AgileBoard[]>
   fetchBoardColumns: (boardId: number) => Promise<AgileColumn[]>
   fetchBoardIssues: (boardId: number) => Promise<JiraIssue[]>
+  /** A board's columns and issues, asked for at once. */
+  fetchBoard: (boardId: number) => Promise<{ columns: AgileColumn[]; issues: JiraIssue[] }>
   /** An image of the account's site (attachment, avatar) as a data URL. */
   fetchAsDataUrl: (url: string) => Promise<string>
   browseUrl: (key: string) => Promise<string>
@@ -49,6 +51,8 @@ export function createJiraClient(getAccountId: () => string | null): JiraClient 
     return invoke<T>(command, { accountId, ...args })
   }
 
+  const fetchBoardColumns = (boardId: number): Promise<AgileColumn[]> => call('jira_board_columns', { boardId })
+  const fetchBoardIssues = (boardId: number): Promise<JiraIssue[]> => call('jira_board_issues', { boardId })
   return {
     searchIssues: jql => call('jira_search', { jql }),
     fetchIssueDetail: key => call('jira_issue_detail', { key }),
@@ -62,8 +66,12 @@ export function createJiraClient(getAccountId: () => string | null): JiraClient 
     createIssue: issue => call('jira_create', { issue }),
     createBulk: (issue, lines) => call('jira_create_bulk', { issue, lines }),
     fetchAgileBoards: (filter = '') => call('jira_boards', { filter }),
-    fetchBoardColumns: boardId => call('jira_board_columns', { boardId }),
-    fetchBoardIssues: boardId => call('jira_board_issues', { boardId }),
+    fetchBoardColumns,
+    fetchBoardIssues,
+    fetchBoard: async boardId => {
+      const [columns, issues] = await Promise.all([fetchBoardColumns(boardId), fetchBoardIssues(boardId)])
+      return { columns, issues }
+    },
     fetchAsDataUrl: url => call('jira_data_url', { url }),
     browseUrl: key => call('jira_browse_url', { key }),
   }

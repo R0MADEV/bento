@@ -2,7 +2,7 @@
 
 use bento_db::{ForeignKey, TableData};
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_pg_databases(
     container: String,
     host: String,
@@ -14,7 +14,7 @@ pub fn db_docker_pg_databases(
     bento_db::postgres::db_docker_pg_databases(container, host, port, db, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_pg_tables(
     container: String,
     host: String,
@@ -26,7 +26,7 @@ pub fn db_docker_pg_tables(
     bento_db::postgres::db_docker_pg_tables(container, host, port, db, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_pg_rows(
     container: String,
     host: String,
@@ -39,7 +39,7 @@ pub fn db_docker_pg_rows(
     bento_db::postgres::db_docker_pg_rows(container, host, port, db, table, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_pg_query(
     container: String,
     host: String,
@@ -52,7 +52,7 @@ pub fn db_docker_pg_query(
     bento_db::postgres::db_docker_pg_query(container, host, port, db, sql, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_pg_fks(
     container: String,
     host: String,
@@ -64,7 +64,7 @@ pub fn db_docker_pg_fks(
     bento_db::postgres::db_docker_pg_fks(container, host, port, db, user, password)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn db_docker_pg_pk(
     container: String,
     host: String,

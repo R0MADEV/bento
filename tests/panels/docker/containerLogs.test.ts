@@ -36,7 +36,7 @@ const shown = (): string => target.querySelector('.docker-logs')!.textContent ??
 
 // Each line comes from the core with whether it is an error's, its trace
 // included (`bento_docker::log_follow`).
-const write = (text: string, isError = false): void => mocks.onLine?.({ payload: { text, isError } })
+const write = (text: string, isError = false): void => mocks.onLine?.({ payload: [{ text, isError }] })
 
 describe('a container log followed live', () => {
   beforeEach(async () => {

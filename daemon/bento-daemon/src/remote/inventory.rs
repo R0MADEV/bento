@@ -80,12 +80,27 @@ pub(super) async fn tasks_handler(
     }
 }
 
-/// `repos` with their tasks, as `overview_of` reads them.
-fn task_projects(repos: &[String], overview_of: impl Fn(&str) -> Vec<TaskOverview>) -> Vec<TaskProject> {
+/// `repos` with their tasks, as `overview_of` reads them: the projects side
+/// by side (one after the other, the phone waited for the sum of them all),
+/// in the order they were given.
+fn task_projects(repos: &[String], overview_of: impl Fn(&str) -> Vec<TaskOverview> + Sync) -> Vec<TaskProject> {
+    let read = std::thread::scope(|scope| {
+        let mut running = Vec::new();
+        for repo in repos {
+            let overview_of = &overview_of;
+            running.push(scope.spawn(move || overview_of(repo)));
+        }
+        let mut read = Vec::new();
+        for handle in running {
+            read.push(handle.join().unwrap_or_default());
+        }
+        read
+    });
     let mut projects = Vec::new();
+    let mut rows_of = read.into_iter();
     for repo in repos {
         let mut tasks = Vec::new();
-        for row in overview_of(repo) {
+        for row in rows_of.next().unwrap_or_default() {
             tasks.push(summary(row));
         }
         let name = bento_core::task_repos::project_name(repo).to_string();

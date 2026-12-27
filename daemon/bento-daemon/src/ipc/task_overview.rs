@@ -50,15 +50,53 @@ impl TaskOverview {
 /// The tasks of the repo at `cwd`, given the containers docker has, counted
 /// against `base` on origin (the repo's default branch when none is given).
 pub(crate) fn overview(cwd: &str, containers: &[Container], base: Option<&str>) -> Vec<TaskOverview> {
+    overview_from(cwd, base, || containers.to_vec())
+}
+
+/// How many tasks are put together at once.
+const TASKS_AT_ONCE: usize = 8;
+
+/// `overview`, asking docker (`containers`) on its own thread while git works:
+/// `docker ps` alone takes about as long as all the git of a project. The base
+/// is the repo's, so it is worked out once and not once per task, and the
+/// tasks are put together side by side, in git's order.
+pub(crate) fn overview_from(cwd: &str, base: Option<&str>, containers: impl FnOnce() -> Vec<Container> + Send) -> Vec<TaskOverview> {
     crate::pull_requests::follow(cwd);
-    let mut overviews = Vec::new();
-    for task in bento_review::tasks::list(cwd) {
-        // No origin/<base> to count against is no badge, as in the app.
-        let (ahead, behind) = bento_review::tasks::ahead_behind_of(&task.path, base).unwrap_or_default();
-        let running = bento_docker::task_is_running(&task.path, containers);
-        overviews.push(TaskOverview::new(task, ahead, behind, running));
+    std::thread::scope(|scope| {
+        let docker = scope.spawn(containers);
+        let base = base.map(str::to_string).unwrap_or_else(|| bento_review::branches::default_branch(cwd));
+        let mut overviews = rows_of(bento_review::tasks::list(cwd), &base);
+        let containers = docker.join().unwrap_or_default();
+        for row in &mut overviews {
+            row.running = bento_docker::task_is_running(&row.task.path, &containers);
+        }
+        overviews
+    })
+}
+
+fn rows_of(tasks: Vec<Task>, base: &str) -> Vec<TaskOverview> {
+    let mut rows = Vec::new();
+    for group in tasks.chunks(TASKS_AT_ONCE) {
+        let built = std::thread::scope(|scope| {
+            let mut running = Vec::new();
+            for task in group {
+                running.push(scope.spawn(move || {
+                    // No origin/<base> to count against is no badge, as in the app.
+                    let (ahead, behind) = bento_review::tasks::ahead_behind_of(&task.path, Some(base)).unwrap_or_default();
+                    TaskOverview::new(task.clone(), ahead, behind, false)
+                }));
+            }
+            let mut built = Vec::new();
+            for handle in running {
+                if let Ok(row) = handle.join() {
+                    built.push(row);
+                }
+            }
+            built
+        });
+        rows.extend(built);
     }
-    overviews
+    rows
 }
 
 #[cfg(test)]
@@ -77,6 +115,24 @@ mod tests {
         git(&root, &["init", "-q", "-b", "main"]);
         git(&root, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "first"]);
         root
+    }
+
+    /// Docker was asked first and git waited for it; it is asked alongside
+    /// the tasks now, once, and still says which stacks run.
+    #[test]
+    fn the_containers_are_asked_once_alongside_the_tasks() {
+        let root = repo("alongside");
+        let folder = root.file_name().unwrap().to_string_lossy().to_string();
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+
+        let tasks = overview_from(&root.to_string_lossy(), None, || {
+            asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            vec![Container { name: format!("{folder}-web-1"), state: "running".into(), ..Container::default() }]
+        });
+
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(tasks[0].running);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -16,6 +16,10 @@ import { agentLocation, applyRunningAgent, type RunningAgent } from './runningAg
 import { isDefaultAgentName, nextAgentName } from './agentName'
 import { scopeOfTask, shouldAdoptTerminal, slotsToDrop } from './terminalAdoption'
 import { everyWhileVisible } from '../../ui/helpers/everyWhileVisible'
+import { mapWithConcurrency } from '../../core/git/rebaseWorkflow'
+
+// How many terminals are asked which agent they run at the same time.
+const PROBES_AT_ONCE = 4
 
 const MAX_AGENTS = 20
 
@@ -493,19 +497,22 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   // autocomplete), and without it nothing is saved to resume them after a restart.
   const probeRunningAgents = async () => {
     if (!initialized) return
-    for (const agentSlot of slots.filter(s => !s.exited)) {
+    // A few terminals at a time: one after the other, with eight agents a
+    // rename or a branch change showed up seconds late.
+    await mapWithConcurrency(slots.filter(s => !s.exited), PROBES_AT_ONCE, async agentSlot => {
       const running = await invoke<RunningAgent | null>('pty_agent', { id: agentSlot.ptyId }).catch(() => null)
       if (disposed) return
       const previousCmd = agentSlot.cmd
       const changed = applyRunningAgent(agentSlot, running)
       const branchChanged = await refreshBranch(agentSlot)
+      if (disposed) return
       if (changed || branchChanged) renderSidebar()
-      if (!changed) continue
+      if (!changed) return
       const cmd = agentSlot.cmd
       const isNewAgent = cmd !== undefined && cmd !== previousCmd
       if (isNewAgent) renameForAgent(agentSlot, cmd)
       persistNow()
-    }
+    })
   }
   // Only while the window can be seen: hidden, nothing here is painted.
   // One round at a time: with a slow daemon a new one started every 4 s

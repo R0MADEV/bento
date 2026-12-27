@@ -12,6 +12,7 @@ import {
 } from '../../core/ai/config'
 import { setAiKey, vaultStatus } from '../../adapters/aiKeys'
 import { renderMarkdown } from '../../core/notes/renderMarkdown'
+import { createThreadView } from './threadView'
 import { t as i18nT } from '../../i18n'
 import { AI_ASK_EVENT, type AiAskDetail, type AiQueryRunner, type AiTool } from '../askAi'
 import { getActiveProjectPath, setActiveProjectPath } from '../state/activeProject'
@@ -170,9 +171,9 @@ export function createAiChat(): HTMLElement {
   let tools: AiTool[] | undefined
 
   // If there's a runner, add "▶ Ejecutar" to each of the assistant's code blocks.
-  const decorateRunButtons = (): void => {
-    if (!runner) return
-    thread.querySelectorAll<HTMLElement>('.ai-msg-assistant pre').forEach(pre => {
+  const decorateRunButtons = (row: HTMLElement): void => {
+    if (!runner || !row.classList.contains('ai-msg-assistant')) return
+    row.querySelectorAll<HTMLElement>('pre').forEach(pre => {
       const btn = document.createElement('button')
       btn.className = 'ai-run-btn'
       btn.textContent = i18nT('common.run2')
@@ -192,23 +193,8 @@ export function createAiChat(): HTMLElement {
   }
 
   // ── Thread render ────────────────────────────────────────────────────────
-  const renderThread = (): void => {
-    thread.innerHTML = ''
-    messages.forEach(m => {
-        const row = document.createElement('div')
-        row.className = `ai-msg ai-msg-${m.role}`
-        row.classList.toggle('ai-msg-pending', m === pendingAssistant)
-        // The assistant is rendered as Markdown (renderMarkdown escapes the HTML first,
-        // so it's safe). The user's message goes as plain text.
-        if (m.role === 'assistant') {
-          row.innerHTML = renderMarkdown(m.content)
-        }
-        else row.textContent = m.content
-        thread.appendChild(row)
-      })
-    decorateRunButtons()
-    thread.scrollTop = thread.scrollHeight
-  }
+  const threadView = createThreadView(thread, renderMarkdown, decorateRunButtons)
+  const renderThread = (): void => { threadView.paint(messages, pendingAssistant) }
 
   const agentSession = { id: agentSessionId, context: agentSessionContext }
   const sendToAgent = buildAgentRun({

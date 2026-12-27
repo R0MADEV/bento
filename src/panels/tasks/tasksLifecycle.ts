@@ -15,6 +15,7 @@ import { note, showDetail } from './tasksPanelHelpers'
 import { renderList, refreshCreateForm } from './tasksListView'
 import { showChanges } from './tasksDiffView'
 import { showRebasePaused } from './tasksRebaseView'
+import { loadReposInStages } from './multiRepoLoad'
 
 // ---- mutations ----
 export async function createTask(ctx: TasksPanelCtx, name: string, repository = ctx.repoPath): Promise<void> {
@@ -65,40 +66,45 @@ export async function deleteWorktree(ctx: TasksPanelCtx, wt: Worktree): Promise<
 }
 
 // ---- load ----
-async function loadRepo(repo: string) {
-  return {
-    repo,
-    base: await diffGit.defaultBranch(repo),
-    worktrees: await taskGit.worktrees(repo),
-  }
-}
-
 export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promise<void> {
   ctx.listWrap.replaceChildren(note(taskT('loading'), 'db-detail-loading'))
   ctx.repoOf.clear()
   ctx.baseOf.clear()
   for (const map of [ctx.issueMap, ctx.prStatusMap, ctx.backupStatusMap, ctx.rebaseStatusMap, ctx.upstreamStatusMap, ctx.factsMap]) map.clear()
   ctx.aheadBehindMap.clear()
+  // What the rows were last drawn with, so the issues coming last redraw them as they are.
+  let shown = { statuses: new Map<string, number>(), running: new Set<string>() }
   try {
-    const repoData = await Promise.all(repos.map(loadRepo))
-    const worktrees = []
-    for (const { repo, base, worktrees: items } of repoData) {
-      for (const wt of items) {
-        ctx.repoOf.set(wt.path, repo)
-        ctx.baseOf.set(wt.path, base)
-        worktrees.push(wt)
-      }
-    }
-    ctx.worktrees = worktrees
-    // Everything the rows show, one answer per project from the core; the
-    // issue each branch names comes from Jira on its own.
-    const state = taskStateOf(ctx)
-    const [overviews] = await Promise.all([
-      Promise.all(repoData.map(({ repo, base }) => loadTaskOverview(repo, base).catch(() => []))),
-      Promise.all(worktrees.map(async wt => { ctx.issueMap.set(wt.path, await fetchTaskIssue(wt.branch)) })),
-    ])
-    const { statuses, running: runningPaths } = applyOverview(overviews.flat(), state)
-    await renderList(ctx, statuses, runningPaths)
+    await loadReposInStages(repos, {
+      defaultBranch: repo => diffGit.defaultBranch(repo),
+      worktrees: repo => taskGit.worktrees(repo),
+      // Everything the rows show, one answer per project from the core.
+      overview: (repo, base) => loadTaskOverview(repo, base),
+      // The issue each branch names comes from Jira on its own.
+      issue: async wt => { ctx.issueMap.set(wt.path, await fetchTaskIssue(wt.branch)) },
+      showRows: async repoData => {
+        const worktrees = []
+        for (const { repo, base, worktrees: items } of repoData) {
+          for (const wt of items) {
+            ctx.repoOf.set(wt.path, repo)
+            ctx.baseOf.set(wt.path, base)
+            worktrees.push(wt)
+          }
+        }
+        ctx.worktrees = worktrees
+        shown = { statuses: new Map(worktrees.map(wt => [wt.path, 0])), running: new Set() }
+        await renderList(ctx, shown.statuses, shown.running)
+      },
+      showOverview: async rows => {
+        const { statuses, running } = applyOverview(rows, taskStateOf(ctx))
+        shown = { statuses, running }
+        await renderList(ctx, statuses, running)
+      },
+      showIssues: async () => {
+        const isAnyIssue = [...ctx.issueMap.values()].some(issue => issue !== null)
+        if (isAnyIssue) await renderList(ctx, shown.statuses, shown.running)
+      },
+    })
   } catch (error) {
     ctx.listWrap.replaceChildren(note(String(error), 'db-detail-error'))
   }

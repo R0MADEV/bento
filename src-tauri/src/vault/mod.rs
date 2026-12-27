@@ -19,7 +19,7 @@ pub fn vault_is_unlocked(state: tauri::State<VaultState>) -> bool {
     state.0.lock().unwrap().is_some()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_setup(password: String, state: tauri::State<VaultState>) -> Result<(), String> {
     if password.len() < 4 {
         return Err("La contraseña maestra debe tener al menos 4 caracteres.".to_string());
@@ -36,7 +36,7 @@ pub fn vault_setup(password: String, state: tauri::State<VaultState>) -> Result<
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_unlock(
     password: String,
     state: tauri::State<VaultState>,
@@ -100,7 +100,7 @@ pub fn vault_delete(id: String, state: tauri::State<VaultState>) -> Result<(), S
     write_vault(&vault.key, &vault.kdf_salt, &vault.entries)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_verify_password(password: String) -> bool {
     read_and_decrypt(&password).is_ok()
 }

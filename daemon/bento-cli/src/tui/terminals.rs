@@ -364,7 +364,21 @@ pub(super) async fn attach_to(pty_id: &str, area: ratatui::layout::Rect) -> Resu
 
 /// The terminals read again, with the selection kept inside the list.
 pub(super) async fn reload(items: &mut Vec<TerminalInfo>, selected: &mut usize) {
-    *items = fetch_terminals().await.unwrap_or_default();
+    listed(items, selected, fetch_terminals().await.unwrap_or_default());
+}
+
+/// The terminals as read, off the loop or not, with the selection kept
+/// inside the list.
+/// Gives the row at `selected` its new name, at once, and says which terminal
+/// that is; none when there is no such row.
+pub(super) fn retitle(items: &mut [TerminalInfo], selected: usize, title: &str) -> Option<String> {
+    let item = items.get_mut(selected)?;
+    item.title = title.to_string();
+    Some(item.pty_id.clone())
+}
+
+pub(super) fn listed(items: &mut Vec<TerminalInfo>, selected: &mut usize, fetched: Vec<TerminalInfo>) {
+    *items = fetched;
     *selected = (*selected).min(items.len().saturating_sub(1));
 }
 
@@ -400,6 +414,18 @@ mod tests {
         assert_eq!(words("waiting"), " esperándote ");
         assert_eq!(words("working"), "", "the row's status already says it works");
         assert_eq!(words("quiet"), "");
+    }
+
+    /// Saving a name waited for the daemon to rename it and list everything
+    /// again, with the panel frozen meanwhile: the row shows it at once now.
+    #[test]
+    fn a_renamed_row_shows_its_new_name_at_once() {
+        let row = |id: &str| super::TerminalInfo { pty_id: id.into(), title: "zsh".into(), ..Default::default() };
+        let mut items = vec![row("a"), row("b")];
+        assert_eq!(super::retitle(&mut items, 1, "build"), Some("b".to_string()));
+        assert_eq!(items[1].title, "build");
+        assert_eq!(items[0].title, "zsh");
+        assert_eq!(super::retitle(&mut items, 5, "nada"), None, "no row, nothing renamed");
     }
 
     #[test]

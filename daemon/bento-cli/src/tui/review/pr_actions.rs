@@ -4,6 +4,7 @@
 use serde_json::{json, Value};
 
 use super::format::{format_checks, format_pr_comments, format_review_comments};
+use super::pr_acted::ReadBack;
 use super::ReviewState;
 use crate::i18n::{t, tf};
 
@@ -66,18 +67,15 @@ impl ReviewState {
 
     /// Replies to the marked comment. The thread used to be followed on GitHub
     /// because here comments could only be posted and read.
-    pub(super) async fn submit_comment_reply(&mut self, id: u64) {
+    pub(super) fn submit_comment_reply(&mut self, id: u64) {
         let body = std::mem::take(&mut self.input);
         let Some(pr) = self.current_pr else { return };
         let req = json!({
             "id": "1", "cmd": "review.pr_review_comment_reply", "cwd": self.cwd,
             "pr": pr, "comment_id": id, "data": body,
         });
-        self.pr_status = match crate::request_data(req).await {
-            Ok(_) => t("respuesta enviada").to_string(),
-            Err(error) => tf("no se pudo responder: {error}", &[("error", &error)]),
-        };
-        self.reload_inline_comments().await;
+        let failed: fn(String) -> String = |error| tf("no se pudo responder: {error}", &[("error", &error)]);
+        self.spawn_pr_action(pr, req, (t("respuesta enviada").to_string(), failed), ReadBack::Comments);
     }
 
     /// Opens the edit of the marked comment, with what it said inside:
@@ -95,50 +93,32 @@ impl ReviewState {
     }
 
     /// Saves the edit.
-    pub(super) async fn submit_comment_edit(&mut self, id: u64) {
+    pub(super) fn submit_comment_edit(&mut self, id: u64) {
         let body = std::mem::take(&mut self.input);
         let Some(pr) = self.current_pr else { return };
         let req = json!({
             "id": "1", "cmd": "review.pr_review_comment_update", "cwd": self.cwd,
             "pr": pr, "comment_id": id, "data": body,
         });
-        self.pr_status = match crate::request_data(req).await {
-            Ok(_) => t("comentario corregido").to_string(),
-            Err(error) => tf("no se pudo corregir: {error}", &[("error", &error)]),
-        };
-        self.reload_inline_comments().await;
+        let failed: fn(String) -> String = |error| tf("no se pudo corregir: {error}", &[("error", &error)]);
+        self.spawn_pr_action(pr, req, (t("comentario corregido").to_string(), failed), ReadBack::Comments);
     }
 
     /// Withdraws the marked comment.
-    pub(super) async fn delete_selected_comment(&mut self) {
+    pub(super) fn delete_selected_comment(&mut self) {
         let (Some(pr), Some(id)) = (self.current_pr, self.selected_comment()) else { return };
         let req = json!({
             "id": "1", "cmd": "review.pr_review_comment_delete", "cwd": self.cwd,
             "pr": pr, "comment_id": id,
         });
-        self.pr_status = match crate::request_data(req).await {
-            Ok(_) => t("comentario borrado").to_string(),
-            Err(error) => tf("no se pudo borrar: {error}", &[("error", &error)]),
-        };
-        self.reload_inline_comments().await;
-    }
-
-    /// Fetches them again: what was just written or withdrawn has to show
-    /// in the diff without reopening the PR.
-    async fn reload_inline_comments(&mut self) {
-        let Some(pr) = self.current_pr else { return };
-        let req = json!({ "id": "1", "cmd": "review.pr_review_comments", "cwd": self.cwd, "pr": pr });
-        self.inline_comments = crate::request_data(req)
-            .await
-            .ok()
-            .and_then(|v| v.as_array().cloned())
-            .unwrap_or_default();
+        let failed: fn(String) -> String = |error| tf("no se pudo borrar: {error}", &[("error", &error)]);
+        self.spawn_pr_action(pr, req, (t("comentario borrado").to_string(), failed), ReadBack::Comments);
     }
 
     /// Resolves the marked comment's thread on GitHub, or reopens it. It's the
     /// whole conversation that gets resolved, not the single comment, and the
     /// whole team sees the mark.
-    pub(super) async fn toggle_resolved(&mut self, id: u64) {
+    pub(super) fn toggle_resolved(&mut self, id: u64) {
         let Some(pr) = self.current_pr else { return };
         let resolved = !self.is_resolved(id);
         self.pr_status = match resolved {
@@ -149,24 +129,12 @@ impl ReviewState {
             "id": "1", "cmd": "review.pr_thread_resolve", "cwd": self.cwd,
             "pr": pr, "comment_id": id, "resolved": resolved,
         });
-        self.pr_status = match crate::request_data(req).await {
-            Ok(_) => match resolved {
-                true => t("conversación resuelta").to_string(),
-                false => t("conversación reabierta").to_string(),
-            },
-            Err(error) => tf("no se pudo: {error}", &[("error", &error)]),
+        let done = match resolved {
+            true => t("conversación resuelta").to_string(),
+            false => t("conversación reabierta").to_string(),
         };
-        self.reload_threads().await;
-    }
-
-    /// Rereads the threads: what was just resolved has to show without
-    /// reopening the PR.
-    async fn reload_threads(&mut self) {
-        let Some(pr) = self.current_pr else { return };
-        let req = json!({ "id": "1", "cmd": "review.pr_threads", "cwd": self.cwd, "pr": pr });
-        if let Ok(threads) = crate::request_data(req).await {
-            self.threads = threads;
-        }
+        let failed: fn(String) -> String = |error| tf("no se pudo: {error}", &[("error", &error)]);
+        self.spawn_pr_action(pr, req, (done, failed), ReadBack::Threads);
     }
 
     /// Jumps to the next comment, or the previous one. Wraps around at
@@ -178,7 +146,7 @@ impl ReviewState {
         let with_comments = super::format::paths(&self.inline_comments);
         for path in with_comments {
             if !self.is_expanded(&path) {
-                self.toggle_file(path).await;
+                self.open_file_now(path).await;
             }
         }
         let rows = self.comment_rows();
@@ -301,7 +269,7 @@ impl ReviewState {
 
     /// Sends it to the PR conversation headed by the path, which is where
     /// the desktop puts it: GitHub has no file comments.
-    pub(super) async fn submit_file_comment(&mut self) {
+    pub(super) fn submit_file_comment(&mut self) {
         let body = std::mem::take(&mut self.input);
         let (Some(pr), Some(path)) = (self.current_pr, self.current_file.clone()) else { return };
         if body.trim().is_empty() {
@@ -311,15 +279,13 @@ impl ReviewState {
             "id": "1", "cmd": "review.pr_comment_add", "cwd": self.cwd, "pr": pr,
             "data": bento_review::pr::file_comment_body(&path, &body),
         });
-        self.pr_status = match crate::request_data(req).await {
-            Ok(_) => tf("comentario puesto en {path}", &[("path", &path)]),
-            Err(error) => tf("no se pudo comentar: {error}", &[("error", &error)]),
-        };
+        let failed: fn(String) -> String = |error| tf("no se pudo comentar: {error}", &[("error", &error)]);
+        self.spawn_pr_action(pr, req, (tf("comentario puesto en {path}", &[("path", &path)]), failed), ReadBack::Nothing);
     }
 
     /// Sends the comment to the marked line, anchored to the PR's last commit
     /// as in every client (`bento_review::pr_comment`).
-    pub(super) async fn submit_inline_comment(&mut self, line: u64) {
+    pub(super) fn submit_inline_comment(&mut self, line: u64) {
         let body = std::mem::take(&mut self.input);
         let (Some(pr), Some(path)) = (self.current_pr, self.current_file.clone()) else {
             self.pr_status = t("no hay PR o fichero abierto").into();
@@ -339,41 +305,30 @@ impl ReviewState {
             Some((first, last)) => tf("comentario puesto en las líneas {first}-{last}", &[("first", &first), ("last", &last)]),
             None => tf("comentario puesto en la línea {line}", &[("line", &line)]),
         };
-        self.pr_status = match crate::request_data(req).await {
-            Ok(_) => done,
-            Err(error) => tf("no se pudo comentar: {error}", &[("error", &error)]),
-        };
+        let failed: fn(String) -> String = |error| tf("no se pudo comentar: {error}", &[("error", &error)]);
+        self.spawn_pr_action(pr, req, (done, failed), ReadBack::Nothing);
         self.drag_anchor = None;
     }
 
-    pub(super) async fn submit_pr_comment(&mut self) {
+    pub(super) fn submit_pr_comment(&mut self) {
         let Some(pr) = self.current_pr else { return };
         let body = std::mem::take(&mut self.input);
         if body.trim().is_empty() {
             return;
         }
-        let result = crate::request_data(json!({
-            "id": "1", "cmd": "review.pr_comment_add", "cwd": self.cwd, "pr": pr, "data": body,
-        })).await;
-        self.pr_status = match result {
-            Ok(_) => t("comentario agregado").to_string(),
-            Err(e) => format!("error: {e}"),
-        };
-        self.request_pr_detail(pr);
+        let req = json!({ "id": "1", "cmd": "review.pr_comment_add", "cwd": self.cwd, "pr": pr, "data": body });
+        let failed: fn(String) -> String = |error| format!("error: {error}");
+        self.spawn_pr_action(pr, req, (t("comentario agregado").to_string(), failed), ReadBack::Detail);
     }
 
-    pub(super) async fn submit_pr_review(&mut self, event: &str) {
+    pub(super) fn submit_pr_review(&mut self, event: &str) {
         let Some(pr) = self.current_pr else { return };
         let body = std::mem::take(&mut self.input);
         let mut req = json!({ "id": "1", "cmd": "review.pr_submit", "cwd": self.cwd, "pr": pr, "event": event });
         if !body.trim().is_empty() {
             req["data"] = json!(body);
         }
-        let result = crate::request_data(req).await;
-        self.pr_status = match result {
-            Ok(_) => tf("review enviada ({event})", &[("event", &event)]),
-            Err(e) => format!("error: {e}"),
-        };
-        self.request_pr_detail(pr);
+        let failed: fn(String) -> String = |error| format!("error: {error}");
+        self.spawn_pr_action(pr, req, (tf("review enviada ({event})", &[("event", &event)]), failed), ReadBack::Detail);
     }
 }

@@ -17,6 +17,8 @@ pub mod scripts;
 pub mod shared;
 pub mod task_of;
 pub mod task_repos;
+pub mod wire;
+pub mod gather;
 mod pty;
 mod screen_state;
 mod shared_size;

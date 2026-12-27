@@ -66,13 +66,40 @@ fn parse_block(index: usize, block: &str) -> Option<WorktreeInfo> {
     })
 }
 
-/// `cwd`'s worktrees, pruning dead references first (folders
-/// deleted by hand without `git worktree remove`).
+/// Whether git marks a listed worktree as prunable: its folder was deleted by
+/// hand, without `git worktree remove`.
+pub fn needs_pruning(raw: &str) -> bool {
+    for line in raw.lines() {
+        if line.trim_start().starts_with("prunable") {
+            return true;
+        }
+    }
+    false
+}
+
+/// `cwd`'s worktrees. Dead references (folders deleted by hand) are pruned
+/// first, but only when there is one: pruning on every listing wrote to the
+/// repo every few seconds for nothing.
 pub fn list(cwd: &str) -> Vec<WorktreeInfo> {
+    let Ok(raw) = git_cmd(cwd, &["worktree", "list", "--porcelain"]) else { return Vec::new() };
+    let listed = parse_worktrees(&raw);
+    if !needs_pruning(&raw) && !any_missing(&listed) {
+        return listed;
+    }
     let _ = git_cmd(cwd, &["worktree", "prune"]);
     git_cmd(cwd, &["worktree", "list", "--porcelain"])
         .map(|raw| parse_worktrees(&raw))
         .unwrap_or_default()
+}
+
+/// A git too old to say "prunable" still lists the dead folder.
+fn any_missing(listed: &[WorktreeInfo]) -> bool {
+    for worktree in listed {
+        if !std::path::Path::new(&worktree.path).exists() {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -121,6 +148,29 @@ mod tests {
         assert_eq!(list[0].path, "C:\\repo");
         assert_eq!(list[1].path, "C:\\repo task");
         assert_eq!(list[1].branch.as_deref(), Some("task/e2e"));
+    }
+
+    /// Pruning ran on every listing, a write every few seconds per project;
+    /// it now runs only when git says there is something to prune.
+    #[test]
+    fn a_block_git_marks_prunable_says_so() {
+        let raw = "worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree /gone\nHEAD def\nbranch refs/heads/x\nprunable gitdir file points to non-existent location\n\n";
+        assert!(needs_pruning(raw));
+        assert!(!needs_pruning(PORCELAIN));
+    }
+
+    #[test]
+    fn a_worktree_deleted_by_hand_is_not_listed() {
+        let repo = crate::test_support::repo("wt-gone");
+        crate::test_support::commit_file(&repo.0, "base\n", "base");
+        let gone = repo.0.with_file_name(format!("{}-gone", repo.0.file_name().unwrap().to_string_lossy()));
+        crate::test_support::run(&repo.0, &["worktree", "add", "-q", "-b", "gone", gone.to_str().unwrap()]);
+        std::fs::remove_dir_all(&gone).unwrap();
+
+        let listed = list(repo.0.to_str().unwrap());
+
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].is_main);
     }
 
     #[test]

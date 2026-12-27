@@ -38,13 +38,13 @@ export function createHorizontalResizablePane(options: ResizablePaneOptions): Re
     e.preventDefault()
     const startX = e.clientX
     const startWidth = target.getBoundingClientRect().width
+    // Measured once: reading it after each width written forced a layout per move.
+    const maxWidth = Math.max(minWidth, container.getBoundingClientRect().width - minRemaining)
     element.setPointerCapture(e.pointerId)
     element.classList.add('dragging')
 
     const resize = (event: PointerEvent): void => {
       if (!element.hasPointerCapture(event.pointerId)) return
-      const containerWidth = container.getBoundingClientRect().width
-      const maxWidth = Math.max(minWidth, containerWidth - minRemaining)
       target.style.width = `${nextPaneWidth(startWidth, event.clientX - startX, side, { minWidth, maxWidth })}px`
     }
 

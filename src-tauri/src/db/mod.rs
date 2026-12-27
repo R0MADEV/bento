@@ -25,7 +25,7 @@ pub fn db_access(kind: Kind, container: String) -> Access {
 }
 
 /// A table's columns or a collection's fields (`bento_db::columns`).
-#[tauri::command]
+#[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
 pub fn db_columns(kind: String, container: String, host: String, port: u16, db: String, table: String, user: String, password: String) -> Result<Vec<String>, String> {
     let engine = bento_db::query::Engine::from_kind(&kind)?;

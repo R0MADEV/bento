@@ -19,7 +19,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use super::output_batch::{OutputBatch, BATCH_CAP};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot};
 
 pub struct PtyManager {
@@ -72,7 +71,7 @@ impl PtyManager {
         *self.app.lock().unwrap() = Some(app.clone());
 
         self.start_daemon_unless_current().await;
-        let stream = TcpStream::connect(&self.addr)
+        let stream = bento_core::wire::connect(&self.addr)
             .await
             .map_err(|e| e.to_string())?;
         let (read_half, mut write_half) = stream.into_split();
@@ -83,9 +82,7 @@ impl PtyManager {
 
         tauri::async_runtime::spawn(async move {
             while let Some(line) = rx.recv().await {
-                if write_half.write_all(line.as_bytes()).await.is_err()
-                    || write_half.write_all(b"\n").await.is_err()
-                {
+                if write_half.write_all(&bento_core::wire::framed(&line)).await.is_err() {
                     break;
                 }
             }

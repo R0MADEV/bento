@@ -108,3 +108,24 @@ describe('what was chosen last, shared with the other clients', () => {
     expect(lastCall()).toEqual(['jira_choose', { accountId: 'a1', board: null }])
   })
 })
+
+// Opening a board asked for its columns and only then for its issues: one
+// REST round trip more than needed.
+describe('opening a board', () => {
+  beforeEach(() => { mocks.invoke.mockReset() })
+
+  it('asks for its columns and its issues at once', async () => {
+    const asked: string[] = []
+    mocks.invoke.mockImplementation(((command: string) => { asked.push(command); return new Promise(() => {}) }) as never)
+    void client().fetchBoard(7)
+    await Promise.resolve()
+    expect(asked.sort()).toEqual(['jira_board_columns', 'jira_board_issues'])
+  })
+
+  it('gives both together', async () => {
+    mocks.invoke.mockImplementation((async (command: string) => (command === 'jira_board_columns' ? [{ name: 'To Do' }] : [issue])) as never)
+    const board = await client().fetchBoard(7)
+    expect(board.columns).toEqual([{ name: 'To Do' }])
+    expect(board.issues).toEqual([issue])
+  })
+})

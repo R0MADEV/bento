@@ -29,6 +29,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { setBackend, tauriBackend } from './core/transport'
 import { adoptCoreLocale } from './i18n/coreLocale'
 import { autoStartRemote } from './panels/remote/autoStart'
+import { startFrameTrace } from './ui/helpers/frameTrace'
 import { followCiTurns } from './core/git/ciNotices'
 import { showOsNotification } from './adapters/osNotification'
 import tvM3U from './assets/tv.m3u?raw'
@@ -44,6 +45,7 @@ followCiTurns(notice => { void showOsNotification(notice) })
 
 // Auto-start remote control on every launch (Tailscale if available)
 void autoStartRemote()
+void startFrameTrace()
 
 // Web panels live in Rust state and survive a frontend reload as orphans — clean them up
 invoke('web_panel_close_all').catch(() => {})

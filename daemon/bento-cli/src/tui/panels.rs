@@ -6,7 +6,6 @@ use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, Mous
 use tokio_stream::StreamExt;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::Line;
-use serde_json::json;
 
 mod arrivals;
 mod bars;
@@ -19,6 +18,7 @@ mod jira_form;
 mod jira_board_tab;
 mod jira_state;
 mod jira_tab;
+mod listed;
 mod note_tab;
 mod notes_state;
 mod searching;
@@ -81,7 +81,7 @@ pub(super) async fn turn(
             _ = super::ci_notice::changed() => return Ok(Step::Stay),
             event = events.next() => event,
         };
-        let is_bare_move = matches!(&event, Some(Ok(Event::Mouse(mouse))) if mouse.kind == MouseEventKind::Moved);
+        let is_bare_move = matches!(&event, Some(Ok(event)) if rail::is_bare_move(event));
         if !is_bare_move {
             break event;
         }
@@ -142,7 +142,7 @@ pub(super) struct Panel {
     cwd: String,
     entries: Vec<Entry>,
     browser: Browser,
-    detail: Vec<Line<'static>>,
+    detail: detail::Detail,
     status: String,
     /// The Tasks tab's own state; None on the other tabs.
     tasks: Option<TasksState>,
@@ -165,16 +165,34 @@ pub(super) struct Panel {
     help: bool,
     /// The log the Docker tab shows, and how.
     docker: docker_log::DockerLog,
+    /// The Docker or Notes list, read off the loop.
+    listing: super::in_flight::InFlight<Result<serde_json::Value, String>>,
+    /// The row the list read off the loop is to land on: the one picked last run.
+    wanted: Option<String>,
+    /// The row whose dock or logs are fetched once it stays picked.
+    settle: super::settle::Settle<String>,
+    /// A container's logs, for the row they were read for.
+    logs_in: super::in_flight::Latest<(String, Result<Vec<Line<'static>>, String>)>,
+    /// A container being started, stopped or restarted.
+    acted: super::in_flight::Latest<Result<(), String>>,
 }
 
 impl Panel {
+    /// Opens the tab and starts reading it; the first frame does not wait
+    /// for the list.
     pub(super) async fn open(tab: Tab, cwd: &str) -> Panel {
-        let mut panel = Panel {
+        let mut panel = Panel::new(tab, cwd);
+        panel.first_read().await;
+        panel
+    }
+
+    pub(super) fn new(tab: Tab, cwd: &str) -> Panel {
+        Panel {
             tab,
             cwd: cwd.to_string(),
             entries: Vec::new(),
             browser: Browser::default(),
-            detail: Vec::new(),
+            detail: detail::Detail::default(),
             status: String::new(),
             tasks: (tab == Tab::Tasks).then(TasksState::new),
             notes: (tab == Tab::Notes).then(notes_state::NotesState::default),
@@ -186,9 +204,12 @@ impl Panel {
             dragging_bar: None,
             help: false,
             docker: docker_log::DockerLog::default(),
-        };
-        panel.first_read().await;
-        panel
+            listing: Default::default(),
+            wanted: None,
+            settle: Default::default(),
+            logs_in: Default::default(),
+            acted: Default::default(),
+        }
     }
 
     fn selected(&self) -> Option<&Entry> {
@@ -212,19 +233,13 @@ impl Panel {
         if self.jira_refresh(force) {
             return;
         }
-        let previous = self.selected().map(|entry| entry.key.clone());
-        let fetched = match self.tab {
-            Tab::Docker => crate::request_data(json!({ "id": "1", "cmd": "docker.list" })).await.map(|data| listing::container_entries(&data)),
-            _ => crate::request_data(json!({ "id": "1", "cmd": "notes.list" })).await.map(|data| self.notes_listed(&data)),
-        };
-        match fetched {
-            Ok(entries) => {
-                self.entries = entries;
-                self.status.clear();
-            }
-            Err(error) => self.status = error.to_string(),
+        // The tick reads Docker and Notes off the loop: `docker ps` on it
+        // stopped the panel every two seconds.
+        if !force {
+            self.start_listing();
+            return;
         }
-        self.reselect(previous).await;
+        self.list_now().await;
     }
 
     /// Keeps the selection on the row it was on after the list changed, and

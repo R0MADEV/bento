@@ -137,6 +137,21 @@ function appendPinned(el,render){
   if(wasPinned)el.scrollTop=el.scrollHeight;
 }
 
+// A streamed answer comes in many chunks, and painting each one turned the
+// whole text into HTML again: the chunks of a frame are painted once, with the
+// latest render asked for.
+const pinnedRenders=new WeakMap();
+function paintPinnedSoon(el,render){
+  const isQueued=pinnedRenders.has(el);
+  pinnedRenders.set(el,render);
+  if(isQueued)return;
+  requestAnimationFrame(()=>{
+    const latest=pinnedRenders.get(el);
+    pinnedRenders.delete(el);
+    if(latest)appendPinned(el,latest);
+  });
+}
+
 function fmtDate(iso){
   const d=new Date(iso);
   return d.toLocaleDateString()+' '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});

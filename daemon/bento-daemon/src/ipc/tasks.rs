@@ -23,7 +23,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
                 // Counted against the project's own base when none is asked
                 // (`bento_review::project_settings`), as for the phone.
                 let base = bento_review::project_settings::base_with(req.base.as_deref(), &bento_review::project_settings::load(cwd));
-                let mut rows = super::task_overview::overview(cwd, &bento_docker::list(), base.as_deref());
+                let mut rows = super::task_overview::overview_from(cwd, base.as_deref(), bento_docker::list);
                 crate::task_agents::fill(&mut rows, manager);
                 send(ok(&req.id, json!(rows)))
             }

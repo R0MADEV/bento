@@ -13,7 +13,9 @@ import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { getTheme, themeNames } from '../../core/terminal/themes'
 import { mix, isDark } from '../../core/terminal/color'
 import { dimsChanged, gridToDraw, needsClaim, type Dims } from '../../core/terminal/dims'
-import { splitAtSyncBoundary } from '../../core/terminal/syncOutput'
+import { createFrameBuffer } from '../../core/terminal/frameBuffer'
+import { trailing } from '../../ui/helpers/trailing'
+import { noteTerminalOutput } from '../../ui/helpers/frameTrace'
 import { getThemeName, onThemeChange } from './themePreference'
 import { nextTheme } from '../../core/terminal/nextTheme'
 import { createActivityTracker } from '../../core/terminal/activityTracker'
@@ -279,23 +281,16 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   // frame in ESC[?2026h..l so terminals show whole frames. xterm.js 5.3 ignores
   // 2026, so a half-frame paints the erased intermediate state → flicker. We
   // buffer and only write complete frames (see splitAtSyncBoundary).
-  let pending = ''
-  let safety: ReturnType<typeof setTimeout> | undefined
   // Acked once painted: the daemon pauses a flooding program meanwhile.
   const acks = createOutputAcks(chars => { invoke('pty_ack', { id, chars }).catch(() => {}) })
-  const paint = (text: string) => term.write(text, () => acks.painted(text.length))
+  const frames = createFrameBuffer(text => {
+    noteTerminalOutput(text.length)
+    term.write(text, () => acks.painted(text.length))
+    tracker.onOutput(root.contains(document.activeElement))
+  })
   void listeners.listen<string>(`pty-output-${id}`, event => {
     if (!firstOutputSeen) { firstOutputSeen = true; setTimeout(markShellReady, 150) }
-    pending += event.payload
-    const { flush, keep } = splitAtSyncBoundary(pending)
-    pending = keep
-    if (flush) {
-      paint(flush)
-      tracker.onOutput(root.contains(document.activeElement))
-    }
-    if (safety) clearTimeout(safety)
-    // Never hold an unterminated frame indefinitely (spec uses a ~150ms cap).
-    safety = pending ? setTimeout(() => { paint(pending); pending = '' }, 150) : undefined
+    frames.feed(event.payload)
   }).then(markOutputListening)
 
   // The shell exited on its own (the user typed `exit`): close the panel. Skip
@@ -314,7 +309,7 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   // what the terminal shows, so what is painted now is cleared first.
   listenTo(`pty-reset-${id}`, () => {
     if (disposed) return
-    pending = ''
+    frames.stop()
     term.reset()
   })
 
@@ -430,6 +425,10 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     drawAtSharedSize()
   })
 
+  // While a splitter is dragged the panel changes size on every move, and
+  // each size asked for makes the program inside repaint its whole screen:
+  // only the size it settles at is asked for.
+  const askSize = trailing((dims: Dims) => { invoke('pty_resize', { id, ...dims }).catch(() => {}) }, 80)
   let wasHidden = false
   const fit = () => {
     // requestAnimationFrame ensures the container already has its final size
@@ -446,7 +445,7 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
       if (dimsChanged(ownDims, dims)) {
         ownDims = dims
         // Ask even if the daemon last reported this very size to someone else.
-        invoke('pty_resize', { id, ...dims }).catch(() => {})
+        askSize.call(dims)
       }
       drawAtSharedSize()
     })
@@ -458,7 +457,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   const teardown = (ending: 'pty_kill' | 'pty_detach') => {
     disposed = true
     endedWith = ending
-    if (safety) clearTimeout(safety)
+    frames.stop()
+    askSize.cancel()
     if (panelId && lastCwd) try { localStorage.setItem(CWD_KEY(panelId), lastCwd) } catch { /* storage full */ }
     observer.disconnect()
     listeners.close()

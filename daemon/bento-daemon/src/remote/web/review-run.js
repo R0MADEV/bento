@@ -238,9 +238,9 @@ function startReview(){
     },
     text:value=>{
       // The synthesis goes to the report; each agent, to the progress detail.
-      if(hasSynthesis){finalBuf+=value;appendPinned(out,paintFinal);return}
+      if(hasSynthesis){finalBuf+=value;paintPinnedSoon(out,paintFinal);return}
       batchBuf+=value;
-      appendPinned(progressStream,()=>{progressStream.textContent=batchBuf;});
+      paintPinnedSoon(progressStream,()=>{progressStream.textContent=batchBuf;});
     },
   };
 
@@ -417,8 +417,8 @@ async function loadFiles(){
   }catch(e){el.innerHTML='<div class="empty err-msg">Error de conexión.</div>'}
 }
 
-// In one column or two. What is being viewed is kept to repaint it
-// without asking the daemon for the diff again.
+// In one column or two. The review's diff is kept to repaint it without
+// asking the daemon for it again.
 let splitView=false,openDiff=null;
 
 function toggleSplit(){
@@ -427,7 +427,8 @@ function toggleSplit(){
     document.getElementById(id)?.classList.toggle('active',splitView);
   }
   if(openDiff)paintDiff(openDiff.text,openDiff.path);
-  if(prDiffText)paintPRDiff(prDiffText);
+  // The daemon numbers the PR's diff for the view asked: asked again.
+  if(prDiffFiles&&currentPR)loadPRDiff();
 }
 
 let diffPaint=0;

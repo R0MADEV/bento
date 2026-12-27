@@ -120,7 +120,7 @@ export function createJiraPanel(): { element: HTMLElement } {
   }
   let agileColumns: AgileColumn[] = []
 
-  const { fetchAgileBoards, fetchBoardColumns, fetchBoardIssues } = jira
+  const { fetchAgileBoards } = jira
 
   // ---- issue list / board ----
   const showIssues = (jql: string | null = lastJql): void => {
@@ -173,8 +173,9 @@ export function createJiraPanel(): { element: HTMLElement } {
       activeAssigneeId = ''
       content.replaceChildren(note(i18nT('jira.loadingBoard')))
       try {
-        agileColumns = await fetchBoardColumns(boardId)
-        renderContent(await fetchBoardIssues(boardId))
+        const board = await jira.fetchBoard(boardId)
+        agileColumns = board.columns
+        renderContent(board.issues)
       } catch (e) {
         content.replaceChildren(note(String(e), 'jira-error'))
       }

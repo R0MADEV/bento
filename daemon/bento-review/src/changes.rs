@@ -117,9 +117,13 @@ fn chunk_path(chunk: &str) -> String {
 /// `git status`, cut per file by `changed_files`. Every client lists a task's
 /// changes from this one read instead of putting the two together itself.
 pub fn of_worktree(cwd: &str) -> Result<Vec<WorktreeChange>, String> {
-    let status = crate::status::status(cwd)?;
-    let patch = crate::status::worktree_diff(cwd)?;
-    Ok(changed_files(&patch, &status.raw))
+    // Independent: asked side by side.
+    let (status, patch) = std::thread::scope(|scope| {
+        let patch = scope.spawn(|| crate::status::worktree_diff(cwd));
+        let status = crate::status::status(cwd);
+        (status, patch.join().unwrap_or_else(|_| Err("diff failed".into())))
+    });
+    Ok(changed_files(&patch?, &status?.raw))
 }
 
 #[cfg(test)]

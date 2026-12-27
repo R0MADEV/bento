@@ -189,7 +189,7 @@ fn tailscale_binary() -> std::path::PathBuf {
     "tailscale".into()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn tailscale_detect() -> Option<String> {
     let output = std::process::Command::new(tailscale_binary())
         .args(["ip", "-4"])

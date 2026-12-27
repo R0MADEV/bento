@@ -17,7 +17,12 @@ impl Panel {
     /// What changed meanwhile is read again, keeping the row, its open files
     /// and the scroll.
     pub(in crate::tui) async fn resume(&mut self) {
-        self.refresh(true).await;
+        // Docker and Notes come back on what they showed and read it again
+        // off the loop: the tab draws before its list arrives.
+        match super::listed::lists_off_loop(self.tab) {
+            true => self.start_listing(),
+            false => self.refresh(true).await,
+        }
         self.load_detail().await;
     }
 }

@@ -17,6 +17,7 @@ import { buildSubHead, iconBtn, note, showDetail } from './tasksPanelHelpers'
 import { showRebasePaused } from './tasksRebaseView'
 import { load } from './tasksLifecycle'
 import { applyFilter } from './tasksListView'
+import { isPicking, swapKeepingPlace } from './diffRedraw'
 
 // ---- detail: task/project settings ----
 
@@ -57,10 +58,11 @@ export async function showChanges(ctx: TasksPanelCtx, wt: Worktree): Promise<voi
         // stale underneath them. Once editing ends, the pending snapshot is
         // intentionally retried on the next interval.
         if (draft && (draft.value.length > 0 || document.activeElement === draft)) return
+        if (isPicking(ctx.detailPane)) return
         lastSnapshot = snapshot
         const files = await loadWorktreeChanges(newRaw, newStatus.raw).catch(() => null)
         if (!files || requestVersion !== ctx.detailVersion) return
-        showDetail(ctx, buildDiffView(ctx, newRaw, wt, { files, rebaseActive }))
+        swapKeepingPlace(ctx.detailPane, buildDiffView(ctx, newRaw, wt, { files, rebaseActive }))
       }
     }
     const startDiffRefresh = (): void => {
@@ -240,7 +242,11 @@ export async function showFixupPicker(ctx: TasksPanelCtx, wt: Worktree, files: s
 
     // Which commit fits best is decided by `bento_review::recommend`: it combines
     // file overlap, blame and history in a single query.
-    const enriched = await taskGit.fixupTargets(wt.path, worktreeBase, incomingDiff, files)
+    // The incoming files are cut while the targets are worked out.
+    const [enriched, incomingPatch] = await Promise.all([
+      taskGit.fixupTargets(wt.path, worktreeBase, incomingDiff, files),
+      loadPatchFiles(incomingDiff).catch(() => []),
+    ])
     const incomingFiles = new Set(files)
     if (!files) {
       for (const target of enriched) {
@@ -259,7 +265,7 @@ export async function showFixupPicker(ctx: TasksPanelCtx, wt: Worktree, files: s
           ? taskT('incomingFiles', { count: files.length })
           : taskT('incomingAll'),
     }))
-    wrap.appendChild(buildIncomingChangesView(await loadPatchFiles(incomingDiff).catch(() => []), files, note))
+    wrap.appendChild(buildIncomingChangesView(incomingPatch, files, note))
 
     const list = document.createElement('div')
     list.className = 'tasks-fixup-list'
