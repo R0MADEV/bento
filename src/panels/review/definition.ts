@@ -8,5 +8,5 @@ export const reviewPanelDefinition: PanelDefinition = {
   create: ctx => lazyPanel(async () => {
     const { createReviewPanel } = await import('./ReviewPanel')
     return createReviewPanel(ctx.projectPath)
-  }),
+  }, { deferWhileHidden: true }),
 }

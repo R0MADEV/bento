@@ -269,7 +269,7 @@ export function showRebaseEditor(ctx: TasksPanelCtx, wt: Worktree, entries: Comm
         return
       }
       statusEl.textContent = taskT('rebaseComplete')
-      setTimeout(() => { void showChanges(ctx, wt); void load(ctx) }, 1200)
+      void showChanges(ctx, wt); void load(ctx)
     } catch (e) {
       recordOperation(wt, 'rebase interactivo', 'error', String(e))
       statusEl.textContent = String(e).slice(0, 120)

@@ -17,7 +17,12 @@ pub fn sync(cwd: &str, base: &str, mode: &str, autostash: bool) -> Result<String
     if !is_safe_branch(base) {
         return Err(format!("unsafe base branch: {base}"));
     }
-    let fetched = git_cmd(cwd, &["fetch", "origin"])?;
+    // A fetch asked for brings everything; merging or rebasing only needs the
+    // base, and fetching every branch of origin made each sync wait for all.
+    let fetched = match mode {
+        "fetch" => git_cmd(cwd, &["fetch", "origin"])?,
+        _ => git_cmd(cwd, &["fetch", "origin", base])?,
+    };
     let target = format!("origin/{base}");
     match mode {
         "fetch" => Ok(if fetched.trim().is_empty() {
@@ -122,6 +127,41 @@ mod tests {
     use super::*;
     use crate::test_support::*;
     use std::process::Command;
+
+    /// Merging or rebasing onto the base only needs the base: fetching every
+    /// branch of origin made each sync wait for all of them.
+    #[test]
+    fn merging_onto_the_base_fetches_the_base_and_not_every_branch() {
+        let origin = repo("sync-origin");
+        commit_file(&origin.0, "base\n", "base");
+        let base = current_branch(origin.0.to_str().unwrap()).unwrap();
+        let clone = repo("sync-clone");
+        std::fs::remove_dir_all(&clone.0).unwrap();
+        run(std::path::Path::new("/"), &["clone", "-q", origin.0.to_str().unwrap(), clone.0.to_str().unwrap()]);
+        commit_file(&origin.0, "moved\n", "moved");
+        run(&origin.0, &["branch", "someone-else"]);
+
+        sync(clone.0.to_str().unwrap(), &base, "merge", false).unwrap();
+
+        let remote = run(&clone.0, &["branch", "-r"]);
+        assert!(!remote.contains("origin/someone-else"), "{remote}");
+        assert_eq!(run(&clone.0, &["log", "-1", "--format=%s"]).trim(), "moved");
+    }
+
+    #[test]
+    fn a_fetch_asked_for_brings_every_branch() {
+        let origin = repo("fetch-origin");
+        commit_file(&origin.0, "base\n", "base");
+        let base = current_branch(origin.0.to_str().unwrap()).unwrap();
+        let clone = repo("fetch-clone");
+        std::fs::remove_dir_all(&clone.0).unwrap();
+        run(std::path::Path::new("/"), &["clone", "-q", origin.0.to_str().unwrap(), clone.0.to_str().unwrap()]);
+        run(&origin.0, &["branch", "someone-else"]);
+
+        sync(clone.0.to_str().unwrap(), &base, "fetch", false).unwrap();
+
+        assert!(run(&clone.0, &["branch", "-r"]).contains("origin/someone-else"));
+    }
 
     #[test]
     fn an_unknown_mode_and_an_unsafe_base_are_refused() {

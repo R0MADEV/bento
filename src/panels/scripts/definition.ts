@@ -8,5 +8,5 @@ export const scriptsPanelDefinition: PanelDefinition = {
   create: ctx => lazyPanel(async () => {
     const { createScriptsPanel } = await import('./ScriptsPanel')
     return createScriptsPanel(ctx.projectPath)
-  }),
+  }, { deferWhileHidden: true }),
 }

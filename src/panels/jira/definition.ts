@@ -8,5 +8,5 @@ export const jiraPanelDefinition: PanelDefinition = {
   create: () => lazyPanel(async () => {
     const { createJiraPanel } = await import('./JiraPanel')
     return createJiraPanel()
-  }),
+  }, { deferWhileHidden: true }),
 }

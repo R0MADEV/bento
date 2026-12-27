@@ -116,20 +116,33 @@ pub fn watch(manager: PtyManager) {
     });
 }
 
+/// What each process was last found running (`agent_probe`).
+fn probes() -> &'static std::sync::Mutex<crate::agent_probe::ProbeMemo> {
+    static PROBES: std::sync::OnceLock<std::sync::Mutex<crate::agent_probe::ProbeMemo>> = std::sync::OnceLock::new();
+    PROBES.get_or_init(Default::default)
+}
+
 fn refresh(manager: &PtyManager) {
     let Ok(previous) = records().lock().map(|current| current.clone()) else { return };
     // A terminal that is gone (closed, or its shell exited) drops its record.
     let mut next: Vec<AgentRecord> = Vec::new();
+    let Ok(mut memo) = probes().lock() else { return };
+    let mut alive = Vec::new();
     for pty in &manager.list() {
-        let running = manager
-            .foreground_process(&pty.id)
-            .and_then(|process| bento_sessions::running_agent(process.pid, &process.argv, &process.env, process.cwd.clone()));
+        let running = manager.foreground_process(&pty.id).and_then(|process| {
+            alive.push(process.pid);
+            memo.get(process.pid, std::time::Instant::now(), || {
+                bento_sessions::running_agent(process.pid, &process.argv, &process.env, process.cwd.clone())
+            })
+        });
         let before = previous.iter().find(|record| record.pty_id == pty.id);
         let Some(mut record) = updated_record(before, &pty.id, &pty.title, running) else { continue };
         record.branch = record.cwd.as_deref().and_then(|cwd| bento_review::vcs::current_branch(cwd).ok());
         record.scope = pty.scope.clone();
         next.push(record);
     }
+    memo.keep_only(&alive);
+    drop(memo);
     fill_opencode_sessions(&mut next);
     if next == previous {
         return;

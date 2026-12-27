@@ -3,11 +3,21 @@ import type { ChannelData, Category, Country, Channel } from '../core/channel/Ch
 import { parseM3U } from '../core/channel/parseM3U'
 
 // Reads an M3U playlist (text, bundled with the app) and adapts it to Bento's model.
+// The playlist may be the text itself or how to read it: the bundled one is
+// read the first time the TV panel asks, not before the first window.
 export class M3UChannelRepository implements ChannelRepository {
-  constructor(private readonly m3uText: string) {}
+  private text: Promise<string> | null = null
+
+  constructor(private readonly m3u: string | (() => Promise<string>)) {}
+
+  private playlist(): Promise<string> {
+    const m3u = this.m3u
+    this.text ??= typeof m3u === 'string' ? Promise.resolve(m3u) : m3u()
+    return this.text
+  }
 
   async fetchAll(): Promise<ChannelData> {
-    const channels = parseM3U(this.m3uText)
+    const channels = parseM3U(await this.playlist())
     return {
       channels,
       categories: this.categoriesFrom(channels),

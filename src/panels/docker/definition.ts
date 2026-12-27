@@ -8,5 +8,5 @@ export const dockerPanelDefinition: PanelDefinition = {
   create: () => lazyPanel(async () => {
     const { createDockerPanel } = await import('./DockerPanel')
     return createDockerPanel()
-  }),
+  }, { deferWhileHidden: true }),
 }

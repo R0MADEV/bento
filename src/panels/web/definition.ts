@@ -8,5 +8,5 @@ export const webPanelDefinition: PanelDefinition = {
   create: () => lazyPanel(async () => {
     const { createWebPanel } = await import('./WebPanel')
     return createWebPanel()
-  }),
+  }, { deferWhileHidden: true }),
 }

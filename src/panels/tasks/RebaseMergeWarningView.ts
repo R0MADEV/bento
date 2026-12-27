@@ -53,7 +53,7 @@ export function buildRebaseMergeWarning(options: {
       const result = await invoke<string>('git_rebase_preserve_merges', { path: wt.path, base: baseBranch })
       recordOperation('rebase --rebase-merges', 'success', `origin/${baseBranch}`)
       if (result === 'paused') showRebasePaused(wt, await invoke<RebaseStatus>('git_rebase_status', { path: wt.path }))
-      else { status.textContent = taskT('rebaseDone'); setTimeout(onComplete, 900) }
+      else { status.textContent = taskT('rebaseDone'); onComplete() }
     } catch (error) {
       recordOperation('rebase --rebase-merges', 'error', String(error))
       status.textContent = String(error).slice(0, 150); preserveBtn.disabled = false; flattenBtn.disabled = false

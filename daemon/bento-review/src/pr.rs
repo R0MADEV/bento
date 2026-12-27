@@ -225,10 +225,15 @@ pub fn number_for_branch(cwd: &str, branch: &str) -> Result<u64, String> {
 /// the REST API rather than `gh pr view --json comments,reviews` because only
 /// the REST payload carries the numeric ids that editing and deleting need.
 pub fn discussion(cwd: &str, pr: u64) -> Result<Value, String> {
-    let comments = gh_json(cwd, &["api", "--paginate", &format!("repos/{{owner}}/{{repo}}/issues/{pr}/comments")])
-        .unwrap_or_else(|_| json!([]));
-    let reviews = gh_json(cwd, &["api", "--paginate", &format!("repos/{{owner}}/{{repo}}/pulls/{pr}/reviews")])
-        .unwrap_or_else(|_| json!([]));
+    // Two independent calls to GitHub: asked side by side, not one after the other.
+    let (comments, reviews) = std::thread::scope(|scope| {
+        let reviews = scope.spawn(|| {
+            gh_json(cwd, &["api", "--paginate", &format!("repos/{{owner}}/{{repo}}/pulls/{pr}/reviews")]).unwrap_or_else(|_| json!([]))
+        });
+        let comments = gh_json(cwd, &["api", "--paginate", &format!("repos/{{owner}}/{{repo}}/issues/{pr}/comments")])
+            .unwrap_or_else(|_| json!([]));
+        (comments, reviews.join().unwrap_or_else(|_| json!([])))
+    });
     Ok(json!({ "comments": comments, "reviews": reviews }))
 }
 

@@ -79,6 +79,36 @@ describe('loadTaskData', () => {
     expect([...renderList.mock.calls[0][0].keys()]).toEqual(['C:/repo', 'C:/tarea unicode ñ'])
   })
 
+  // A reload after an action blanked the list to "Loading…" until every repo
+  // answered: the rows shown stay until the new ones replace them.
+  it('keeps the rows on screen while it reloads', async () => {
+    invokeMock.mockImplementation(() => new Promise(() => {}))
+    const listWrap = document.createElement('div')
+    listWrap.innerHTML = '<div class="tasks-row" data-path="C:/repo"></div>'
+
+    void loadTaskData({
+      repoPath: 'C:\\repo',
+      panelStore: { loadSettings: async () => {}, savedBase: () => null, setBase: () => {}, selected: () => null, setSelected: () => {} },
+      baseSelect: document.createElement('select'),
+      filterInput: document.createElement('input'),
+      listWrap,
+      fetchAgeEl: document.createElement('span'),
+      note: text => Object.assign(document.createElement('div'), { className: 'note', textContent: text }),
+      setBaseBranch: () => {},
+      setWorktrees: () => {},
+      maps: { issue: new Map(), aheadBehind: new Map(), pr: new Map(), backup: new Map(), rebase: new Map(), upstream: new Map(), facts: new Map() },
+      renderList: vi.fn(),
+      shouldRestoreSelection: () => false,
+      selectRow: () => {},
+      showChanges: () => {},
+      showRebasePaused: () => {},
+    })
+    await Promise.resolve()
+
+    expect(listWrap.querySelector('.tasks-row')).not.toBeNull()
+    expect(listWrap.querySelector('.note')).toBeNull()
+  })
+
   it('does not restore a selection made during progressive enrichment', async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === 'git_default_branch') return Promise.resolve('main')

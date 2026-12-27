@@ -28,7 +28,9 @@ export async function loadTaskData(options: {
   const { repoPath, panelStore, baseSelect, filterInput, listWrap, fetchAgeEl, note, setBaseBranch, setWorktrees, maps, renderList, shouldRestoreSelection, selectRow, showChanges, showRebasePaused } = options
   baseSelect.disabled = false
   filterInput.style.display = ''
-  listWrap.replaceChildren(note(taskT('loading'), 'db-detail-loading'))
+  // "Loading…" only for a list with nothing on it yet: a reload keeps the
+  // rows shown until the new ones replace them.
+  if (!listWrap.querySelector('.tasks-row')) listWrap.replaceChildren(note(taskT('loading'), 'db-detail-loading'))
   // Capture restoration state before any asynchronous enrichment. A user may
   // select a freshly rendered row while Docker/Jira/GitHub data is still
   // loading; that new interaction must not be mistaken for startup recovery

@@ -8,5 +8,5 @@ export const vaultPanelDefinition: PanelDefinition = {
   create: () => lazyPanel(async () => {
     const { createVaultPanel } = await import('./VaultPanel')
     return createVaultPanel()
-  }),
+  }, { deferWhileHidden: true }),
 }

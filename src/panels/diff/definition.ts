@@ -8,5 +8,5 @@ export const diffPanelDefinition: PanelDefinition = {
   create: ctx => lazyPanel(async () => {
     const { createDiffPanel } = await import('./DiffPanel')
     return createDiffPanel(ctx.projectPath, ctx.panelId)
-  }),
+  }, { deferWhileHidden: true }),
 }

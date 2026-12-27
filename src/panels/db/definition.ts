@@ -8,5 +8,5 @@ export const dbPanelDefinition: PanelDefinition = {
   create: () => lazyPanel(async () => {
     const { createDbPanel } = await import('./DbPanel')
     return createDbPanel()
-  }),
+  }, { deferWhileHidden: true }),
 }

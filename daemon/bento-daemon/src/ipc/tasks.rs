@@ -57,6 +57,10 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         // `force` deletes it with uncommitted changes.
         "tasks.delete" => match (&req.cwd, &req.path) {
             (Some(repo), Some(path)) => {
+                if let Some(refused) = bento_review::tasks::refused_without_force(path, req.force.unwrap_or(false)) {
+                    send(fail(&req.id, refused));
+                    return;
+                }
                 let _ = bento_docker::compose::down_task(path);
                 match bento_review::tasks::delete(repo, path, req.force.unwrap_or(false)) {
                     Ok(()) => {
@@ -98,7 +102,11 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
 
         "tasks.push" => match &req.cwd {
             Some(cwd) => match logged(req, bento_review::tasks::push(cwd, req.force.unwrap_or(false))) {
-                Ok(out) => send(ok(&req.id, json!(out))),
+                Ok(out) => {
+                    // A push moves the pull request's checks: asked now, not in a minute.
+                    crate::pull_requests::refresh(cwd);
+                    send(ok(&req.id, json!(out)))
+                }
                 Err(e) => send(fail(&req.id, e)),
             },
             None => send(fail(&req.id, "cwd required".into())),
@@ -199,7 +207,11 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         // app makes (`git_pr_status`), so all three show the same badge.
         "tasks.pr" => match &req.cwd {
             Some(cwd) => match bento_review::pr::status(cwd) {
-                Ok(status) => send(ok(&req.id, json!(status))),
+                Ok(status) => {
+                    // What was just asked is what every client's badge shows.
+                    crate::pull_requests::remember(cwd, status.clone());
+                    send(ok(&req.id, json!(status)))
+                }
                 Err(e) => send(fail(&req.id, e)),
             },
             None => send(fail(&req.id, "cwd required".into())),

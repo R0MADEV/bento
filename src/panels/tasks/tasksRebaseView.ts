@@ -136,7 +136,7 @@ export function showRebasePaused(ctx: TasksPanelCtx, wt: Worktree, st: RebaseSta
         showRebasePaused(ctx, wt, await invoke<RebaseStatus>('git_rebase_status', { path: wt.path }))
       } else {
         statusEl.textContent = taskT('rebaseComplete')
-        setTimeout(() => { void showChanges(ctx, wt); void load(ctx) }, 1200)
+        void showChanges(ctx, wt); void load(ctx)
       }
     } catch (e) {
       statusEl.textContent = String(e).slice(0, 120)

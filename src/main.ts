@@ -32,7 +32,6 @@ import { autoStartRemote } from './panels/remote/autoStart'
 import { startFrameTrace } from './ui/helpers/frameTrace'
 import { followCiTurns } from './core/git/ciNotices'
 import { showOsNotification } from './adapters/osNotification'
-import tvM3U from './assets/tv.m3u?raw'
 
 setBackend(tauriBackend(invoke))
 
@@ -87,7 +86,7 @@ if (isMac) {
 
 // Composition root: injects dependencies, registers panels, mounts the app.
 // Lightweight base = Spanish M3U (bundled). Worldwide = iptv-org on demand.
-const channelRepo = new M3UChannelRepository(tvM3U)
+const channelRepo = new M3UChannelRepository(() => import('./assets/tv.m3u?raw').then(module => module.default))
 const worldRepo = new IptvOrgChannelRepository()
 const favoritesRepo = new LocalStorageFavoritesRepository()
 const stateRepo = new TauriWorkspaceStateRepository()

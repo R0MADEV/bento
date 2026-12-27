@@ -10,7 +10,7 @@ use tokio::sync::mpsc::Sender;
 
 use crate::prompt::{build_review_prompt, build_synthesis_prompt, ReviewPromptFile, ReviewPromptInput};
 use crate::vcs::{is_safe_branch, review_diff};
-use crate::worktree::{prepare_branch_context, set_review_worktree_writable};
+use crate::worktree::prepare_branch_context;
 
 /// A beat between a failed attempt and its retry.
 const RETRY_PAUSE: std::time::Duration = std::time::Duration::from_secs(3);
@@ -115,11 +115,10 @@ pub async fn run_review_cancellable(
     // Reviewing a specific branch is done on a separate, read-only
     // worktree: without it, the agent reads (and could touch) the tree you're
     // working in, and what it reviews changes under its feet while you type.
+    // Already left read-only by `prepare_branch_context`: making it read-only
+    // again walked the whole checkout a second time.
     let isolated = branch.and_then(|branch| match prepare_branch_context(&request.cwd, branch, None, false) {
-        Ok(context) if context.managed => {
-            let _ = set_review_worktree_writable(std::path::Path::new(&context.path), false);
-            Some(context)
-        }
+        Ok(context) if context.managed => Some(context),
         Ok(_) => None,
         Err(_) => None,
     });
@@ -185,7 +184,7 @@ impl CancelToken {
 /// forwarded, so parallel stages cannot interleave their text; tool lines are
 /// forwarded live, because progress is the only thing worth seeing while
 /// several agents think at once.
-fn collect_text(tx: &Sender<ReviewEvent>) -> (tokio::sync::mpsc::Sender<String>, tokio::task::JoinHandle<String>) {
+fn collect_text(tx: &Sender<ReviewEvent>, live: bool) -> (tokio::sync::mpsc::Sender<String>, tokio::task::JoinHandle<String>) {
     let (text_tx, mut text_rx) = tokio::sync::mpsc::channel::<String>(64);
     let tool_tx = tx.clone();
     let collecting = tokio::spawn(async move {
@@ -197,7 +196,14 @@ fn collect_text(tx: &Sender<ReviewEvent>) -> (tokio::sync::mpsc::Sender<String>,
                         break;
                     }
                 }
-                None => report.push_str(&text),
+                None => {
+                    // A lone agent's report is shown as it is written: there is
+                    // no other one to interleave with.
+                    if live && tool_tx.send(ReviewEvent::Content(text.clone())).await.is_err() {
+                        break;
+                    }
+                    report.push_str(&text);
+                }
             }
         }
         report
@@ -331,18 +337,26 @@ async fn run_stages(
     // Context from code the diff does not show — who calls what changed.
     // Asked once and shared by every stage: it is the same question, and one
     // lexis call per agent would triple the wait for identical text.
+    // Taken alongside lexis: both read the same tree and neither needs the other.
+    let snapshot_cwd = request.cwd.clone();
+    let snapshot = tokio::task::spawn_blocking(move || crate::snapshot::snapshot(&snapshot_cwd).ok());
     let lexis_context = crate::lexis::context(&request.cwd, &lexis_question(diff)).await;
 
     // Taken before the agents start and compared at the end: findings point at
     // line numbers, and a repo edited mid-review moves them. A silent stale
     // report is worse than a slow one.
-    let snapshot_before = crate::snapshot::snapshot(&request.cwd).ok();
+    let snapshot_before = snapshot.await.unwrap_or(None);
 
     // All at once, but collected in plan order and not in arrival order:
     // `FuturesOrdered` is what allows both. With `join_all` nothing came
     // out until the last one finished, so the client's per-stage checkpoint
     // saved nothing until the end and a failure halfway took away what was
     // already done.
+    let is_lone = total == 1;
+    if is_lone {
+        let stage = &plan.stages[0];
+        let _ = tx.send(ReviewEvent::Batch { index: 1, total, agent: stage.agent.clone(), label: stage.label.clone() }).await;
+    }
     let mut attempts = futures::stream::FuturesOrdered::new();
     for stage in &plan.stages {
         let mut input = ReviewPromptInput::new(&request.cwd, &request.base, &stage.diff, &request.context);
@@ -353,7 +367,7 @@ async fn run_stages(
         }
         let prompt = build_review_prompt(&input);
         attempts.push_back(async move {
-            let (text_tx, collecting) = collect_text(tx);
+            let (text_tx, collecting) = collect_text(tx, is_lone);
             // A passing failure (rate limit, network) is worth one more go:
             // losing twenty minutes of review to a 429 is absurd. A timeout is
             // not — it says the work did not fit the window, so trying again
@@ -390,7 +404,9 @@ async fn run_stages(
         }
         let stage = &plan.stages[index];
         index += 1;
-        let _ = tx.send(ReviewEvent::Batch { index, total, agent: stage.agent.clone(), label: stage.label.clone() }).await;
+        if !is_lone {
+            let _ = tx.send(ReviewEvent::Batch { index, total, agent: stage.agent.clone(), label: stage.label.clone() }).await;
+        }
         match attempt {
             Ok((report, sid)) => {
                 if let Some(id) = sid {
@@ -400,8 +416,11 @@ async fn run_stages(
                 // report is what the verifier reads. They are the same text
                 // when the agent streams it, and the stream is the fallback
                 // for one that does not.
-                let shown = if streamed.trim().is_empty() { report.clone() } else { streamed };
-                let _ = tx.send(ReviewEvent::Content(shown)).await;
+                let already_shown = is_lone && !streamed.trim().is_empty();
+                if !already_shown {
+                    let shown = if streamed.trim().is_empty() { report.clone() } else { streamed };
+                    let _ = tx.send(ReviewEvent::Content(shown)).await;
+                }
                 runs.push(crate::report::ReviewRun {
                     label: stage.label.clone(),
                     agent: Some(stage.agent.clone()),
@@ -470,7 +489,7 @@ async fn run_stages(
             .clone()
             .or_else(|| plan.stages.last().map(|s| s.agent.clone()))
             .unwrap_or_default();
-        let (text_tx, collecting) = collect_text(tx);
+        let (text_tx, collecting) = collect_text(tx, false);
         let attempt = match cancel.guard(runner.run(&agent, &request.cwd, &prompt, text_tx.clone())).await {
             Some(attempt) => attempt,
             None => {
@@ -938,6 +957,68 @@ mod tests {
         assert_eq!(calls.len(), 3, "dos análisis y una verificación");
         assert!(calls[2].starts_with("opencode:"), "verifica el último agente");
         assert!(events.iter().any(|e| matches!(e, ReviewEvent::Session { agent, .. } if agent == "opencode")));
+    }
+
+    /// Writes the first part of its report, waits to be let go, then the rest.
+    struct HalfThenRest(std::sync::Arc<tokio::sync::Notify>);
+
+    impl AgentRunner for HalfThenRest {
+        fn run(&self, _a: &str, _c: &str, _p: &str, tx: Sender<String>) -> BoxFuture<'_, AgentResult> {
+            let gate = self.0.clone();
+            Box::pin(async move {
+                let _ = tx.send("primera parte ".into()).await;
+                gate.notified().await;
+                let _ = tx.send("y el resto".into()).await;
+                Ok(("primera parte y el resto".into(), None))
+            })
+        }
+    }
+
+    /// With one agent its report came out only once it had finished: minutes
+    /// of nothing but tool names. It is shown as it is written now, once.
+    #[tokio::test]
+    async fn a_lone_agent_s_report_is_shown_as_it_is_written_and_only_once() {
+        let gate = std::sync::Arc::new(tokio::sync::Notify::new());
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        let request = ReviewRequest { cwd: "/repo".into(), base: "main".into(), context: String::new(), agents: vec!["claude".into()] };
+        let runner = HalfThenRest(gate.clone());
+        let cancel = CancelToken::default();
+        let review = async {
+            run_planned_cancellable(&request, "diff --git a/a.rs b/a.rs\n+x\n", None, &runner, &tx, &cancel).await;
+            drop(tx);
+        };
+        tokio::pin!(review);
+
+        let mut early = Vec::new();
+        tokio::select! {
+            _ = &mut review => panic!("no debería acabar con el agente aún escribiendo"),
+            _ = async {
+                while early.len() < 2 {
+                    early.push(rx.recv().await.expect("algún evento"));
+                }
+            } => {}
+            _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => panic!("nada del informe mientras se escribía: {early:?}"),
+        }
+        assert!(matches!(early[0], ReviewEvent::Batch { index: 1, total: 1, .. }), "{:?}", early[0]);
+        assert!(matches!(&early[1], ReviewEvent::Content(t) if t == "primera parte "), "{:?}", early[1]);
+
+        gate.notify_waiters();
+        review.await;
+        let mut heard = early;
+        while let Ok(event) = rx.try_recv() {
+            heard.push(event);
+        }
+        let mut shown = String::new();
+        let mut batches = 0;
+        for event in heard {
+            match event {
+                ReviewEvent::Content(text) => shown.push_str(&text),
+                ReviewEvent::Batch { .. } => batches += 1,
+                _ => {}
+            }
+        }
+        assert_eq!(shown, "primera parte y el resto");
+        assert_eq!(batches, 1, "one announcement only");
     }
 
     /// One agent answers at once; the other waits to be let go. Lets a test

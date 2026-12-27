@@ -8,5 +8,5 @@ export const notesPanelDefinition: PanelDefinition = {
   create: () => lazyPanel(async () => {
     const { createNotesPanel } = await import('./NotesPanel')
     return createNotesPanel()
-  }),
+  }, { deferWhileHidden: true }),
 }

@@ -10,24 +10,32 @@ pub fn get_docker_used_subnets() -> Vec<String> {
         Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).to_string(),
         _ => return vec![],
     };
-    let mut subnets = vec![];
-    for id in ids.lines().map(str::trim).filter(|s| !s.is_empty()) {
-        if let Ok(out) = Command::new(&bin)
-            .args([
-                "network",
-                "inspect",
-                "--format",
-                "{{range .IPAM.Config}}{{.Subnet}}|{{end}}",
-                id,
-            ])
-            .output()
-        {
-            for part in String::from_utf8_lossy(&out.stdout).split('|') {
-                let s = part.trim().to_string();
-                if !s.is_empty() {
-                    subnets.push(s);
-                }
-            }
+    let mut args = vec!["network".to_string(), "inspect".into(), "--format".into(), "{{range .IPAM.Config}}{{.Subnet}}|{{end}}".into()];
+    for id in ids.lines() {
+        let id = id.trim();
+        if !id.is_empty() {
+            args.push(id.to_string());
+        }
+    }
+    if args.len() == 4 {
+        return vec![];
+    }
+    // Every network in one inspect: one per network, one after another, made
+    // creating a task wait for each of them.
+    match Command::new(&bin).args(&args).output() {
+        Ok(out) => subnets_in(&String::from_utf8_lossy(&out.stdout)),
+        Err(_) => vec![],
+    }
+}
+
+/// The subnets in `docker network inspect`'s output: one line per network,
+/// each subnet followed by `|`.
+pub fn subnets_in(output: &str) -> Vec<String> {
+    let mut subnets = Vec::new();
+    for part in output.split(['|', '\n']) {
+        let subnet = part.trim();
+        if !subnet.is_empty() {
+            subnets.push(subnet.to_string());
         }
     }
     subnets
@@ -112,4 +120,15 @@ pub fn ensure_global_gitignore(pattern: &str) {
     content.push_str(pattern);
     content.push('\n');
     let _ = std::fs::write(&path, content);
+}
+
+#[cfg(test)]
+mod subnets_in_tests {
+    use super::*;
+
+    #[test]
+    fn every_network_s_subnets_are_read_from_one_inspect() {
+        let output = "172.18.0.0/16|\n10.10.0.0/24|fd00::/64|\n\n|\n";
+        assert_eq!(subnets_in(output), ["172.18.0.0/16", "10.10.0.0/24", "fd00::/64"]);
+    }
 }

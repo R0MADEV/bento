@@ -16,12 +16,13 @@ import { taskRowActions } from './TaskRowActions'
 import type { TasksPanelCtx } from './tasksPanelContext'
 import {
   baseFor, isCurrentSelection, prepareTaskDevcontainer, recordOperation,
-  selectRow, selectWorktree, } from './tasksPanelContext'
+  repositoryFor, selectRow, selectWorktree, taskStateOf, } from './tasksPanelContext'
 import { iconBtn, note, showDetail } from './tasksPanelHelpers'
 import { showBackupHistory, showCommitLog, showCommitGraph, showOperationHistory, showPrDetails, showResetView, showSyncError } from './tasksDetailViews'
 import { showChanges } from './tasksDiffView'
 import { showInteractiveRebase, showRebasePaused } from './tasksRebaseView'
 import { deleteWorktree, load } from './tasksLifecycle'
+import { refreshTaskRow } from './taskRowRefresh'
 
 // ---- list ----
 
@@ -30,6 +31,15 @@ import { deleteWorktree, load } from './tasksLifecycle'
 
 export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, changes: number, hasRunning: boolean): HTMLElement {
   const worktreeBase = baseFor(ctx, wt)
+  // After an action on this task only: its row read again, the list kept on
+  // screen; the whole list only when the task is gone from its repo.
+  const refreshThisRow = (): void => {
+    void refreshTaskRow(wt, {
+      repo: repositoryFor(ctx, wt), base: worktreeBase, state: taskStateOf(ctx),
+      lastStatuses: ctx.lastStatuses, lastRunningPaths: ctx.lastRunningPaths,
+      redraw: () => applyFilter(ctx),
+    }).then(done => { if (!done) void load(ctx) }, () => { void load(ctx) })
+  }
   const row = document.createElement('div')
   row.className = 'tasks-row'
   row.dataset.testid = 'tasks-row'
@@ -153,7 +163,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
       const out = await invoke<string>('git_sync', { path: wt.path, base: worktreeBase, mode, autostash })
       recordOperation(wt, mode, 'success', `origin/${worktreeBase}${out.trim() ? ` · ${out.trim()}` : ''}`)
       flashBadge(out.trim() || taskT('upToDate'), 'tasks-badge--ok', 3000)
-      void load(ctx)
+      refreshThisRow()
     } catch (e) {
       recordOperation(wt, mode, 'error', String(e))
       flashBadge(taskT('syncError'), 'tasks-badge--error', 4000)
@@ -205,7 +215,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
         await invoke('git_push', { path: wt.path, forceWithLease: true })
         recordOperation(wt, 'push --force-with-lease', 'success', upstream.name ?? 'origin')
         flashBadge(taskT('leaseOk'), 'tasks-badge--ok', 3500)
-        void load(ctx)
+        refreshThisRow()
       } catch (e) {
         recordOperation(wt, 'push --force-with-lease', 'error', String(e))
         flashBadge(taskT('pushRejected'), 'tasks-badge--error', 4000)
@@ -218,7 +228,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
       await invoke('git_push', { path: wt.path })
       recordOperation(wt, 'push', 'success', upstream?.name ?? 'origin')
       flashBadge(taskT('pushOk'), 'tasks-badge--ok', 3000)
-      void load(ctx)
+      refreshThisRow()
     } catch (e) {
       const message = String(e)
       if (/non-fast-forward|rejected|fetch first/i.test(message)) {
@@ -231,7 +241,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
             await invoke('git_push', { path: wt.path, forceWithLease: true })
             recordOperation(wt, 'push --force-with-lease', 'success', upstream?.name ?? 'origin')
             flashBadge(taskT('leaseOk'), 'tasks-badge--ok', 3500)
-            void load(ctx)
+            refreshThisRow()
             return
           } catch (forceError) {
             recordOperation(wt, 'push --force-with-lease', 'error', String(forceError))
@@ -275,7 +285,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
       const result = await invoke<string>('git_create_pr', { path: wt.path, base: worktreeBase })
       flashBadge(taskT('prCreated'), 'tasks-badge--ok', 3000)
       if (result.startsWith('http')) openUrl(result).catch(() => {})
-      void load(ctx)
+      refreshThisRow()
     } catch (e) {
       flashBadge(taskT('prCreateError'), 'tasks-badge--error', 4000)
       selectRow(ctx, row)

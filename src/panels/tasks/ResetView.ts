@@ -79,7 +79,8 @@ export function buildResetView(options: {
       await invoke('git_reset', { path: worktree.path, target, mode: selectedMode })
       recordOperation(`reset --${selectedMode}`, 'success', target)
       statusEl.textContent = taskT('resetDone', { target })
-      setTimeout(onComplete, 900)
+      // The reset is done: read the task again now, not after a fixed wait.
+      onComplete()
     } catch (error) {
       recordOperation(`reset --${selectedMode}`, 'error', String(error))
       statusEl.textContent = String(error).slice(0, 160)

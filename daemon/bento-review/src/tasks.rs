@@ -225,6 +225,20 @@ pub fn remove_with_branch(
     Ok(())
 }
 
+/// Why the task at `path` can't be deleted without `force`, if it can't: it
+/// has uncommitted work, which git would refuse to remove anyway. Asked
+/// first, so nothing else (its stack) is stopped for a deletion refused.
+pub fn refused_without_force(path: &str, force: bool) -> Option<String> {
+    if force {
+        return None;
+    }
+    let (status, _) = crate::task_state::task_state(path);
+    if status.total == 0 {
+        return None;
+    }
+    Some(format!("la tarea tiene {} cambio(s) sin guardar: bórrala forzando para perderlos", status.total))
+}
+
 /// Deletes the task at `path` with the branch it is on, read from the task
 /// itself: no client has to know it (`bento tasks rm` only has the folder).
 pub fn delete(repo: &str, path: &str, force: bool) -> Result<(), String> {
@@ -303,6 +317,18 @@ mod tests {
         for path in paths.iter().skip(1) {
             let _ = std::fs::remove_dir_all(path);
         }
+    }
+
+    #[test]
+    fn a_task_with_uncommitted_work_is_refused_unless_forced() {
+        let task = crate::test_support::repo("refused");
+        crate::test_support::commit_file(&task.0, "base\n", "base");
+        let path = task.0.to_str().unwrap();
+        assert!(refused_without_force(path, false).is_none());
+
+        std::fs::write(task.0.join("new.txt"), "x").unwrap();
+        assert!(refused_without_force(path, false).is_some());
+        assert!(refused_without_force(path, true).is_none());
     }
 
     #[test]

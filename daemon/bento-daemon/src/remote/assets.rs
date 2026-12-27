@@ -2,12 +2,13 @@
 //! all embedded in the binary. Separate from `mod.rs` so adding a
 //! script doesn't touch the file where the server logic lives.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use axum::{
     extract::{Query, State},
-    http::StatusCode,
-    response::{Html, IntoResponse},
+    http::{header, HeaderMap, StatusCode},
+    response::{Html, IntoResponse, Response},
     routing::get,
     Router,
 };
@@ -42,41 +43,151 @@ fn agents_js() -> &'static str {
     })
 }
 
+/// Every asset the page loads, by the path it is asked for.
+const ASSET_PATHS: [&str; 15] = [
+    "/shared.css",
+    "/terminal.css",
+    "/review.css",
+    "/shared.js",
+    "/terminal.js",
+    "/review.js",
+    "/review-ask.js",
+    "/review-run.js",
+    "/review-pr.js",
+    "/agents.js",
+    "/frames.js",
+    "/vendor/xterm.js",
+    "/vendor/xterm.css",
+    "/vendor/xterm-addon-fit.js",
+    "/vendor/xterm-addon-search.js",
+];
+
+/// The content type and body of the asset at `path`.
+fn asset_of(path: &str) -> Option<(&'static str, &'static str)> {
+    let found = match path {
+        "/shared.css" => ("text/css", SHARED_CSS),
+        "/terminal.css" => ("text/css", TERMINAL_CSS),
+        "/review.css" => ("text/css", REVIEW_CSS),
+        "/shared.js" => ("text/javascript", SHARED_JS),
+        "/terminal.js" => ("text/javascript", TERMINAL_JS),
+        "/review.js" => ("text/javascript", REVIEW_JS),
+        "/review-ask.js" => ("text/javascript", REVIEW_ASK_JS),
+        "/review-run.js" => ("text/javascript", REVIEW_RUN_JS),
+        "/review-pr.js" => ("text/javascript", REVIEW_PR_JS),
+        "/agents.js" => ("text/javascript", agents_js()),
+        "/frames.js" => ("text/javascript", FRAMES_JS),
+        "/vendor/xterm.js" => ("text/javascript", XTERM_JS),
+        "/vendor/xterm.css" => ("text/css", XTERM_CSS),
+        "/vendor/xterm-addon-fit.js" => ("text/javascript", XTERM_FIT_JS),
+        "/vendor/xterm-addon-search.js" => ("text/javascript", XTERM_SEARCH_JS),
+        _ => return None,
+    };
+    Some(found)
+}
+
+/// A short hash of `parts` (FNV-1a): what names one build's assets.
+fn version_of(parts: &[&str]) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mix = |hash: u64, byte: u8| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    for part in parts {
+        for byte in part.bytes() {
+            hash = mix(hash, byte);
+        }
+        // Between parts, so "ab"+"c" and "a"+"bc" differ.
+        hash = mix(hash, 0);
+    }
+    format!("{hash:016x}")
+}
+
+/// This build's assets, named by their content: a daemon upgraded in place
+/// serves new names, so a phone never runs a stale script it kept.
+fn version() -> &'static str {
+    static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| {
+        let mut bodies = Vec::new();
+        for path in ASSET_PATHS {
+            if let Some((_, body)) = asset_of(path) {
+                bodies.push(body);
+            }
+        }
+        version_of(&bodies)
+    })
+}
+
+/// The page, with every asset asked for at this build's version.
+fn rendered_index() -> &'static str {
+    static PAGE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PAGE.get_or_init(|| {
+        let mut page = MOBILE_HTML.to_string();
+        for path in ASSET_PATHS {
+            page = page.replace(&format!("\"{path}\""), &format!("\"{path}?v={}\"", version()));
+        }
+        page
+    })
+}
+
 /// The static routes, to hook them onto the server's router.
 pub(super) fn routes() -> Router<Arc<RemoteState>> {
-    Router::new()
-        .route("/", get(index))
-        .route("/shared.css", get(|| asset("text/css", SHARED_CSS)))
-        .route("/terminal.css", get(|| asset("text/css", TERMINAL_CSS)))
-        .route("/review.css", get(|| asset("text/css", REVIEW_CSS)))
-        .route("/shared.js", get(|| asset("text/javascript", SHARED_JS)))
-        .route("/terminal.js", get(|| asset("text/javascript", TERMINAL_JS)))
-        .route("/review.js", get(|| asset("text/javascript", REVIEW_JS)))
-        .route("/review-ask.js", get(|| asset("text/javascript", REVIEW_ASK_JS)))
-        .route("/review-run.js", get(|| asset("text/javascript", REVIEW_RUN_JS)))
-        .route("/review-pr.js", get(|| asset("text/javascript", REVIEW_PR_JS)))
-        .route("/agents.js", get(|| asset("text/javascript", agents_js())))
-        .route("/frames.js", get(|| asset("text/javascript", FRAMES_JS)))
-        .route("/vendor/xterm.js", get(|| asset("text/javascript", XTERM_JS)))
-        .route("/vendor/xterm.css", get(|| asset("text/css", XTERM_CSS)))
-        .route("/vendor/xterm-addon-fit.js", get(|| asset("text/javascript", XTERM_FIT_JS)))
-        .route("/vendor/xterm-addon-search.js", get(|| asset("text/javascript", XTERM_SEARCH_JS)))
+    let mut router = Router::new().route("/", get(index));
+    for path in ASSET_PATHS {
+        router = router.route(path, get(move |headers: HeaderMap| async move { serve(path, &headers) }));
+    }
+    router
 }
 
 async fn index(State(state): State<Arc<RemoteState>>, Query(auth): Query<Auth>) -> impl IntoResponse {
     if !authorized(&state, &auth) {
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
-    Html(MOBILE_HTML).into_response()
+    page_response()
 }
 
-// Static CSS/JS assets for the mobile web client. Unauthenticated: `index.html`
-// is a compile-time `include_str!` constant with no server-side templating, so
-// a `<script src>`/`<link>` tag has no way to carry the `?token=` query param.
+/// The page is asked for again each time: it names the versions.
+fn page_response() -> Response {
+    ([(header::CACHE_CONTROL, "no-cache")], Html(rendered_index())).into_response()
+}
+
+/// Asked for by a versioned name, so the phone may keep it for good.
+const KEEP_FOR_GOOD: &str = "public, max-age=31536000, immutable";
+
+// Static CSS/JS assets for the mobile web client. Unauthenticated: a
+// `<script src>`/`<link>` tag has no way to carry the `?token=` query param.
 // The content itself is non-sensitive UI code — every data-bearing route
 // (`/api/*`, `/ws/*`) keeps its own `authorized()` check untouched.
-async fn asset(content_type: &'static str, body: &'static str) -> impl IntoResponse {
-    ([(axum::http::header::CONTENT_TYPE, content_type)], body)
+fn serve(path: &'static str, headers: &HeaderMap) -> Response {
+    let Some((content_type, body)) = asset_of(path) else { return StatusCode::NOT_FOUND.into_response() };
+    let takes_gzip = headers
+        .get(header::ACCEPT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("gzip"));
+    if !takes_gzip {
+        return ([(header::CONTENT_TYPE, content_type), (header::CACHE_CONTROL, KEEP_FOR_GOOD)], body).into_response();
+    }
+    let compressed = gzipped(path, body);
+    let headers = [
+        (header::CONTENT_TYPE, content_type),
+        (header::CACHE_CONTROL, KEEP_FOR_GOOD),
+        (header::CONTENT_ENCODING, "gzip"),
+        (header::VARY, "Accept-Encoding"),
+    ];
+    (headers, compressed.as_ref().clone()).into_response()
+}
+
+/// Each asset compressed, by its path.
+type Compressed = Mutex<HashMap<&'static str, Arc<Vec<u8>>>>;
+
+/// `body` compressed, once per asset.
+fn gzipped(path: &'static str, body: &str) -> Arc<Vec<u8>> {
+    static COMPRESSED: std::sync::OnceLock<Compressed> = std::sync::OnceLock::new();
+    let cache = COMPRESSED.get_or_init(Mutex::default);
+    if let Some(done) = cache.lock().unwrap().get(path) {
+        return done.clone();
+    }
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    let _ = std::io::Write::write_all(&mut encoder, body.as_bytes());
+    let done = Arc::new(encoder.finish().unwrap_or_default());
+    cache.lock().unwrap().insert(path, done.clone());
+    done
 }
 
 #[cfg(test)]
@@ -130,6 +241,79 @@ mod tests {
         assert!(MOBILE_HTML.contains(r#"src="/review-ask.js""#));
         assert!(!MOBILE_HTML.contains("<style>"));
         assert!(!MOBILE_HTML.contains("function switchTab"));
+    }
+
+    /// The phone downloaded every script and stylesheet again on each open,
+    /// uncompressed: about 420 KB before the terminal list showed.
+    #[test]
+    fn the_page_asks_for_each_asset_at_this_build_s_version() {
+        let page = rendered_index();
+        let version = version();
+        assert!(version.len() >= 8, "version {version}");
+        for path in ASSET_PATHS {
+            let tag = format!("{path}?v={version}\"");
+            let is_referenced = MOBILE_HTML.contains(&format!("\"{path}\""));
+            if is_referenced {
+                assert!(page.contains(&tag), "{path} is asked for without the version");
+            }
+        }
+        assert!(page.contains(&format!("/vendor/xterm.js?v={version}\"")));
+        assert!(!page.contains("src=\"/vendor/xterm.js\""));
+    }
+
+    #[test]
+    fn a_different_build_has_a_different_version() {
+        assert_ne!(version_of(&["a", "b"]), version_of(&["a", "c"]));
+        assert_eq!(version_of(&["a", "b"]), version_of(&["a", "b"]));
+    }
+
+    /// xterm in <head> held the first paint until it was downloaded and run.
+    #[test]
+    fn every_script_waits_for_the_page_and_keeps_its_order() {
+        let mut scripts = 0;
+        for line in MOBILE_HTML.lines() {
+            if !line.contains("<script") {
+                continue;
+            }
+            scripts += 1;
+            assert!(line.contains(" defer"), "not deferred: {line}");
+        }
+        assert!(scripts >= 10);
+    }
+
+    async fn body_of(response: axum::response::Response) -> Vec<u8> {
+        axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec()
+    }
+
+    #[tokio::test]
+    async fn an_asset_is_kept_by_the_phone_and_sent_compressed_when_it_can_take_it() {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(axum::http::header::ACCEPT_ENCODING, "gzip, deflate, br".parse().unwrap());
+        let response = serve("/vendor/xterm.js", &headers);
+        let cache = response.headers().get(axum::http::header::CACHE_CONTROL).unwrap().to_str().unwrap().to_string();
+        assert!(cache.contains("immutable"), "{cache}");
+        assert_eq!(response.headers().get(axum::http::header::CONTENT_ENCODING).unwrap(), "gzip");
+        let compressed = body_of(response).await;
+        assert!(compressed.len() < XTERM_JS.len() / 2);
+        let mut plain = String::new();
+        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&compressed[..]), &mut plain).unwrap();
+        assert_eq!(plain, XTERM_JS);
+    }
+
+    #[tokio::test]
+    async fn an_asset_goes_plain_to_a_client_that_cannot_decompress() {
+        let response = serve("/terminal.js", &axum::http::HeaderMap::new());
+        assert!(response.headers().get(axum::http::header::CONTENT_ENCODING).is_none());
+        assert_eq!(body_of(response).await, TERMINAL_JS.as_bytes());
+    }
+
+    /// The page itself is asked again each time: it is what names the
+    /// versions, so a daemon upgrade is picked up at once.
+    #[test]
+    fn the_page_is_never_kept() {
+        let response = page_response();
+        let cache = response.headers().get(axum::http::header::CACHE_CONTROL).unwrap().to_str().unwrap().to_string();
+        assert!(cache.contains("no-cache"), "{cache}");
     }
 
     #[test]

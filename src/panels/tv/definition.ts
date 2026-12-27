@@ -15,6 +15,6 @@ export function tvPanelDefinition(
     create: () => lazyPanel(async () => {
       const { createTVPanel } = await import('./TVPanel')
       return createTVPanel(repo, favoritesRepo, worldRepo)
-    }),
+    }, { deferWhileHidden: true }),
   }
 }

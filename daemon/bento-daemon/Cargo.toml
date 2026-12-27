@@ -11,6 +11,7 @@ path = "src/main.rs"
 bento-core = { path = "../bento-core" }
 bento-docker = { path = "../bento-docker" }
 bento-jira = { path = "../bento-jira" }
+flate2 = "1"
 bento-notes = { path = "../bento-notes" }
 bento-review = { path = "../bento-review" }
 bento-sessions = { path = "../bento-sessions" }

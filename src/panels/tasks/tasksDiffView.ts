@@ -183,16 +183,18 @@ export function buildDiffView(ctx: TasksPanelCtx, raw: string, wt: Worktree, opt
       doAmend = false
       amendToggle.classList.remove('tasks-amend-btn--active')
       commitBtn.textContent = taskT('commit')
-      const [newRaw, newStatus] = await Promise.all([
+      // The diff, the status and the counts are independent: asked together,
+      // and the row's badge uses the status already read for the diff.
+      const [newRaw, newStatus, aheadBehind] = await Promise.all([
         invoke<string>('git_diff', { path: wt.path }),
         taskGit.safeStatus(wt.path),
+        taskGit.aheadBehind(wt.path, baseFor(ctx, wt)),
       ])
       const files = await loadWorktreeChanges(newRaw, newStatus.raw)
       showDetail(ctx, buildDiffView(ctx, newRaw, wt, { files, rebaseActive: opts.rebaseActive }))
       showCommitStatus(wasAmend ? taskT('commitAmended') : taskT('commitCreated'))
-      // Update sidebar badge and ahead/behind
-      ctx.lastStatuses.set(wt.path, (await taskGit.safeStatus(wt.path)).total)
-      ctx.aheadBehindMap.set(wt.path, await taskGit.aheadBehind(wt.path, baseFor(ctx, wt)))
+      ctx.lastStatuses.set(wt.path, newStatus.total)
+      ctx.aheadBehindMap.set(wt.path, aheadBehind)
       void applyFilter(ctx)
     } catch (e) {
       recordOperation(wt, doAmend ? 'commit --amend' : 'commit', 'error', String(e))
@@ -315,7 +317,7 @@ export async function showFixupPicker(ctx: TasksPanelCtx, wt: Worktree, files: s
             return
           }
           statusEl.textContent = taskT('changesIntegrated')
-          setTimeout(() => { void showChanges(ctx, wt); void load(ctx) }, 900)
+          void showChanges(ctx, wt); void load(ctx)
         } catch (e) {
           recordOperation(wt, 'fixup + autosquash', 'error', String(e))
           statusEl.textContent = String(e).slice(0, 160)

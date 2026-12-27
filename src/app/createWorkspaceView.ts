@@ -115,6 +115,9 @@ export function createWorkspaceView(panels: PanelRegistry, options: WorkspaceOpt
             if (isVisible && instance.fit) instance.fit()
             instance.onVisibilityChange?.(isVisible)
           })
+          // A saved panel restored in a tab behind another starts hidden: it
+          // is told so, and a deferred one waits to load until it is shown.
+          if (!params.api.isVisible) instance.onVisibilityChange?.(false)
           instance.onTitleChange?.(title => params.api.setTitle(title))
           instance.onReady?.({
             maximize: () => params.api.maximize(),

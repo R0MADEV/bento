@@ -8,5 +8,5 @@ export const tasksPanelDefinition: PanelDefinition = {
   create: (ctx) => lazyPanel(async () => {
     const { createTasksPanel } = await import('./TasksPanel')
     return createTasksPanel(ctx.panelId)
-  }),
+  }, { deferWhileHidden: true }),
 }

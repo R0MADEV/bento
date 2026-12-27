@@ -20,7 +20,9 @@ import { loadReposInStages } from './multiRepoLoad'
 // ---- mutations ----
 export async function createTask(ctx: TasksPanelCtx, name: string, repository = ctx.repoPath): Promise<void> {
   if (!name || !repository) return
-  ctx.listWrap.replaceChildren(note(taskT('creatingTask'), 'db-detail-loading'))
+  // Said above the rows, which stay on screen until the new list replaces them.
+  const creating = note(taskT('creatingTask'), 'db-detail-loading')
+  ctx.listWrap.prepend(creating)
   try {
     // The daemon makes it as every client does: its branch and folder named,
     // the worktree made, its Docker stack isolated.
@@ -43,7 +45,7 @@ export async function createTask(ctx: TasksPanelCtx, name: string, repository = 
       const prepared = await prepareTaskDevcontainer(ctx, wt)
       if (!prepared) void showChanges(ctx, wt)
     }
-  } catch (e) { ctx.listWrap.replaceChildren(note(String(e), 'db-detail-error')) }
+  } catch (e) { creating.replaceWith(note(String(e), 'db-detail-error')) }
 }
 
 export async function deleteWorktree(ctx: TasksPanelCtx, wt: Worktree): Promise<void> {
@@ -67,7 +69,8 @@ export async function deleteWorktree(ctx: TasksPanelCtx, wt: Worktree): Promise<
 
 // ---- load ----
 export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promise<void> {
-  ctx.listWrap.replaceChildren(note(taskT('loading'), 'db-detail-loading'))
+  // The rows shown stay until the new ones replace them.
+  if (!ctx.listWrap.querySelector('.tasks-row')) ctx.listWrap.replaceChildren(note(taskT('loading'), 'db-detail-loading'))
   ctx.repoOf.clear()
   ctx.baseOf.clear()
   for (const map of [ctx.issueMap, ctx.prStatusMap, ctx.backupStatusMap, ctx.rebaseStatusMap, ctx.upstreamStatusMap, ctx.factsMap]) map.clear()

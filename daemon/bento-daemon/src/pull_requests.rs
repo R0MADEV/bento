@@ -102,14 +102,53 @@ fn repos_to_ask() -> BTreeSet<String> {
     repos
 }
 
+/// One `gh pr list` per project, matched to its tasks by branch: asking
+/// `gh pr view` per task was about a thousand calls an hour for a few projects.
 fn ask_all() {
     for repo in repos_to_ask() {
+        // GitHub out of reach is no answer: what was known stays.
+        let Ok(listed) = bento_review::pr_list::of_repo(&repo) else { continue };
+        let mut tasks = Vec::new();
         for task in bento_review::worktrees::list(&repo) {
-            // GitHub out of reach is no answer: what was known stays.
-            let Ok(pr) = bento_review::pr::status(&task.path) else { continue };
-            remember(&task.path, pr);
+            tasks.push((task.path, task.branch));
         }
+        settle(&tasks, &listed, bento_review::pr::status);
     }
+}
+
+/// What each task's pull request is, from the project's list. A task whose
+/// pull request the list no longer shows (older than the newest it reaches)
+/// is asked on its own with `ask_one`; one without a branch has none.
+fn settle(tasks: &[(String, Option<String>)], listed: &HashMap<String, PrStatus>, ask_one: impl Fn(&str) -> Result<Option<PrStatus>, String>) {
+    for (path, branch) in tasks {
+        let Some(branch) = branch else {
+            remember(path, None);
+            continue;
+        };
+        if let Some(pr) = listed.get(branch) {
+            remember(path, Some(pr.clone()));
+            continue;
+        }
+        let had_one = of(path).is_some();
+        if !had_one {
+            remember(path, None);
+            continue;
+        }
+        let Ok(pr) = ask_one(path) else { continue };
+        remember(path, pr);
+    }
+}
+
+/// Asks again for the pull request of the task at `path` right away, on its
+/// own thread: after a push or when a client asks for it, the badge shouldn't
+/// wait for the next round.
+pub(crate) fn refresh(path: &str) {
+    let path = path.to_string();
+    std::thread::spawn(move || {
+        if let Ok(pr) = bento_review::pr::status(&path) {
+            remember(&path, pr);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -131,6 +170,32 @@ mod tests {
         .unwrap();
         pr.checks = bento_review::pr::ChecksReport { failed, pending, total: 2, ..Default::default() };
         pr
+    }
+
+    /// One list per project now; a task is asked on its own only when it had
+    /// a pull request the list no longer shows (one older than it reaches).
+    #[test]
+    fn the_list_answers_every_task_and_only_a_lost_one_is_asked_alone() {
+        let listed = HashMap::from([("feat/listed".to_string(), pr(3, 0, 0))]);
+        remember("/r/lost", Some(pr(1, 0, 0)));
+        remember("/r/none", None);
+        let asked = std::sync::Mutex::new(Vec::new());
+        let tasks = vec![
+            ("/r/listed".to_string(), Some("feat/listed".to_string())),
+            ("/r/none".to_string(), Some("feat/no-pr".to_string())),
+            ("/r/lost".to_string(), Some("feat/old".to_string())),
+            ("/r/detached".to_string(), None),
+        ];
+
+        settle(&tasks, &listed, |path| {
+            asked.lock().unwrap().push(path.to_string());
+            Ok(Some(pr(1, 0, 0)))
+        });
+
+        assert_eq!(asked.into_inner().unwrap(), ["/r/lost"]);
+        assert_eq!(of("/r/listed").map(|pr| pr.number), Some(3));
+        assert!(of("/r/none").is_none());
+        assert_eq!(of("/r/lost").map(|pr| pr.number), Some(1));
     }
 
     #[tokio::test]

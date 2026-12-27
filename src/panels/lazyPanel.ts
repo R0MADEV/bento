@@ -5,7 +5,14 @@ import { t as i18nT } from '../i18n'
 // bundle doesn't drag in heavy dependencies (xterm, hls.js) from panels the
 // user may never open. Returns a container instantly and mounts the real
 // panel when its dynamic import() resolves, proxying the contract.
-export function lazyPanel(load: () => Promise<PanelInstance>): PanelInstance {
+export interface LazyPanelOptions {
+  /// Wait to load while the host says the panel is hidden (a saved panel in a
+  /// tab behind another): it loads the first time it is shown. A panel the
+  /// host says nothing about loads on its own, right after it is created.
+  deferWhileHidden?: boolean
+}
+
+export function lazyPanel(load: () => Promise<PanelInstance>, options: LazyPanelOptions = {}): PanelInstance {
   const element = document.createElement('div')
   element.className = 'panel-lazy'
 
@@ -14,7 +21,21 @@ export function lazyPanel(load: () => Promise<PanelInstance>): PanelInstance {
   let titleCb: ((title: string) => void) | undefined
   let readyApi: PanelApi | undefined
   let pendingVisibility: boolean | undefined
+  let started = false
 
+  const start = (): void => {
+    if (started || disposed) return
+    started = true
+    begin()
+  }
+  if (options.deferWhileHidden) {
+    // After the host's first word, which comes right after creation.
+    queueMicrotask(() => { if (pendingVisibility !== false) start() })
+  } else {
+    start()
+  }
+
+  function begin(): void {
   load().then(instance => {
     if (disposed) { instance.dispose?.(); return }
     inner = instance
@@ -30,6 +51,7 @@ export function lazyPanel(load: () => Promise<PanelInstance>): PanelInstance {
     element.classList.add('panel-load-error')
     element.textContent = `${i18nT('common.couldNotLoadPanel')}${String(error)}`
   })
+  }
 
   return {
     element,
@@ -41,6 +63,7 @@ export function lazyPanel(load: () => Promise<PanelInstance>): PanelInstance {
     onReady: api => { readyApi = api; inner?.onReady?.(api) },
     onVisibilityChange: (visible) => {
       pendingVisibility = visible
+      if (visible) start()
       inner?.onVisibilityChange?.(visible)
     },
     getCwd: () => inner?.getCwd?.(),

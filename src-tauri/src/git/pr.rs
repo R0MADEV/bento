@@ -47,10 +47,19 @@ pub async fn gh_pr_conversation(path: String, pr_number: u64) -> Result<Vec<bent
 #[tauri::command]
 pub async fn gh_pr_comment(path: String, branch: String, body: String) -> Result<String, String> {
     blocking(move || {
-        let pr = bento_review::pr::number_for_branch(&path, &branch)?;
+        let pr = match known_number(&branch) {
+            Some(number) => number,
+            None => bento_review::pr::number_for_branch(&path, &branch)?,
+        };
         bento_review::pr::add_comment(&path, pr, &body)
     })
     .await
+}
+
+/// The PR's number when the panel sent it instead of a branch: asking GitHub
+/// for the branch's number again cost about a second per comment.
+fn known_number(identifier: &str) -> Option<u64> {
+    identifier.trim().parse().ok()
 }
 
 // Posts an inline review comment on a specific file+line.
@@ -112,4 +121,19 @@ pub async fn gh_pr_submit_review(path: String, pr_number: u64, event: String, bo
 #[tauri::command]
 pub async fn git_create_pr(path: String, base: String) -> Result<String, String> {
     blocking(move || bento_review::pr::create(&path, &base)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The panel already sends the PR's number when it knows it: asking
+    /// GitHub for the branch's number again cost about a second per comment.
+    #[test]
+    fn a_numeric_identifier_is_the_pr_number_itself() {
+        assert_eq!(known_number("123"), Some(123));
+        assert_eq!(known_number(" 42 "), Some(42));
+        assert_eq!(known_number("feat/login"), None);
+        assert_eq!(known_number(""), None);
+    }
 }

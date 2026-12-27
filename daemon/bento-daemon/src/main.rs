@@ -3,6 +3,7 @@
 //! app and the phone HTTP server all connect here.
 
 mod agents;
+mod agent_probe;
 mod ipc;
 mod pull_requests;
 mod task_agents;

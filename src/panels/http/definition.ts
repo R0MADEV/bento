@@ -8,5 +8,5 @@ export const httpPanelDefinition: PanelDefinition = {
   create: ctx => lazyPanel(async () => {
     const { createHttpPanel } = await import('./HttpPanel')
     return createHttpPanel(ctx.panelId)
-  }),
+  }, { deferWhileHidden: true }),
 }
