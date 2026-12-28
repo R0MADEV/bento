@@ -25,7 +25,7 @@ mod searching;
 mod deleting;
 mod naming;
 mod rail_head;
-mod remembered;
+pub(in crate::tui) mod remembered;
 mod select;
 mod shelf;
 mod task_tab;

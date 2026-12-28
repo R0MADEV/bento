@@ -65,7 +65,11 @@ function snapshotOf(slot: AgentSlot): string {
 
 // `dispose` closes the panel and leaves its agents running in the daemon
 // (reopening reattaches); `kill` also ends them, for when their folder is gone.
-export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {}): { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void; kill: () => void; setActive: (active: boolean) => void; onVisibilityChange: (visible: boolean) => void } {
+/** How many times `show` looks for a terminal before giving up, and how far apart. */
+const SHOW_ATTEMPTS = 10
+const SHOW_RETRY_MS = 300
+
+export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {}): { element: HTMLElement; fit: () => void; persist: () => void; dispose: () => void; kill: () => void; setActive: (active: boolean) => void; onVisibilityChange: (visible: boolean) => void; show: (ptyId: string) => Promise<void> } {
   const { storageScope = 'bento.agents', publishToDock = true, task } = opts
   const taskScope = scopeOfTask(task)
   const sessionsKey = `${storageScope}.sessions`   // resume metadata → localStorage
@@ -540,5 +544,18 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   // survive even if dispose never fires (abrupt close).
   const persist = () => persistNow()
 
-  return { element: root, fit, persist, setActive, onVisibilityChange: setActive, dispose: () => teardown('detach'), kill: () => teardown('dispose') }
+  // Brings terminal `ptyId` into view. One the daemon just opened here (a
+  // review's agent) is adopted first rather than at the next poll; a hub
+  // still restoring gets a few tries.
+  const show = async (ptyId: string): Promise<void> => {
+    for (let attempt = 0; attempt < SHOW_ATTEMPTS && !disposed; attempt++) {
+      const index = slots.findIndex(s => s.ptyId === ptyId)
+      if (index >= 0) { activateAgent(index); return }
+      await adoptDaemonTerminals()
+      if (slots.some(s => s.ptyId === ptyId)) continue
+      await new Promise(resolve => setTimeout(resolve, SHOW_RETRY_MS))
+    }
+  }
+
+  return { element: root, fit, persist, setActive, onVisibilityChange: setActive, dispose: () => teardown('detach'), kill: () => teardown('dispose'), show }
 }

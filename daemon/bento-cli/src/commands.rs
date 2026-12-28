@@ -187,7 +187,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             Some("run") => {
                 let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
                 let mut body = json!({
-                    "id": "1", "cmd": "review.run", "cwd": cwd, "base": flag(args, "--base"),
+                    "id": "1", "cmd": "review.start", "cwd": cwd, "base": flag(args, "--base"),
                     "context": flag(args, "--context"),
                     "agents": flag(args, "--agents").unwrap_or_default(),
                 });

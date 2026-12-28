@@ -12,6 +12,10 @@ import dev.bento.mobile.domain.JiraIssueView
 import dev.bento.mobile.domain.JiraTransition
 import dev.bento.mobile.domain.AgentSession
 import dev.bento.mobile.domain.Pairing
+import dev.bento.mobile.domain.ReviewGroup
+import dev.bento.mobile.domain.ReviewRun
+import dev.bento.mobile.domain.ReviewStage
+import dev.bento.mobile.domain.ReviewStarted
 import dev.bento.mobile.domain.TaskAgent
 import dev.bento.mobile.domain.TaskBadge
 import dev.bento.mobile.domain.TaskChange
@@ -144,5 +148,36 @@ class ContractTest {
 
         val expected = Pairing(baseUrl = "http://${field("host")}:${field("port")}", token = field("token"))
         assertEquals(expected, Pairing.parse(field("url")))
+    }
+
+    @Test
+    fun theReviewsOfAProjectDecode() {
+        val runs = strict.decodeFromString<List<ReviewRun>>(contract("review-runs.json"))
+
+        assertEquals(ReviewStage(index = 2, total = 3, agent = "codex"), runs[0].stage)
+        assertEquals(null, runs[1].branch)
+        assertEquals("sin cuota", runs[1].error)
+        assertEquals(1_798_420_090_000, runs[1].endedAt)
+        assertEquals(true, runs[0].inTerminal)
+        assertEquals("/Users/me/bento-login", runs[0].task)
+        assertEquals(listOf("pty-review-1798420459448-0", "pty-review-1798420459448-1"), runs[0].terminals)
+    }
+
+    /** Every project's reviews, as Tasks lists the tasks: a project without any still listed. */
+    @Test
+    fun theReviewsByProjectDecode() {
+        val groups = strict.decodeFromString<List<ReviewGroup>>(contract("review-groups.json"))
+
+        assertEquals(listOf("bento", "deitu"), groups.map { it.name })
+        assertEquals(listOf("1798420459448", "1798420000000"), groups[0].rows.map { it.id })
+        assertEquals("working", groups[0].rows[0].activity)
+        assertEquals(null, groups[0].rows[1].activity)
+        assertEquals(emptyList(), groups[1].rows)
+    }
+
+    @Test
+    fun aStartedReviewDecodes() {
+        val started = ReviewStarted(runId = "1798420459448", fresh = true, task = "/Users/me/bento-login", terminals = listOf("pty-review-1798420459448-0"), error = null)
+        assertEquals(started, strict.decodeFromString<ReviewStarted>(contract("review-started.json")))
     }
 }

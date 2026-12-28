@@ -18,10 +18,14 @@ mod pr_acted;
 mod pr_actions;
 mod pr_review;
 mod rail_header;
+mod rail_lists;
 mod rows;
 mod saved_reviews;
 pub(in crate::tui) mod syntax;
+mod projects;
 mod run_state;
+mod run_groups;
+mod runs;
 mod visible;
 pub(in crate::tui) mod clipboard;
 use clipboard::{copy_to_clipboard, Copy};
@@ -52,6 +56,8 @@ pub(super) enum SidebarTab {
     Projects,
     Branches,
     Prs,
+    /// The daemon's reviews of the project: running, waiting or recent.
+    Reviews,
 }
 
 #[derive(Clone, Copy)]
@@ -105,6 +111,11 @@ pub(super) enum Fetched {
     Branches(Vec<String>),
     Prs(Vec<Value>),
     Checkpoints(Vec<Value>),
+    /// The daemon's reviews, each time they change. Not a request: it does
+    /// not count towards what is loading.
+    Runs(Vec<Value>),
+    /// Where a review was opened in terminals (its task, its terminal), or why not.
+    Launched(Result<(String, String), String>),
     /// What a PR brings besides its diff, fetched off the loop (three `gh` calls).
     PrDetail {
         pr: u64,
@@ -217,6 +228,18 @@ pub(super) struct ReviewState {
     last_progress: String,
     stream_rx: Option<tokio::sync::mpsc::UnboundedReceiver<ReviewEvent>>,
     stream_task: Option<tokio::task::JoinHandle<()>>,
+    /// The daemon's reviews, as last heard, and the row picked among the
+    /// project's. Listened to from the first time the rail shows them.
+    runs: Vec<run_groups::ProjectRuns>,
+    runs_folded: std::collections::HashSet<String>,
+    runs_selected: usize,
+    runs_task: Option<tokio::task::JoinHandle<()>>,
+    /// The projects shared with the app, as Tasks lists them, and whether the
+    /// rail browses the disk instead for another folder.
+    projects: Vec<String>,
+    browsing_folders: bool,
+    /// A review's terminal to go to: its task's and the terminal's.
+    terminal_wanted: Option<(String, String)>,
     input_purpose: Option<InputPurpose>,
     input: String,
     /// `true` while the in-flight stream is a `review.run` (vs. a follow-up
@@ -353,6 +376,13 @@ impl ReviewState {
             last_progress: String::new(),
             stream_rx: None,
             stream_task: None,
+            runs: Vec::new(),
+            runs_folded: std::collections::HashSet::new(),
+            runs_selected: 0,
+            runs_task: None,
+            projects: Vec::new(),
+            browsing_folders: false,
+            terminal_wanted: None,
             input_purpose: None,
             input: String::new(),
             is_run_stream: false,
@@ -414,9 +444,14 @@ impl ReviewState {
 
     /// Applies a result that came back from off the loop.
     pub(super) fn apply_fetched(&mut self, fetched: Fetched) {
-        self.in_flight = self.in_flight.saturating_sub(1);
-        self.loading = self.in_flight > 0;
+        let is_answer = !matches!(fetched, Fetched::Runs(_) | Fetched::Launched(_));
+        if is_answer {
+            self.in_flight = self.in_flight.saturating_sub(1);
+            self.loading = self.in_flight > 0;
+        }
         match fetched {
+            Fetched::Runs(list) => self.apply_runs(list),
+            Fetched::Launched(launched) => self.launched(launched),
             Fetched::Files { files, viewed } => {
                 self.files = files;
                 self.files_selected = 0;
@@ -455,57 +490,6 @@ impl ReviewState {
             Fetched::SavedReviewGone { base, run, gone } => self.saved_review_gone(&base, run.as_deref(), gone),
             Fetched::Failed(message) => self.status = format!("error: {message}"),
         }
-    }
-
-    /// Switches tab now and asks for its contents in the background — the tab
-    /// is usable immediately, and the rows appear when the daemon answers.
-    /// Rereads the folder being looked at.
-    pub(super) fn refresh_browse(&mut self) {
-        self.browse_dirs = format::subdirs(&self.browse_path);
-        self.projects_selected = 0;
-    }
-
-    pub(super) fn request_sidebar_tab(&mut self, tab: SidebarTab) {
-        if matches!(tab, SidebarTab::Projects) {
-            self.refresh_browse();
-            self.sidebar_tab = tab;
-            self.focus = Focus::Sidebar;
-            return;
-        }
-        let cwd = self.cwd.clone();
-        let body = match &tab {
-            // Handled above: the folder is read from disk, not from the daemon.
-            SidebarTab::Projects => return,
-            SidebarTab::Branches => json!({ "id": "1", "cmd": "review.branches", "cwd": cwd }),
-            SidebarTab::Prs => json!({ "id": "1", "cmd": "review.prs", "cwd": cwd }),
-        };
-        let wrap: fn(Vec<Value>) -> Fetched = match &tab {
-            SidebarTab::Projects => return,
-            SidebarTab::Branches => |rows| {
-                Fetched::Branches(format::strings(&rows))
-            },
-            SidebarTab::Prs => Fetched::Prs,
-        };
-        self.sidebar_tab = tab;
-        self.focus = Focus::Sidebar;
-        self.spawn_list_request(body, wrap);
-    }
-
-    /// Runs one list request off the event loop and posts its result back.
-    fn spawn_list_request(&mut self, body: Value, wrap: fn(Vec<Value>) -> Fetched) {
-        // What's shown always belongs to the in-flight request: if it fails, the
-        // previous list stayed on screen under the new project's
-        // name — the rail said "PRs (1)" for one repo and showed another's.
-        self.apply_fetched(wrap(Vec::new()));
-        self.begin_request();
-        let tx = self.work_tx.clone();
-        tokio::spawn(async move {
-            let result = match crate::request_data(body).await {
-                Ok(value) => wrap(value.as_array().cloned().unwrap_or_default()),
-                Err(error) => Fetched::Failed(error.to_string()),
-            };
-            let _ = tx.send(result);
-        });
     }
 
     /// Asks for the changed files off the loop. Two requests, one result:
@@ -584,6 +568,7 @@ impl ReviewState {
             return;
         }
         self.entered = true;
+        self.open_starting_project();
         self.request_files();
         self.request_sidebar_tab(SidebarTab::Branches);
     }
@@ -612,14 +597,14 @@ mod tests {
         state
     }
 
-    /// A second run from `r` orphaned the first: its agents kept running,
-    /// billed, and nothing could stop them any more.
+    /// A review is the daemon's, so `r` while one runs launches another
+    /// (or, asked the same, follows the one running) instead of doing nothing.
     #[tokio::test]
-    async fn r_starts_no_second_run_while_one_is_running() {
+    async fn r_launches_another_review_while_one_is_running() {
         let mut state = state_with(&["main"], "");
         state.running = true;
         state.handle_browse_key(KeyCode::Char('r')).await;
-        assert!(state.stream_task.is_none(), "a second run was started");
+        assert!(state.status.contains("terminal"), "no review was launched: {}", state.status);
     }
 
     #[test]
@@ -2212,14 +2197,14 @@ mod tests {
         assert!(state.output.contains("cancelado"));
     }
 
-    // start_run() spawns the stream task, so this one needs a runtime.
+    // start_run() asks the daemon off the loop, so this one needs a runtime.
     #[tokio::test]
-    async fn the_rail_action_starts_a_run_when_nothing_is_running() {
+    async fn the_rail_action_opens_a_review_in_a_terminal_when_nothing_is_running() {
         let mut state = ReviewState::new("/repo".to_string());
 
         state.toggle_run();
 
-        assert!(state.running);
+        assert!(state.status.contains("terminal"), "{}", state.status);
     }
 
     #[test]
@@ -2419,7 +2404,7 @@ mod tests {
         state.pr_detail = "lo del PR".into();
         state.current_pr = Some(291);
 
-        state.start_run();
+        state.follow_run("r", ("main".into(), None));
         state.handle_stream_event(ReviewEvent::Content("el informe".into()));
         state.handle_stream_event(ReviewEvent::Done);
 
@@ -2437,7 +2422,7 @@ mod tests {
         let mut state = ReviewState::new("/repo".to_string());
         state.pr_detail = "lo del PR".into();
         state.current_pr = Some(291);
-        state.start_run();
+        state.follow_run("r", ("main".into(), None));
         state.handle_stream_event(ReviewEvent::Content("el informe".into()));
         state.handle_stream_event(ReviewEvent::Done);
 
@@ -2481,7 +2466,7 @@ mod tests {
         state.show_checkpoint(&json!({ "content": "informe", "run_id": "r7", "session_id": "s" }), false);
         assert_eq!(state.ask_body("¿y esto?")["run_id"], "r7", "a saved review, opened");
 
-        state.start_run();
+        state.follow_run("r", ("main".into(), None));
         state.handle_stream_event(ReviewEvent::Marker(StreamLine::Run("r8".into())));
         let ran = state.run_id.clone().expect("a run has its id");
         state.input = "¿y esto?".into();
@@ -2594,7 +2579,7 @@ mod tests {
         // It used to switch to a full-screen view, so the rail and the file
         // list vanished for as long as the review lasted.
         let mut state = ReviewState::new("/repo".to_string());
-        state.start_run();
+        state.follow_run("r", ("main".into(), None));
 
         assert!(state.drawer_width > crate::tui::drawer::COLLAPSED_WIDTH, "el cajón se abre");
         assert_eq!(state.drawer_body(), state.output, "y enseña la review, sin tapar el panel");
@@ -2608,7 +2593,7 @@ mod tests {
         state.toggle_drawer();
         assert_eq!(state.drawer_width, crate::tui::drawer::COLLAPSED_WIDTH);
 
-        state.start_run();
+        state.follow_run("r", ("main".into(), None));
 
         assert!(state.drawer_width > crate::tui::drawer::COLLAPSED_WIDTH);
     }
@@ -2619,7 +2604,7 @@ mod tests {
         // while running — so a run that died left an empty drawer and no
         // reason anywhere.
         let mut state = ReviewState::new("/repo".to_string());
-        state.start_run();
+        state.follow_run("r", ("main".into(), None));
 
         state.handle_stream_event(ReviewEvent::Marker(StreamLine::Error("claude no encontrado".into())));
         state.handle_stream_event(ReviewEvent::Done);
@@ -2631,7 +2616,7 @@ mod tests {
     async fn ordinary_progress_does_not_end_up_in_the_report() {
         // Tool lines are noise once the report is written.
         let mut state = ReviewState::new("/repo".to_string());
-        state.start_run();
+        state.follow_run("r", ("main".into(), None));
 
         state.handle_stream_event(ReviewEvent::Marker(StreamLine::Tool("Read engine.rs".into())));
         state.handle_stream_event(ReviewEvent::Done);
@@ -2645,7 +2630,7 @@ mod tests {
         // failed before writing anything took the drawer — and the error
         // message inside it — off the screen at the exact moment it mattered.
         let mut state = ReviewState::new("/repo".to_string());
-        state.start_run();
+        state.follow_run("r", ("main".into(), None));
 
         state.handle_stream_event(ReviewEvent::Done);
 
@@ -2656,7 +2641,7 @@ mod tests {
     async fn a_run_is_named_by_the_daemon_that_files_it() {
         let mut state = ReviewState::new("/repo".to_string());
         state.run_id = Some("la-anterior".into());
-        state.start_run();
+        state.follow_run("r", ("main".into(), None));
         assert_eq!(state.run_id, None, "not the previous review's");
         state.handle_stream_event(ReviewEvent::Marker(StreamLine::Run("1796".into())));
         state.handle_stream_event(ReviewEvent::Marker(StreamLine::Session { agent: "claude".into(), id: "s-1".into() }));
@@ -2666,7 +2651,7 @@ mod tests {
     #[tokio::test]
     async fn a_finished_review_keeps_its_report_on_screen() {
         let mut state = ReviewState::new("/repo".to_string());
-        state.start_run();
+        state.follow_run("r", ("main".into(), None));
         state.handle_stream_event(ReviewEvent::Content("veredicto".into()));
         state.handle_stream_event(ReviewEvent::Done);
 

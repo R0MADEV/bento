@@ -35,6 +35,20 @@ pub(super) struct Dock {
     pub(super) entries: Vec<DockEntry>,
     pub(super) index: usize,
     terminal: Option<Preview>,
+    /// A terminal to show and go into the next time its task is shown: one a
+    /// review opened there.
+    pub(super) wanted: Option<String>,
+}
+
+/// Where terminal `id` is among `entries`.
+fn position_of(entries: &[DockEntry], id: &str) -> Option<usize> {
+    let mut at = None;
+    for (index, entry) in entries.iter().enumerate() {
+        if entry.id == id {
+            at = Some(index);
+        }
+    }
+    at
 }
 
 /// The terminal `step` places from `index` among `len`, going round.
@@ -90,13 +104,13 @@ pub(super) fn on_chevron(column: u16, row: u16) -> bool {
 
 impl Dock {
     pub(super) fn new() -> Self {
-        Self { open: true, chosen: None, focused: false, path: String::new(), entries: Vec::new(), index: 0, terminal: None }
+        Self { open: true, chosen: None, focused: false, path: String::new(), entries: Vec::new(), index: 0, terminal: None, wanted: None }
     }
 
     /// Shows the terminal of the task at `path`, if it has one open. Another
     /// task drops the one being watched; the same task keeps it.
     pub(super) async fn show(&mut self, path: &str) {
-        if self.path == path && self.terminal.is_some() {
+        if self.path == path && self.terminal.is_some() && self.wanted.is_none() {
             return;
         }
         let same_task = self.path == path;
@@ -107,10 +121,19 @@ impl Dock {
         if !same_task || self.index >= self.entries.len() {
             self.index = 0;
         }
+        let wanted_at = self.wanted.take().and_then(|wanted| position_of(&self.entries, &wanted));
+        if let Some(index) = wanted_at {
+            self.index = index;
+        }
         self.terminal = match self.entries.get(self.index) {
             Some(entry) => Preview::open(&entry.id).await,
             None => None,
         };
+        // The terminal asked for is gone into, as `t` does.
+        if wanted_at.is_some() {
+            self.open = true;
+            self.focused = self.terminal.is_some();
+        }
     }
 
     /// Shows the task's next (`step` 1) or previous (-1) terminal. False when

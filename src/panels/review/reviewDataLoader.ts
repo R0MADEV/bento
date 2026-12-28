@@ -5,7 +5,7 @@ import { loadPatchFiles, type DiffFiles } from '../../core/git/diffStats'
 import { diffGit } from '../diff/diffGitClient'
 import { reviewT } from './i18n'
 import { renderMarkdown } from '../../core/notes/renderMarkdown'
-import type { ReviewChangeFile, GhComment, GhPr, SidebarMode, FileTypeFilter } from './reviewFormat'
+import type { ReviewChangeFile, GhComment, GhPr, FileTypeFilter } from './reviewFormat'
 import { renderReviewPrStateBadge, describeReviewNoBranchChanges, relativeTime } from './reviewFormat'
 import { prCheckReport } from './prChecks'
 import type { CiChecks } from './reviewCiPopover'
@@ -45,7 +45,6 @@ export interface ReviewDataLoaderState {
   setExistingComments: (v: GhComment[]) => void
   getLoadingBranch: () => string
   setLoadingBranch: (v: string) => void
-  getSidebarMode: () => SidebarMode
   setOpenPrs: (v: GhPr[]) => void
   setFileTypeFilter: (v: FileTypeFilter) => void
   getTotalFiles: () => number
@@ -84,6 +83,7 @@ export interface ReviewDataLoader {
   submitReview: (event: 'APPROVE' | 'REQUEST_CHANGES') => Promise<void>
   loadBranches: () => Promise<void>
   pickRepo: () => Promise<void>
+  openRepo: (repo: string) => Promise<void>
   prIdentifier: () => string
 }
 
@@ -320,9 +320,8 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
         }
         commentBar.classList.remove('hidden')
         await comments
-
-
-        if (state.getSidebarMode() === 'prs') state.renderPrList()
+        // The PR picked is marked among the suggestions, if they are open.
+        state.renderPrList()
       }
     } catch { state.setCurrentPrState(null) }
   }
@@ -336,7 +335,6 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
   const selectBranch = async (branch: string): Promise<void> => {
     state.setSelectedBranch(branch); state.setLoadingBranch(branch)
     state.renderBranchList()
-    if (state.getSidebarMode() === 'prs') state.renderPrList()
     await Promise.all([loadDiff(), loadPrInfo()])
     if (state.getLoadingBranch() === branch) state.injectExistingComments()
   }
@@ -392,9 +390,8 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
     }
   }
 
-  const pickRepo = async (): Promise<void> => {
-    const picked = await pickFolder({ directory: true, multiple: false }).catch(() => null)
-    if (!picked || typeof picked !== 'string') return
+  // Opens `picked` in Review, from the folder button or the projects' list.
+  const openRepo = async (picked: string): Promise<void> => {
     state.setRepoPath(picked); state.setBaseBranch(''); branchInput.value = ''
     state.setSelectedBranch(''); state.setActiveLocalBranch(''); state.setExistingComments([]); state.setTotalFiles(0)
     state.setFileTypeFilter('all'); state.setOpenPrs([]); state.setLastFiles([]); state.setLastChecks(null)
@@ -406,5 +403,11 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
     await loadBranches()
   }
 
-  return { loadDiff, refreshDiff, loadPrInfo, loadExistingComments, selectBranch, submitReview, loadBranches, pickRepo, prIdentifier }
+  const pickRepo = async (): Promise<void> => {
+    const picked = await pickFolder({ directory: true, multiple: false }).catch(() => null)
+    if (!picked || typeof picked !== 'string') return
+    await openRepo(picked)
+  }
+
+  return { loadDiff, refreshDiff, loadPrInfo, loadExistingComments, selectBranch, submitReview, loadBranches, pickRepo, openRepo, prIdentifier }
 }

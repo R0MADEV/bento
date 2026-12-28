@@ -24,15 +24,17 @@ import dev.bento.mobile.resources.back
 import dev.bento.mobile.resources.pair_again
 import dev.bento.mobile.resources.retry
 import dev.bento.mobile.resources.section_jira
+import dev.bento.mobile.resources.section_review
 import dev.bento.mobile.resources.section_tasks
 import dev.bento.mobile.resources.section_terminals
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-/** The app's two sections, switched from the bar at the bottom. */
+/** The app's sections, switched from the bar at the bottom. */
 enum class Section(val label: StringResource, val glyph: String) {
     Terminals(Res.string.section_terminals, ">_"),
     Tasks(Res.string.section_tasks, "⎇"),
+    Review(Res.string.section_review, "◫"),
     Jira(Res.string.section_jira, "◆"),
 }
 

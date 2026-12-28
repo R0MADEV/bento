@@ -12,6 +12,7 @@ mod flow;
 mod modes;
 mod output;
 mod process_tree;
+pub use process_tree::running_pids;
 pub mod profiles;
 pub mod scripts;
 pub mod shared;

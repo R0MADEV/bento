@@ -3,6 +3,7 @@ package dev.bento.mobile.data
 import dev.bento.mobile.domain.DaemonError
 import dev.bento.mobile.domain.JiraBoard
 import dev.bento.mobile.domain.Pairing
+import dev.bento.mobile.domain.ReviewFrame
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -15,6 +16,7 @@ import kotlin.test.Test
 import kotlinx.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 
 class DaemonClientTest {
@@ -228,5 +230,47 @@ class DaemonClientTest {
     @Test
     fun aDaemonThatCannotBeReachedSaysSo() = runTest {
         assertFailsWith<DaemonError.Unreachable> { client { throw IllegalStateException("connection refused") }.list() }
+    }
+
+    @Test
+    fun everyProjectsReviewsAreAskedForAtOnce() = runTest {
+        val groups = client {
+            json("""[{"project":"/u/bento","name":"bento","rows":[{"id":"7","cwd":"/u/bento","base":"main","branch":"feat/a","agents":"claude","state":"running","stage":{"index":1,"total":2,"agent":"claude"},"synthesis":false,"error":null,"started_at":1,"ended_at":null,"activity":"waiting"}]}]""")
+        }.groups()
+
+        assertEquals(listOf("7"), groups.single().rows.map { it.id })
+        assertEquals("waiting", groups.single().rows.single().activity)
+        assertEquals("/api/review/runs/groups", requests.single().url.encodedPath)
+    }
+
+    @Test
+    fun aReviewIsStartedOnceWithWhatItCompares() = runTest {
+        val started = client { json("""{"run_id":"9","fresh":true,"task":"/u/bento-a","terminals":["pty-review-9-0"],"error":null}""") }.start("/u/bento", branch = "feat/a", agents = "claude")
+
+        assertEquals("9", started.runId)
+        assertEquals(listOf("pty-review-9-0"), started.terminals)
+        val request = requests.single()
+        assertEquals("true", request.url.parameters["terminal"], "done by agents in terminals of the branch's task")
+        assertEquals(HttpMethod.Post, request.method)
+        assertEquals("/api/review/runs/start", request.url.encodedPath)
+        assertEquals("feat/a", request.url.parameters["branch"])
+        assertEquals("claude", request.url.parameters["agents"])
+    }
+
+    @Test
+    fun followingAReviewReadsItsFramesUntilItsEnd() = runTest {
+        val body = "data: {\"kind\":\"run\",\"value\":\"9\"}\n\ndata: {\"kind\":\"text\",\"value\":\"hola\"}\n\ndata: {\"kind\":\"done\"}\n\n"
+        val frames = client { respond(body, HttpStatusCode.OK, headersOf("Content-Type", "text/event-stream")) }.follow("9").toList()
+
+        assertEquals(listOf(ReviewFrame.Run("9"), ReviewFrame.Text("hola"), ReviewFrame.Done), frames)
+        assertEquals("9", requests.single().url.parameters["run_id"])
+    }
+
+    @Test
+    fun stoppingAReviewAsksTheDaemon() = runTest {
+        client { respond("", HttpStatusCode.NoContent) }.cancel("9")
+
+        assertEquals(HttpMethod.Post, requests.single().method)
+        assertEquals("/api/review/runs/cancel", requests.single().url.encodedPath)
     }
 }

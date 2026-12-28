@@ -20,6 +20,7 @@ import dev.bento.mobile.data.DaemonClient
 import dev.bento.mobile.data.reaches
 import dev.bento.mobile.domain.PairingStore
 import dev.bento.mobile.domain.Preferences
+import dev.bento.mobile.domain.ReviewDestination
 import dev.bento.mobile.domain.Terminal
 import dev.bento.mobile.ui.jira.IssueModel
 import dev.bento.mobile.ui.jira.IssueScreen
@@ -29,6 +30,10 @@ import dev.bento.mobile.ui.list.TerminalListModel
 import dev.bento.mobile.ui.list.TerminalListScreen
 import dev.bento.mobile.ui.pairing.PairingModel
 import dev.bento.mobile.ui.pairing.PairingScreen
+import dev.bento.mobile.ui.review.ReviewModel
+import dev.bento.mobile.ui.review.ReviewScreen
+import dev.bento.mobile.ui.review.RunModel
+import dev.bento.mobile.ui.review.RunScreen
 import dev.bento.mobile.ui.terminal.TerminalScreen
 import dev.bento.mobile.ui.tasks.AgentsModel
 import dev.bento.mobile.ui.tasks.ChangesModel
@@ -55,6 +60,13 @@ private data object TasksRoute
 private data object JiraRoute
 
 @Serializable
+private data object ReviewRoute
+
+/** One review, by its [id]. */
+@Serializable
+private data class ReviewRunRoute(val id: String)
+
+@Serializable
 private data class JiraIssueRoute(val account: String, val key: String)
 
 /** A task: [path] is its folder, [branch] the branch it is on, if any. */
@@ -64,7 +76,7 @@ private data class TaskRoute(val path: String, val branch: String?)
 private val BentoColors = darkColorScheme(primary = Color(0xFFA78BFA), background = Color(0xFF0B0B12), surface = Color(0xFF12121C))
 
 /** The app: pairing, then the Mac's terminals or its tasks (and a task's terminals), and
- *  one terminal. The platforms only bring where the pairing ([store]) and the [preferences]
+ *  one terminal, or the reviews and one review. The platforms only bring where the pairing ([store]) and the [preferences]
  *  are kept; everything else lives here. Each screen's model lives as long as its place in the back stack, so
  *  leaving a terminal closes its socket. */
 @Composable
@@ -111,6 +123,28 @@ fun BentoApp(store: PairingStore, preferences: Preferences) {
                         onOpen = { navigation.navigate(TaskRoute(it.path, it.branch)) },
                         onAgent = { navigation.navigate(TerminalRoute(it.id, it.agent)) },
                         onUnpair = unpair,
+                    )
+                }
+                composable<ReviewRoute> {
+                    val daemon = client ?: return@composable
+                    ReviewScreen(
+                        model = viewModel { ReviewModel(daemon, daemon) },
+                        bar = { SectionBar(Section.Review, onSelect = sections::show) },
+                        onOpen = { destination ->
+                            when (destination) {
+                                is ReviewDestination.Terminal -> navigation.navigate(TerminalRoute(destination.id, "Review"))
+                                is ReviewDestination.Report -> navigation.navigate(ReviewRunRoute(destination.runId))
+                            }
+                        },
+                        onUnpair = unpair,
+                    )
+                }
+                composable<ReviewRunRoute> { entry ->
+                    val daemon = client ?: return@composable
+                    val route = entry.toRoute<ReviewRunRoute>()
+                    RunScreen(
+                        model = viewModel { RunModel(daemon, route.id) },
+                        onBack = { navigation.popBackStack() },
                     )
                 }
                 composable<JiraRoute> {
@@ -165,6 +199,7 @@ private class Sections(private val navigation: NavHostController) {
         when (section) {
             Section.Terminals -> navigation.popBackStack<TerminalsRoute>(inclusive = false)
             Section.Tasks -> over(TasksRoute)
+            Section.Review -> over(ReviewRoute)
             Section.Jira -> over(JiraRoute)
         }
     }

@@ -24,6 +24,7 @@ const TERMINAL_JS: &str = include_str!("web/terminal.js");
 const REVIEW_JS: &str = include_str!("web/review.js");
 const REVIEW_ASK_JS: &str = include_str!("web/review-ask.js");
 const REVIEW_RUN_JS: &str = include_str!("web/review-run.js");
+const REVIEW_RUNS_JS: &str = include_str!("web/review-runs.js");
 const REVIEW_PR_JS: &str = include_str!("web/review-pr.js");
 const FRAMES_JS: &str = include_str!("web/frames.js");
 // xterm, served from here: from a CDN a phone without internet (on the same
@@ -44,7 +45,7 @@ fn agents_js() -> &'static str {
 }
 
 /// Every asset the page loads, by the path it is asked for.
-const ASSET_PATHS: [&str; 15] = [
+const ASSET_PATHS: [&str; 16] = [
     "/shared.css",
     "/terminal.css",
     "/review.css",
@@ -53,6 +54,7 @@ const ASSET_PATHS: [&str; 15] = [
     "/review.js",
     "/review-ask.js",
     "/review-run.js",
+    "/review-runs.js",
     "/review-pr.js",
     "/agents.js",
     "/frames.js",
@@ -73,6 +75,7 @@ fn asset_of(path: &str) -> Option<(&'static str, &'static str)> {
         "/review.js" => ("text/javascript", REVIEW_JS),
         "/review-ask.js" => ("text/javascript", REVIEW_ASK_JS),
         "/review-run.js" => ("text/javascript", REVIEW_RUN_JS),
+        "/review-runs.js" => ("text/javascript", REVIEW_RUNS_JS),
         "/review-pr.js" => ("text/javascript", REVIEW_PR_JS),
         "/agents.js" => ("text/javascript", agents_js()),
         "/frames.js" => ("text/javascript", FRAMES_JS),
@@ -237,6 +240,7 @@ mod tests {
         assert!(MOBILE_HTML.contains(r#"src="/terminal.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-run.js""#));
+        assert!(MOBILE_HTML.contains(r#"src="/review-runs.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-pr.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-ask.js""#));
         assert!(!MOBILE_HTML.contains("<style>"));
@@ -322,7 +326,9 @@ mod tests {
         assert!(SHARED_JS.contains("function esc"));
         assert!(TERMINAL_JS.contains("function attach"));
         assert!(TERMINAL_JS.contains("function connect"));
-        assert!(REVIEW_RUN_JS.contains("function startReview"));
+        assert!(REVIEW_RUN_JS.contains("function selectedAgents"));
+        assert!(REVIEW_RUNS_JS.contains("function startReview"));
+        assert!(REVIEW_RUNS_JS.contains("function followRun"));
         assert!(REVIEW_PR_JS.contains("function loadPRs"));
         assert!(REVIEW_ASK_JS.contains("function sendAsk"));
         assert!(REVIEW_JS.contains("function renderReviewHistory"));

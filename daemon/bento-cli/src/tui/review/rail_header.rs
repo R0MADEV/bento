@@ -57,7 +57,8 @@ enum Hit {
 /// The rail's title: the project under review, or what is being picked.
 pub(crate) fn title(review: &ReviewState) -> String {
     match review.sidebar_tab {
-        SidebarTab::Projects => t("ABRIR REPO").to_string(),
+        SidebarTab::Projects if review.browsing_folders => t("ABRIR REPO").to_string(),
+        SidebarTab::Projects => t("PROYECTOS").to_string(),
         _ => crate::tui::tasks::project_name(&review.cwd).to_uppercase(),
     }
 }
@@ -236,7 +237,7 @@ fn labelled(name: &'static str, value: String, after: &'static str) -> Line<'sta
 
 /// The two tabs of the desktop, the open one underlined. Picking a project
 /// is neither: the folder icon opens it.
-const TABS: [(&str, char, SidebarTab); 2] = [(n_("Ramas"), 'b', SidebarTab::Branches), ("PRs", 'p', SidebarTab::Prs)];
+const TABS: [(&str, char, SidebarTab); 3] = [(n_("Ramas"), 'b', SidebarTab::Branches), ("PRs", 'p', SidebarTab::Prs), ("Reviews", 'i', SidebarTab::Reviews)];
 
 fn tabs_line(review: &ReviewState) -> Line<'static> {
     let mut spans = Vec::new();

@@ -155,13 +155,17 @@ function engineRun(reports: string[], options: { fail?: string; tools?: string[]
   }
 }
 
+/// Following, leaving and stopping a review the daemon runs.
+const RUN_COMMANDS = ['review_follow', 'review_unfollow', 'review_cancel']
+
 const REPORT_COMMANDS = ['review_build_overview', 'review_build_document', 'review_follow_up_session', 'review_is_retryable']
 
 function mockInvoke(map: Record<string, unknown>) {
   mocks.invoke.mockImplementation(async (cmd: string, args?: unknown) => {
     if (CHECKPOINT_COMMANDS.includes(cmd)) return null
     if (REPORT_COMMANDS.includes(cmd)) return fakeReportCommand(cmd, args as Record<string, unknown> | undefined)
-    if (cmd === 'review_run' || cmd === 'review_cancel') return undefined
+    if (cmd === 'review_start') return map.review_start ?? { run_id: 'r-1', fresh: true }
+    if (RUN_COMMANDS.includes(cmd)) return undefined
     if (cmd in map) return map[cmd]
     throw new Error(`unmocked invoke: ${cmd}`)
   })
@@ -318,7 +322,8 @@ describe('happy path', () => {
     await vi.waitFor(() => expect(listeners.size).toBeGreaterThan(0))
     await runEngine()
     await vi.waitFor(() => expect(h.dom.reviewDrawerBody.querySelector('.review-drawer-result')).toBeTruthy())
-    expect(mocks.invoke.mock.calls.some(([cmd]) => cmd === 'review_run')).toBe(true)
+    expect(mocks.invoke.mock.calls.some(([cmd]) => cmd === 'review_start')).toBe(true)
+    expect(mocks.invoke).toHaveBeenCalledWith('review_follow', { id: 'r-1' })
     expect(mocks.askAboutReview).toHaveBeenCalled()
     expect(h.dom.aiReviewBtn.disabled).toBe(false)
     // The daemon files the run, as for every client (`remote::review::filing`):
@@ -364,7 +369,7 @@ describe('failure handling', () => {
       if (CHECKPOINT_COMMANDS.includes(cmd)) return null
       if (REPORT_COMMANDS.includes(cmd)) return fakeReportCommand(cmd, args as Record<string, unknown> | undefined)
       if (cmd === 'git_rev_parse') return 'abc1234'
-      if (cmd === 'review_run') throw new Error('daemon no responde')
+      if (cmd === 'review_start') throw new Error('daemon no responde')
       throw new Error(`unmocked: ${cmd}`)
     })
     const loader = makeLoader(h)
@@ -386,7 +391,8 @@ describe('failure handling', () => {
       if (CHECKPOINT_COMMANDS.includes(cmd)) return null
       if (REPORT_COMMANDS.includes(cmd)) return fakeReportCommand(cmd, args as Record<string, unknown> | undefined)
       if (cmd === 'git_rev_parse') return 'abc1234'
-      if (cmd === 'review_run' || cmd === 'review_cancel') return undefined
+      if (cmd === 'review_start') return { run_id: 'r-1', fresh: true }
+      if (RUN_COMMANDS.includes(cmd)) return undefined
       throw new Error(`unmocked: ${cmd}`)
     })
     // The engine delivers and a later step fails: what was already delivered is
@@ -429,3 +435,155 @@ describe('stop button', () => {
     await vi.waitFor(() => expect(h.dom.aiReviewBtn.disabled).toBe(false))
   })
 })
+
+describe('reviews the daemon runs', () => {
+  const started = async (h: Harness) => {
+    const loader = makeLoader(h)
+    await loader.handleAiReviewClick()
+    h.dom.reviewDrawerBody.querySelector<HTMLButtonElement>('.review-context-run')!.click()
+    await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('review_follow', { id: 'r-1' }))
+    return loader
+  }
+
+  it('asks the daemon to start it with what it compares, and says which one it is', async () => {
+    setup()
+    const h = makeHarness()
+    const onStarted = vi.fn()
+    h.state.onStarted = onStarted
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    await started(h)
+    expect(mocks.invoke).toHaveBeenCalledWith('review_start', {
+      cwd: '/repo', base: 'origin/main', branch: 'origin/feat', agents: ['claude'], context: 'OVERVIEW', inTerminal: true,
+    })
+    expect(onStarted).toHaveBeenCalledWith('r-1')
+  })
+
+  it('shows the terminal the daemon opened the review in, in its task', async () => {
+    setup()
+    const h = makeHarness()
+    const showTerminal = vi.fn()
+    h.state.showTerminal = showTerminal
+    mockInvoke({ git_rev_parse: 'abc1234', review_start: { run_id: 'r-1', fresh: true, task: '/repo-feat', terminals: ['pty-review-r-1-0'], error: null } })
+    await started(h)
+    expect(showTerminal).toHaveBeenCalledWith('/repo-feat', 'pty-review-r-1-0')
+  })
+
+  it('says a review in a terminal is being done there, not a made-up parallel count', async () => {
+    // It said "Reviewing with 1 agent(s) in parallel…" for minutes after the
+    // agent had finished in its terminal: nothing in the drawer was true.
+    setup()
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    const showReport = vi.fn()
+    h.state.showTerminalReport = showReport
+    const loader = makeLoader(h)
+    loader.showRun({ id: 'r-9', branch: 'feat/x', base: 'main', agents: 'claude', in_terminal: true })
+    await vi.waitFor(() => expect(showReport).toHaveBeenCalled())
+    expect(showReport.mock.calls[0][0].status).toContain('terminal')
+    expect(h.dom.reviewDrawerBody.textContent).not.toContain('in parallel')
+  })
+
+  it('wires a finished review to the chat without opening it', async () => {
+    setup()
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    const loader = makeLoader(h)
+    loader.showRun({ id: 'r-5', branch: 'feat/x', base: 'main', agents: 'claude' })
+    await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('review_follow', { id: 'r-5' }))
+    emitReview('r-5', 'document', { document: '# Informe de r-5' })
+    emitReview('r-5', 'done', {})
+    await vi.waitFor(() => expect(mocks.askAboutReview).toHaveBeenCalled())
+    expect(mocks.askAboutReview.mock.calls[0][1]).toEqual({ open: false })
+  })
+
+  it('shows a review done in a terminal above its terminal, not in the drawer, and leaves the chat alone', async () => {
+    setup()
+    const h = makeHarness()
+    const showReport = vi.fn()
+    h.state.showTerminalReport = showReport
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    const loader = makeLoader(h)
+    loader.showRun({ id: 'r-6', branch: 'feat/x', base: 'main', agents: 'claude', in_terminal: true })
+    await vi.waitFor(() => expect(showReport).toHaveBeenCalled())
+    expect(showReport.mock.calls[0][0]).toMatchObject({ status: expect.stringContaining('terminal') })
+    await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('review_follow', { id: 'r-6' }))
+    emitReview('r-6', 'document', { document: '# Informe de r-6' })
+    emitReview('r-6', 'done', {})
+    await vi.waitFor(() => expect(showReport.mock.calls.at(-1)![0]).toMatchObject({ content: '# Informe de r-6' }))
+    expect(h.dom.reviewDrawerBody.textContent).not.toContain('Informe de r-6')
+    expect(mocks.askAboutReview).not.toHaveBeenCalled()
+  })
+
+  it('says why the daemon could not open the review, and follows nothing', async () => {
+    setup()
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234', review_start: { run_id: 'r-1', fresh: true, task: null, terminals: [], error: 'la rama feat no existe' } })
+    const loader = makeLoader(h)
+    await loader.handleAiReviewClick()
+    h.dom.reviewDrawerBody.querySelector<HTMLButtonElement>('.review-context-run')!.click()
+    await vi.waitFor(() => expect(h.dom.reviewDrawerBody.textContent).toContain('la rama feat no existe'))
+    expect(mocks.invoke).not.toHaveBeenCalledWith('review_follow', { id: 'r-1' })
+  })
+
+  it('leaves the button free while one runs: another can be launched', async () => {
+    setup()
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    await started(h)
+    expect(h.dom.aiReviewBtn.disabled).toBe(false)
+  })
+
+  it('shows a review picked from the list, running or finished', async () => {
+    setup()
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    const loader = makeLoader(h)
+    loader.showRun({ id: 'r-9', branch: 'feat/x', base: 'main', agents: 'claude' })
+    await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('review_follow', { id: 'r-9' }))
+    emitReview('r-9', 'batch', { index: 1, total: 1, agent: 'claude', label: 'Agente 1/1' })
+    emitReview('r-9', 'chunk', { text: 'Todo bien.' })
+    emitReview('r-9', 'document', { document: '# Informe de r-9' })
+    emitReview('r-9', 'done', {})
+    await vi.waitFor(() => expect(h.dom.reviewDrawerBody.querySelector('.review-drawer-result')?.textContent).toContain('Informe de r-9'))
+  })
+
+  it('a finished review replays only its document, and that is the report', async () => {
+    // The daemon drops the text a document stands for: only the markers and
+    // the document come back, which is no failure.
+    setup()
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    makeLoader(h).showRun({ id: 'r-8', branch: 'feat/y', base: 'main', agents: 'claude' })
+    await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('review_follow', { id: 'r-8' }))
+    emitReview('r-8', 'batch', { index: 1, total: 1, agent: 'claude', label: 'Agente 1/1' })
+    emitReview('r-8', 'document', { document: '# Ya terminada' })
+    emitReview('r-8', 'done', {})
+    await vi.waitFor(() => expect(h.dom.reviewDrawerBody.querySelector('.review-drawer-result')?.textContent).toContain('Ya terminada'))
+    expect(h.dom.reviewDrawerBody.querySelector('.review-error')).toBeFalsy()
+  })
+
+  it('picking another leaves the one before running', async () => {
+    setup()
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    const loader = await started(h)
+    loader.showRun({ id: 'r-9', branch: 'feat/x', base: 'main', agents: 'claude' })
+    expect(mocks.invoke).toHaveBeenCalledWith('review_unfollow', { id: 'r-1' })
+    expect(mocks.invoke).not.toHaveBeenCalledWith('review_cancel', expect.anything())
+    // The one left ends its following; its end must not take the drawer back.
+    emitReview('r-1', 'done', {})
+    await Promise.resolve()
+    expect(h.dom.reviewDrawerBody.querySelector('.review-drawer-result')).toBeFalsy()
+  })
+
+  it('closing the panel leaves the review running', async () => {
+    setup()
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    const loader = await started(h)
+    loader.dispose()
+    expect(mocks.invoke).toHaveBeenCalledWith('review_unfollow', { id: 'r-1' })
+    expect(mocks.invoke).not.toHaveBeenCalledWith('review_cancel', expect.anything())
+  })
+})
+

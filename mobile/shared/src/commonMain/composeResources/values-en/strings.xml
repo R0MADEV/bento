@@ -110,4 +110,26 @@
     <string name="jira_everyone">Everyone</string>
     <string name="jira_lane_empty">Nothing in this column.</string>
     <string name="jira_search_board">Search board</string>
+    <string name="section_review">Review</string>
+    <string name="review_title">Reviews</string>
+    <string name="review_empty">This project has no reviews. Launch one with “New review”.</string>
+    <string name="review_no_projects">No projects are shared with the desktop.</string>
+    <string name="review_uncommitted">Uncommitted changes</string>
+    <string name="review_new">New review</string>
+    <string name="review_branch">What to review</string>
+    <string name="review_agent">Agent</string>
+    <string name="review_launch">Launch</string>
+    <string name="review_stop">Stop</string>
+    <string name="review_relaunch">Relaunch</string>
+    <string name="review_remove">Remove</string>
+    <string name="review_terminal">Terminal %1$d</string>
+    <string name="review_queued">Queued</string>
+    <string name="review_starting">Starting</string>
+    <string name="review_stage">%1$d/%2$d · %3$s</string>
+    <string name="review_verifying">Verifying</string>
+    <string name="review_done">Done</string>
+    <string name="review_failed">Failed</string>
+    <string name="review_cancelled">Cancelled</string>
+    <string name="review_interrupted">Interrupted</string>
+    <string name="review_waiting">Waiting for the report…</string>
 </resources>

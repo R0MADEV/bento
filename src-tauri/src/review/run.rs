@@ -1,10 +1,10 @@
-//! Running a review from the desktop app.
+//! Following a review, and asking one, from the desktop app.
 //!
-//! Like the CLI and the phone client, this goes through the daemon rather than
-//! running the engine in-process: the review then belongs to the daemon, so it
-//! survives closing the app and is visible from the TUI. All three speak the
-//! same `review.run` command and parse its stream with the same code
-//! (`bento_review::stream`).
+//! The review belongs to the daemon (`review_runs` there): launching it is
+//! `runs::review_start`, and this follows one already running, or finished,
+//! from its first line. Leaving it — another review picked, the panel closed —
+//! only stops the following; stopping the review is `runs::review_cancel`.
+//! The stream is parsed with the same code as the CLI (`bento_review::stream`).
 
 use bento_review::stream::{parse_ipc_line, IpcLine, StreamLine};
 use serde_json::json;
@@ -18,47 +18,63 @@ fn daemon_addr() -> String {
     bento_core::daemon_process::addr()
 }
 
-/// The connection of every review in flight. Dropping it closes the socket,
-/// which is what the daemon reads as "cancel this run" — the agents are
-/// killed rather than left running for a stream nobody reads.
-///
-/// Holds the `AbortHandle` rather than the task itself: the task is awaited by
-/// whoever emits `done`, so cancelling cuts the connection without taking that
-/// last event down with it.
-fn running() -> &'static Mutex<HashMap<String, tokio::task::AbortHandle>> {
-    static RUNNING: OnceLock<Mutex<HashMap<String, tokio::task::AbortHandle>>> = OnceLock::new();
-    RUNNING.get_or_init(Default::default)
+/// The streams being followed, by id, each with the turn it was opened in.
+/// Following an id again replaces the stream before it; the turn keeps the
+/// one before, on its way out, from taking the new one off the map.
+#[derive(Default)]
+struct Followed {
+    turn: u64,
+    streams: HashMap<String, (u64, tokio::task::AbortHandle)>,
+}
+
+impl Followed {
+    /// Takes `id`'s place for `handle`, giving back the stream it replaces.
+    fn take(&mut self, id: &str, handle: tokio::task::AbortHandle) -> (u64, Option<tokio::task::AbortHandle>) {
+        self.turn += 1;
+        let before = self.streams.insert(id.to_string(), (self.turn, handle));
+        (self.turn, before.map(|(_, handle)| handle))
+    }
+
+    /// Gives `id` up, if it is still the stream of `turn`.
+    fn leave(&mut self, id: &str, turn: u64) {
+        let is_ours = self.streams.get(id).is_some_and(|(held, _)| *held == turn);
+        if is_ours {
+            self.streams.remove(id);
+        }
+    }
+
+    fn drop_stream(&mut self, id: &str) -> Option<tokio::task::AbortHandle> {
+        self.streams.remove(id).map(|(_, handle)| handle)
+    }
+}
+
+/// The connection of everything followed. Holds the `AbortHandle` rather than
+/// the task: the task is awaited by whoever emits `done`, so leaving cuts the
+/// connection without taking that last event down with it.
+fn followed() -> &'static Mutex<Followed> {
+    static FOLLOWED: OnceLock<Mutex<Followed>> = OnceLock::new();
+    FOLLOWED.get_or_init(Default::default)
 }
 
 fn emit(app: &AppHandle, id: &str, kind: &str, payload: serde_json::Value) {
     let _ = app.emit(&format!("review://{kind}:{id}"), payload);
 }
 
-/// Stops a review. Unknown ids are not an error: a run that already finished
-/// is already stopped.
+/// Stops following `id`: the review, if it runs, carries on in the daemon.
+/// Unknown ids are not an error: what already ended is not followed.
 #[tauri::command]
-pub fn review_cancel(id: String) {
-    if let Some(task) = running().lock().ok().and_then(|mut runs| runs.remove(&id)) {
-        task.abort();
+pub fn review_unfollow(id: String) {
+    let handle = followed().lock().ok().and_then(|mut followed| followed.drop_stream(&id));
+    if let Some(handle) = handle {
+        handle.abort();
     }
 }
 
-/// Starts a review on the daemon and streams its events to the frontend.
-/// Returns as soon as it is running; the frontend follows `review://…:{id}`.
+/// Follows review `id` from its first line, on `review://…:{id}`; a finished
+/// one is replayed and ends at once.
 #[tauri::command]
-pub async fn review_run(
-    app: AppHandle,
-    id: String,
-    cwd: String,
-    base: String,
-    branch: Option<String>,
-    agents: Vec<String>,
-    context: String,
-) -> Result<(), String> {
-    let request = json!({
-        "id": "1", "cmd": "review.run", "cwd": cwd, "base": base,
-        "branch": branch, "context": context, "agents": agents.join(","),
-    });
+pub async fn review_follow(app: AppHandle, id: String) -> Result<(), String> {
+    let request = json!({ "id": "1", "cmd": "review.follow", "run_id": id });
     // The report comes line by line.
     start_stream(app, id, request, "\n");
     Ok(())
@@ -87,9 +103,9 @@ pub async fn review_ask(
 }
 
 /// Streams `request`'s events to the frontend until the daemon ends it, each
-/// piece of text followed by `text_end`. Cancellable by `id`.
+/// piece of text followed by `text_end`. Left by `id`.
 fn start_stream(app: AppHandle, id: String, request: serde_json::Value, text_end: &'static str) {
-    // Cancelling aborts this and only this: reading from the daemon.
+    // Leaving aborts this and only this: reading from the daemon.
     let streaming = {
         let (app, id) = (app.clone(), id.clone());
         tokio::spawn(async move {
@@ -98,20 +114,22 @@ fn start_stream(app: AppHandle, id: String, request: serde_json::Value, text_end
             }
         })
     };
-    if let Ok(mut runs) = running().lock() {
-        runs.insert(id.clone(), streaming.abort_handle());
+    let taken = followed().lock().ok().map(|mut followed| followed.take(&id, streaming.abort_handle()));
+    let Some((turn, before)) = taken else { return };
+    // The same review followed twice would say every line twice.
+    if let Some(before) = before {
+        before.abort();
     }
 
     // `done` waits on that task from outside it, because it has to go out
-    // however the run ended — cancelled included. It used to live inside the
-    // task `review_cancel` aborts, so Stop never emitted it: the panel waited
-    // for it forever, with a dead button and the worktree it had prepared
-    // never released.
+    // however the stream ended — left included. It used to live inside the
+    // task that is aborted, so leaving never emitted it and the panel waited
+    // for it forever.
     tokio::spawn(async move {
         let _ = streaming.await;
         emit(&app, &id, "done", json!({}));
-        if let Ok(mut runs) = running().lock() {
-            runs.remove(&id);
+        if let Ok(mut followed) = followed().lock() {
+            followed.leave(&id, turn);
         }
     });
 }
@@ -151,4 +169,37 @@ async fn stream_review(app: &AppHandle, id: &str, request: serde_json::Value, te
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Followed;
+
+    fn handle() -> tokio::task::AbortHandle {
+        tokio::spawn(std::future::pending::<()>()).abort_handle()
+    }
+
+    #[tokio::test]
+    async fn following_a_review_again_replaces_the_stream_before() {
+        let mut followed = Followed::default();
+        let (first, none) = followed.take("7", handle());
+        assert!(none.is_none());
+        let (second, before) = followed.take("7", handle());
+        assert!(before.is_some(), "the stream before is handed back, to be stopped");
+
+        followed.leave("7", first);
+        assert!(followed.streams.contains_key("7"), "the old stream leaving does not take the new one");
+        followed.leave("7", second);
+        assert!(followed.streams.is_empty());
+    }
+
+    #[tokio::test]
+    async fn leaving_one_leaves_only_that_one() {
+        let mut followed = Followed::default();
+        followed.take("1", handle());
+        followed.take("2", handle());
+        assert!(followed.drop_stream("1").is_some());
+        assert!(followed.drop_stream("1").is_none(), "already left");
+        assert!(followed.streams.contains_key("2"));
+    }
 }

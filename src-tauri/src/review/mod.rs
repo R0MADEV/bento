@@ -3,6 +3,7 @@
 
 pub mod diff_files;
 pub mod run;
+pub mod runs;
 
 #[tauri::command]
 /// The review to reopen: the run named, or the newest of that branch when the
@@ -36,6 +37,13 @@ pub fn terminal_profiles_get() -> Vec<bento_core::profiles::Profile> {
 #[tauri::command]
 pub fn terminal_profiles_set(profiles: Vec<bento_core::profiles::Profile>) -> Result<(), String> {
     bento_core::profiles::save(&profiles)
+}
+
+/// Whether `cwd` is a git repository: Review opened elsewhere starts on a
+/// registered project instead of on a folder with nothing to review.
+#[tauri::command(async)]
+pub fn review_is_repo(cwd: String) -> bool {
+    bento_review::branches::is_git_repo(&cwd)
 }
 
 /// The Tasks panel's repositories, from the store shared with the CLI. None
@@ -192,4 +200,17 @@ pub fn project_settings_get(folder: String) -> bento_review::project_settings::P
 #[tauri::command]
 pub fn project_settings_set(folder: String, settings: bento_review::project_settings::ProjectSettings) -> Result<(), String> {
     bento_review::project_settings::save(&folder, &settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_without_git_is_not_a_repository_to_review() {
+        let folder = std::env::temp_dir().join(format!("bento-not-a-repo-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert!(!review_is_repo(folder.to_string_lossy().to_string()));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }

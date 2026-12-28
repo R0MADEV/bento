@@ -33,18 +33,58 @@ pub(crate) fn spawn_review_stream(body: Value) -> (mpsc::UnboundedReceiver<Revie
     (rx, handle)
 }
 
-async fn run(body: Value, tx: mpsc::UnboundedSender<ReviewEvent>) {
-    let Ok(mut stream) = bento_core::wire::connect(crate::addr()).await else {
-        let _ = tx.send(ReviewEvent::Marker(StreamLine::Error(crate::i18n::t("no se pudo conectar al daemon").into())));
+/// `review.start` or `review.relaunch`, then following the review the daemon
+/// answers with, on one connection. Ending the task only stops following:
+/// the review is the daemon's.
+pub(crate) fn spawn_started_review(body: Value) -> (mpsc::UnboundedReceiver<ReviewEvent>, tokio::task::JoinHandle<()>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let handle = tokio::spawn(async move {
+        started(body, tx).await;
+    });
+    (rx, handle)
+}
+
+fn fail(tx: &mpsc::UnboundedSender<ReviewEvent>, reason: String) {
+    let _ = tx.send(ReviewEvent::Marker(StreamLine::Error(reason)));
+    let _ = tx.send(ReviewEvent::Done);
+}
+
+async fn started(body: Value, tx: mpsc::UnboundedSender<ReviewEvent>) {
+    let Ok(stream) = bento_core::wire::connect(crate::addr()).await else {
+        return fail(&tx, crate::i18n::t("no se pudo conectar al daemon").into());
+    };
+    let (read, mut write) = stream.into_split();
+    if write.write_all(&bento_core::wire::framed(&body.to_string())).await.is_err() {
         let _ = tx.send(ReviewEvent::Done);
         return;
+    }
+    let mut lines = BufReader::new(read).lines();
+    let answer = lines.next_line().await.ok().flatten().and_then(|line| serde_json::from_str::<Value>(&line).ok()).unwrap_or(Value::Null);
+    let Some(id) = answer.pointer("/data/run_id").and_then(Value::as_str) else {
+        let reason = answer.get("error").and_then(Value::as_str).unwrap_or("daemon error");
+        return fail(&tx, reason.to_string());
+    };
+    let follow = serde_json::json!({ "id": "1", "cmd": "review.follow", "run_id": id });
+    if write.write_all(&bento_core::wire::framed(&follow.to_string())).await.is_err() {
+        let _ = tx.send(ReviewEvent::Done);
+        return;
+    }
+    pump(lines, tx).await;
+}
+
+async fn run(body: Value, tx: mpsc::UnboundedSender<ReviewEvent>) {
+    let Ok(mut stream) = bento_core::wire::connect(crate::addr()).await else {
+        return fail(&tx, crate::i18n::t("no se pudo conectar al daemon").into());
     };
     if stream.write_all(&bento_core::wire::framed(&body.to_string())).await.is_err() {
         let _ = tx.send(ReviewEvent::Done);
         return;
     }
-    let mut lines = BufReader::new(stream).lines();
+    pump(BufReader::new(stream).lines(), tx).await;
+}
 
+/// Classifies and forwards the stream's lines until it ends.
+async fn pump<R: tokio::io::AsyncBufRead + Unpin>(mut lines: tokio::io::Lines<R>, tx: mpsc::UnboundedSender<ReviewEvent>) {
     while let Ok(Some(line)) = lines.next_line().await {
         // Taken apart by the shared crate, so the CLI, the phone client and
         // the desktop app cannot drift on the wire format.

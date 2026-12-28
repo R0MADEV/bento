@@ -10,6 +10,11 @@ import dev.bento.mobile.domain.JiraBoard
 import dev.bento.mobile.domain.JiraIssueView
 import dev.bento.mobile.domain.JiraBoardView
 import dev.bento.mobile.domain.Pairing
+import dev.bento.mobile.domain.ReviewFrame
+import dev.bento.mobile.domain.ReviewGroup
+import dev.bento.mobile.domain.ReviewStarted
+import dev.bento.mobile.domain.Reviews
+import dev.bento.mobile.domain.reviewFrameOf
 import dev.bento.mobile.domain.TaskChange
 import dev.bento.mobile.domain.TaskProject
 import dev.bento.mobile.domain.Tasks
@@ -22,6 +27,8 @@ import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
@@ -30,15 +37,20 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.utils.io.readLine
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -62,7 +74,7 @@ suspend fun reaches(pairing: Pairing, engine: HttpClientEngine? = null) {
 
 /** The daemon's HTTP API and terminal sockets, as the [Terminals] and [TerminalConnector]
  *  the screens use. The engine is the platform's unless one is given (the tests'). */
-class DaemonClient(private val pairing: Pairing, engine: HttpClientEngine? = null) : Terminals, Tasks, Agents, Jira, TerminalConnector {
+class DaemonClient(private val pairing: Pairing, engine: HttpClientEngine? = null) : Terminals, Tasks, Agents, Jira, Reviews, TerminalConnector {
     private val http: HttpClient = if (engine == null) HttpClient { defaults() } else HttpClient(engine) { defaults() }
 
     override suspend fun list(task: String?): List<Terminal> = callAgain { get(api("terminals")) { auth(); parameter("task", task) } }.body()
@@ -130,6 +142,72 @@ class DaemonClient(private val pairing: Pairing, engine: HttpClientEngine? = nul
                 setBody(TextContent(text, ContentType.Text.Plain))
             }
         }
+    }
+
+    override suspend fun groups(): List<ReviewGroup> = callAgain { get(api("review/runs/groups")) { auth() } }.body()
+
+    override suspend fun branches(cwd: String): List<String> = callAgain { get(api("review/branches")) { auth(); parameter("cwd", cwd) } }.body()
+
+    // Sent once: one lost on the way may have launched the agents already.
+    override suspend fun start(cwd: String, branch: String?, agents: String): ReviewStarted = call {
+        post(api("review/runs/start")) {
+            auth()
+            parameter("cwd", cwd)
+            parameter("branch", branch)
+            parameter("agents", agents)
+            // Done by agents in terminals of the branch's task, as the desktop's.
+            parameter("terminal", "true")
+        }
+    }.body()
+
+    override suspend fun cancel(id: String) {
+        callAgain { post(api("review/runs/cancel")) { auth(); parameter("run_id", id) } }
+    }
+
+    override suspend fun relaunch(id: String): ReviewStarted = call { post(api("review/runs/relaunch")) { auth(); parameter("run_id", id) } }.body()
+
+    override suspend fun dismiss(id: String) {
+        callAgain { post(api("review/runs/dismiss")) { auth(); parameter("run_id", id) } }
+    }
+
+    /** The review's server-sent events, one frame per `data:` line. An agent can be silent
+     *  for minutes while it reads, so the stream waits as long as the review lasts. */
+    override fun follow(id: String): Flow<ReviewFrame> = channelFlow {
+        val request = http.prepareGet(api("review/runs/follow")) {
+            auth()
+            parameter("run_id", id)
+            timeout {
+                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+            }
+        }
+        // Sent from a channel, so what goes wrong on the way is the daemon's to say and
+        // nothing the screen does with a frame is taken for it.
+        streaming {
+            request.execute { response ->
+                if (response.status == HttpStatusCode.Unauthorized) throw DaemonError.Unauthorized()
+                if (!response.status.isSuccess()) throw DaemonError.Failed(response.status.value)
+                val channel = response.bodyAsChannel()
+                while (true) {
+                    val line = channel.readLine() ?: break
+                    if (!line.startsWith("data: ")) continue
+                    val frame = reviewFrameOf(line.removePrefix("data: ")) ?: continue
+                    send(frame)
+                    if (frame == ReviewFrame.Done) break
+                }
+            }
+        }
+    }
+
+    /** [block], with a failure to reach the daemon told as one; its own refusals pass. */
+    private suspend fun streaming(block: suspend () -> Unit) = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (refused: DaemonError) {
+        throw refused
+    } catch (failure: Exception) {
+        throw DaemonError.Unreachable(failure)
     }
 
     /** Lets go of the connections; the client is not used after. */

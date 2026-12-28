@@ -71,4 +71,19 @@ describe('the phone terminal list', () => {
     document.getElementById('page-terminals')!.style.display = 'none'
     expect(client.listIsWatched()).toBe(false)
   })
+
+  // A review's terminal is opened from the review screen: back goes there.
+  it('back from a review terminal returns to the reviews', () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve([]) } as Response)))
+    const client = load() as Client & { goBack: () => void, backToReview: boolean }
+    document.body.insertAdjacentHTML('beforeend', '<div id="view"></div><div id="tabbar"></div><div id="page-terminals" style="display:none"></div><button id="newbtn"></button>')
+    const switchTab = vi.fn()
+    vi.stubGlobal('switchTab', switchTab)
+    client.backToReview = true
+    client.goBack()
+    expect(switchTab).toHaveBeenCalledWith('review')
+    expect(client.backToReview).toBe(false)
+    expect(document.getElementById('page-terminals')?.style.display).toBe('none')
+  })
 })
+

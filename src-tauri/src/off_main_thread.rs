@@ -9,8 +9,9 @@ mod tests {
 
     /// Commands that wait on git, gh, docker, tailscale, a process scan or a
     /// key derivation.
-    const WAITING: [&str; 36] = [
+    const WAITING: [&str; 37] = [
         "review_moved_on",
+        "review_is_repo",
         "review_pr_threads",
         "review_pr_thread_resolve",
         "review_checkpoints_list",

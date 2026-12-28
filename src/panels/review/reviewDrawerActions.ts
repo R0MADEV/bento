@@ -61,7 +61,7 @@ export function buildReviewDrawerActions(dom: DrawerDom, deps: DrawerDeps): {
       title: `${projectName} · ${checkpoint.branch}`,
       branch: checkpoint.branch,
       runId: checkpoint.runId ?? undefined,
-    })
+    }, { open: false })
   }
 
   // Reviews are read against the code they are about, and a branch moves on.

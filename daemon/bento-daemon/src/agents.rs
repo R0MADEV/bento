@@ -89,7 +89,7 @@ pub fn restore(manager: &PtyManager) {
 
 /// Types `line` once the shell has printed its prompt: typed any earlier, a
 /// shell that clears its input while starting would lose it.
-async fn type_when_ready(manager: PtyManager, id: String, line: String) {
+pub(crate) async fn type_when_ready(manager: PtyManager, id: String, line: String) {
     if let Some(mut output) = manager.subscribe(&id) {
         let first_output = async {
             while let Ok(event) = output.recv().await {

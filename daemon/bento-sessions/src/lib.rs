@@ -6,10 +6,12 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+mod last_answer;
 mod registry;
 mod running;
 mod scrollback;
 pub use registry::{load_records, needs_session_lookup, registry_path, resumable_in_place, resume_command, resume_folder, ResumeRefusal, resume_line, resume_line_for_shell, save_records, updated_record, verified_resume_line, AgentRecord};
+pub use last_answer::last_answer;
 pub use running::{running_agent, RunningAgent};
 pub use scrollback::{chat_load, chat_save, history_clear, history_load, history_save};
 

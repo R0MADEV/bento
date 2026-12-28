@@ -130,6 +130,8 @@
         <button id="rv-stop" class="btn-stop" style="display:none" onclick="stopReview()">Detener</button>
       </div>
     </div>
+    <!-- The daemon's reviews of the project: several at once, each followed by tapping it. -->
+    <div id="rv-runs" style="display:none"></div>
     <div id="rv-history" style="display:none"></div>
     <div id="rv-progress" style="display:none">
       <div id="rv-progress-header">
@@ -271,6 +273,7 @@
 <script defer src="/review.js"></script>
 <script defer src="/review-ask.js"></script>
 <script defer src="/review-run.js"></script>
+<script defer src="/review-runs.js"></script>
 <script defer src="/review-pr.js"></script>
 </body>
 </html>

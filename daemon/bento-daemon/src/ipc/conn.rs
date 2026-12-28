@@ -110,7 +110,7 @@ pub(super) async fn handle_conn(socket: TcpStream, manager: PtyManager, remote: 
 /// Commands that run git, gh or docker, which can take seconds or wait on the
 /// network. The streamed reviews already run apart, ending with the connection.
 pub(super) fn runs_tools(cmd: &str) -> bool {
-    let is_streamed = cmd == "review.run" || cmd == "review.ask";
+    let is_streamed = cmd == "review.run" || cmd == "review.ask" || super::review_runs::streams(cmd);
     let is_tool_family = cmd.starts_with("tasks.") || cmd.starts_with("review.") || cmd.starts_with("docker.");
     let runs_git = is_tool_family || cmd == "projects.list";
     runs_git && !is_streamed

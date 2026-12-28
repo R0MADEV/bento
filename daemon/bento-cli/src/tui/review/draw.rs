@@ -214,6 +214,11 @@ pub(super) fn wrapped(text: &str, width: u16) -> Vec<String> {
 pub(crate) fn sidebar_rows(review: &ReviewState) -> (String, Vec<SidebarItem>, usize) {
     let row = |label: String, detail: String| SidebarItem::new(label, detail, ItemStatus::Idle);
     match review.sidebar_tab {
+        SidebarTab::Projects if !review.browsing_folders => (
+            format!("[o] {}", t("PROYECTOS")),
+            super::projects::rows(&review.projects, &review.cwd),
+            review.projects_selected,
+        ),
         SidebarTab::Projects => (
             format!("[o] {}", short_path(&review.browse_path.display().to_string(), 18)),
             // The green dot marks the ones that are repositories: picking one that
@@ -231,6 +236,10 @@ pub(crate) fn sidebar_rows(review: &ReviewState) -> (String, Vec<SidebarItem>, u
             pr_rows(review),
             review.prs_selected,
         ),
+        SidebarTab::Reviews => {
+            let items = super::run_groups::sidebar_items(&review.runs, &review.runs_folded);
+            (String::from("[i] REVIEWS"), items, review.runs_selected)
+        }
     }
 }
 

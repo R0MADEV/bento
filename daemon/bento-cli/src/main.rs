@@ -115,12 +115,18 @@ pub(crate) async fn request(body: Value) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Send a streaming request (`review.run`/`review.ask`): drain the shared
+/// Send a streaming request (`review.start`/`review.ask`): drain the shared
 /// `review_stream` connection, printing content to stdout and progress/error
 /// sentinels to stderr, until it signals `Done`.
 pub(crate) async fn stream_review(body: Value) -> std::io::Result<()> {
     use tokio::io::AsyncWriteExt as _;
-    let (mut rx, _handle) = review_stream::spawn_review_stream(body);
+    // A review is launched in the daemon, which lists it everywhere, and
+    // followed here; a question streams on its own.
+    let launches = body.get("cmd").and_then(Value::as_str) == Some("review.start");
+    let (mut rx, _handle) = match launches {
+        true => review_stream::spawn_started_review(body),
+        false => review_stream::spawn_review_stream(body),
+    };
     let mut stdout = tokio::io::stdout();
     while let Some(event) = rx.recv().await {
         match event {

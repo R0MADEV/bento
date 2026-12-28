@@ -17,15 +17,17 @@ impl ReviewState {
         self.session_id = None;
         self.session_agent = None;
         let agents = self.review_agents();
+        // In terminals of the branch's task, as a task's agents work: the
+        // review goes on there as a conversation, a fix included.
         let mut body = json!({
-            "id": "1", "cmd": "review.run", "cwd": self.cwd, "base": self.base,
-            "context": self.context_to_send(), "agents": agents,
+            "id": "1", "cmd": "review.start", "cwd": self.cwd, "base": self.base,
+            "context": self.context_to_send(), "agents": agents, "in_terminal": true,
         });
         if let Some(branch) = &self.branch {
             body["branch"] = json!(branch);
         }
         self.context_sent();
-        self.begin_stream(body, true);
+        self.launch(body);
     }
 
     /// What a question about the review on screen sends: its run, and the
@@ -46,13 +48,15 @@ impl ReviewState {
         self.begin_stream(body, false);
     }
 
-    fn begin_stream(&mut self, body: Value, is_run: bool) {
-        // Dropping a task's handle only detaches it: the one before is ended,
-        // which closes its connection and has the daemon stop its agents.
+    pub(super) fn begin_stream(&mut self, body: Value, is_run: bool) {
+        self.begin_with(review_stream::spawn_review_stream(body), is_run);
+    }
+
+    fn begin_with(&mut self, (rx, task): (tokio::sync::mpsc::UnboundedReceiver<ReviewEvent>, tokio::task::JoinHandle<()>), is_run: bool) {
+        // Only the following ends: the review is the daemon's, and goes on.
         if let Some(previous) = self.stream_task.take() {
             previous.abort();
         }
-        let (rx, task) = review_stream::spawn_review_stream(body);
         self.stream_rx = Some(rx);
         self.stream_task = Some(task);
         self.running = true;
@@ -144,15 +148,18 @@ fn progress_of(marker: &StreamLine) -> Option<String> {
 }
 
 impl ReviewState {
-    /// Stops the review. Aborting the task drops its TcpStream, which closes
-    /// the connection, which is what the daemon reads as "cancel this run" —
-    /// so the agents are killed rather than left running for a stream nobody
-    /// is reading.
-    ///
-    /// The daemon notices on its next write, so an agent that has been silent
-    /// for a while keeps going until it says something. Better than the old
-    /// behaviour, which was to never stop at all.
+    /// Stops the review shown. The daemon owns it, so it is asked to: the
+    /// stream goes on until its agents have stopped, and ends it. A question
+    /// (which is not one of the daemon's reviews) is just no longer followed.
     pub(super) fn cancel_run(&mut self) {
+        let shown_run = self.run_id.clone().filter(|_| self.is_run_stream);
+        if let Some(id) = shown_run {
+            tokio::spawn(async move {
+                let _ = crate::request_data(json!({ "id": "1", "cmd": "review.cancel", "run_id": id })).await;
+            });
+            self.last_progress = t("parando…").into();
+            return;
+        }
         if let Some(task) = self.stream_task.take() {
             task.abort();
         }

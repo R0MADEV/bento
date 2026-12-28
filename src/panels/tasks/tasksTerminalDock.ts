@@ -1,6 +1,7 @@
 import type { Worktree } from '../../core/git/worktree'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { taskT } from './i18n'
+import { forgetTaskHub, hubForTask } from '../agents/taskHubs'
 import type { TasksPanelCtx, WorktreeHub } from './tasksPanelContext'
 
 // Right-hand dock with the selected worktree's agents hub, so the terminal
@@ -24,17 +25,9 @@ export function createTerminalDock(ctx: TasksPanelCtx, panelId: string, containe
   cs.list.classList.add('tasks-term-dock')
   const isCollapsed = (): boolean => cs.element.classList.contains('collapsed')
 
-  const hubFor = async (wt: Worktree): Promise<WorktreeHub> => {
-    const existing = ctx.worktreeTerminals.get(wt.path)
-    if (existing) return existing
-    const { createAgentsPanel } = await import('../agents/AgentsPanel')
-    // A concurrent mount may have created it while the module loaded.
-    const raced = ctx.worktreeTerminals.get(wt.path)
-    if (raced) return raced
-    const hub = createAgentsPanel(wt.path, { storageScope: `bento.agents.wt:${wt.path}`, publishToDock: false, task: wt.path })
-    ctx.worktreeTerminals.set(wt.path, hub)
-    return hub
-  }
+  // One hub per task for the whole app (taskHubs): the Review panel's dock
+  // shows the same one when a review is done in this task.
+  const hubFor = (wt: Worktree): Promise<WorktreeHub> => hubForTask(wt.path)
 
   const mount = async (): Promise<void> => {
     const wt = current
@@ -63,7 +56,7 @@ export function createTerminalDock(ctx: TasksPanelCtx, panelId: string, containe
   // The worktree is gone: end its agents too, not just their view.
   ctx.forgetTerminal = path => {
     ctx.worktreeTerminals.get(path)?.kill()
-    ctx.worktreeTerminals.delete(path)
+    forgetTaskHub(path)
     if (current?.path !== path) return
     current = null
     cs.list.replaceChildren()

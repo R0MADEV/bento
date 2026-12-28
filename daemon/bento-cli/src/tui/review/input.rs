@@ -57,9 +57,12 @@ impl ReviewState {
         match code {
             KeyCode::Left => { self.focus_left(); false }
             KeyCode::Right => { self.focus_right(); false }
-            // While one runs `r` does nothing, like `a`: a second run orphaned the first.
-            // `n` too: it makes something new in every tab, here a review.
-            KeyCode::Char('r' | 'n') if !self.running => { self.start_run(); false }
+            // On a review of the rail that did not finish, `r` launches it again.
+            KeyCode::Char('r') if self.relaunches_selected() => { self.runs_key('r'); false }
+            // Another while one runs is another review: the daemon keeps
+            // both, and gives back the same one when it is asked twice. `n`
+            // too: it makes something new in every tab, here a review.
+            KeyCode::Char('r' | 'n') => { self.start_run(); false }
             KeyCode::Char('g') => { self.agent = next_agent(&self.agent); false }
             // The extra passes only mean anything while comparing, so picking
             // one turns compare on rather than silently doing nothing.
@@ -68,6 +71,8 @@ impl ReviewState {
                 self.compare = true;
                 false
             }
+            // On the reviews' rail, to the review's terminal.
+            KeyCode::Char('t') if self.on_runs_rail() => { self.runs_key('t'); false }
             KeyCode::Char('t') => {
                 self.tertiary = next_optional_agent(self.tertiary.as_deref());
                 self.compare = true;
@@ -160,6 +165,7 @@ impl ReviewState {
             KeyCode::Char('o') => { self.request_sidebar_tab(SidebarTab::Projects); false }
             KeyCode::Char('b') => { self.request_sidebar_tab(SidebarTab::Branches); false }
             KeyCode::Char('p') => { self.request_sidebar_tab(SidebarTab::Prs); false }
+            KeyCode::Char('i') => { self.request_sidebar_tab(SidebarTab::Reviews); false }
             KeyCode::Up | KeyCode::Down | KeyCode::Enter | KeyCode::Char(' ') | KeyCode::Char('f') | KeyCode::Char('d') | KeyCode::Char('v') | KeyCode::Char('z') | KeyCode::Char('e') | KeyCode::PageUp | KeyCode::PageDown => {
                 match self.focus {
                     Focus::Sidebar => self.handle_sidebar_key(code).await,
@@ -207,6 +213,15 @@ impl ReviewState {
             return false;
         }
         match self.sidebar_tab {
+            SidebarTab::Projects if !self.browsing_folders => match code {
+                KeyCode::Up => { self.projects_selected = self.projects_selected.saturating_sub(1); false }
+                KeyCode::Down => {
+                    if self.projects_selected < self.projects.len() { self.projects_selected += 1; }
+                    false
+                }
+                KeyCode::Enter | KeyCode::Char(' ') => { self.pick_project(); false }
+                _ => false,
+            },
             SidebarTab::Projects => match code {
                 KeyCode::Up => { self.projects_selected = self.projects_selected.saturating_sub(1); false }
                 KeyCode::Down => {
@@ -286,6 +301,16 @@ impl ReviewState {
                     }
                     false
                 }
+                _ => false,
+            },
+            SidebarTab::Reviews => match code {
+                KeyCode::Up => { self.runs_selected = self.runs_selected.saturating_sub(1); false }
+                KeyCode::Down => {
+                    if self.runs_selected + 1 < self.run_rows().len() { self.runs_selected += 1; }
+                    false
+                }
+                KeyCode::Enter => { self.runs_key('\n'); false }
+                KeyCode::Char('d') => { self.runs_key('d'); false }
                 _ => false,
             },
             SidebarTab::Prs => match code {

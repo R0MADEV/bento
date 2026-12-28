@@ -11,7 +11,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: mocks.pickFolder }))
 
 import { buildReviewDataLoader, type ReviewDataLoaderState, type StatusRollupEntry } from '../../../src/panels/review/reviewDataLoader'
-import type { ReviewChangeFile, GhComment, GhPr, SidebarMode, FileTypeFilter } from '../../../src/panels/review/reviewFormat'
+import type { ReviewChangeFile, GhComment, GhPr, FileTypeFilter } from '../../../src/panels/review/reviewFormat'
 import type { CiChecks } from '../../../src/panels/review/reviewCiPopover'
 
 // A file's state as the core reads it off its patch header.
@@ -56,7 +56,6 @@ interface Data {
   currentPrNumber: number | null
   existingComments: GhComment[]
   loadingBranch: string
-  sidebarMode: SidebarMode
   openPrs: GhPr[]
   fileTypeFilter: FileTypeFilter
   totalFiles: number
@@ -96,7 +95,6 @@ function makeHarness(overrides: Partial<Data> = {}): Harness {
     currentPrNumber: null,
     existingComments: [],
     loadingBranch: '',
-    sidebarMode: 'branches',
     openPrs: [],
     fileTypeFilter: 'all',
     totalFiles: 0,
@@ -136,7 +134,6 @@ function makeHarness(overrides: Partial<Data> = {}): Harness {
     setExistingComments: v => { data.existingComments = v },
     getLoadingBranch: () => data.loadingBranch,
     setLoadingBranch: v => { data.loadingBranch = v },
-    getSidebarMode: () => data.sidebarMode,
     setOpenPrs: v => { data.openPrs = v },
     setFileTypeFilter: v => { data.fileTypeFilter = v },
     getTotalFiles: () => data.totalFiles,
@@ -555,6 +552,20 @@ describe('pickRepo', () => {
     expect(h.data.existingComments).toHaveLength(0)
     expect(h.data.totalFiles).toBe(0)
     expect(mocks.invoke).toHaveBeenCalledWith('git_default_branch', { repo: '/new/repo' })
+  })
+})
+
+describe('openRepo', () => {
+  it('opens a project picked from the list as the folder button opens one, and remembers it', async () => {
+    setup()
+    const h = makeHarness({ repoPath: '/old', totalFiles: 3 })
+    mockInvoke({ git_default_branch: 'main', git_review_branches: [], git_current_branch: '' })
+    const loader = buildReviewDataLoader(h.dom, h.state)
+    await loader.openRepo('/r/deitu')
+    expect(h.data.repoPath).toBe('/r/deitu')
+    expect(h.data.totalFiles).toBe(0)
+    expect(localStorage.getItem('bento.review.repo')).toBe('/r/deitu')
+    expect(mocks.invoke).toHaveBeenCalledWith('git_default_branch', { repo: '/r/deitu' })
   })
 })
 

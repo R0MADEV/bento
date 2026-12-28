@@ -5,7 +5,9 @@ import { reviewT } from './i18n'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { buildReviewAgentControls } from './ReviewAgentControls'
 import { buildReviewCommentBubble, buildReviewLineForm } from './ReviewCommentBubble'
-import { buildReviewSidebarLists } from './ReviewSidebarLists'
+import { buildReviewTargetPicker } from './reviewTargetPicker'
+import { buildReviewFoot, buildReviewSettings } from './reviewSidebar'
+import { renderReviewSummary } from './reviewSummary'
 import { buildCommentBar, buildEmptyState, buildReviewDrawer } from './ReviewPanelViews'
 import { buildReviewLocalState } from './reviewLocalState'
 import { buildReviewNavigation } from './reviewNavigation'
@@ -13,8 +15,11 @@ import { showReviewCiPopover, type CiChecks } from './reviewCiPopover'
 import { buildReviewDiffView } from './ReviewDiffView'
 import { buildReviewDataLoader } from './reviewDataLoader'
 import { buildReviewAiRun } from './reviewAiRun'
+import { buildReviewRunsController } from './reviewRunsController'
+import { buildReviewProjectSelect } from './reviewProject'
+import { createReviewTerminalDock } from './reviewTerminalDock'
 import { buildReviewDrawerActions } from './reviewDrawerActions'
-import type { GhComment, GhPr, SidebarMode, FileTypeFilter, ReviewChangeFile } from './reviewFormat'
+import type { GhComment, GhPr, FileTypeFilter, ReviewChangeFile } from './reviewFormat'
 import {
   describeReviewPrState,
   describeReviewNoBranchChanges,
@@ -46,7 +51,6 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   let panelVisible = true
   let existingComments: GhComment[] = []
   let loadingBranch = ''
-  let sidebarMode: SidebarMode = 'branches'
   let openPrs: GhPr[] = []
   let fileTypeFilter: FileTypeFilter = 'all'
   let totalFiles = 0
@@ -75,7 +79,6 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   const mkIconBtn = (cls: string, title: string, ic: string): HTMLButtonElement =>
     Object.assign(document.createElement('button'), { className: `review-icon-btn ${cls}`.trim(), title, innerHTML: icon(ic) })
 
-  const openBtn = mkIconBtn('', reviewT('openRepo'), 'folder')
   const refreshBtn = mkIconBtn('review-refresh-btn', reviewT('refresh'), 'refresh')
   const autoBtn = mkIconBtn('', reviewT('autoRefresh'), 'eye')
   const expandAllBtn = mkIconBtn('', reviewT('expandAll'), 'chevron-down')
@@ -83,7 +86,6 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   const treeViewBtn = mkIconBtn('', reviewT('treeView'), 'list')
   const splitViewBtn = mkIconBtn('', 'Split view', 'diff')
   const copyDiffBtn = mkIconBtn('', reviewT('copyDiff'), 'copy')
-  const aiReviewBtn = mkIconBtn('review-ai-btn', 'AI Review', 'star')
   // Re-open the last saved review for the selected branch (survives crash/reload).
   const reviewLastBtn = mkIconBtn('', 'Open last saved review', 'bookmark')
 
@@ -121,37 +123,36 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   // Fixed controls/tabs on top, scrolling branch/PR list below.
   Object.assign(cs.list.style, { overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: '0' })
 
-  // Header actions: open repo · refresh · auto-refresh · AI review.
-  cs.actions.append(openBtn, refreshBtn, autoBtn, reviewLastBtn, aiReviewBtn, reviewAgentBadge)
-
-  // Controls: base branch input + review agent selector.
-  const controls = document.createElement('div')
-  controls.className = 'review-controls'
+  // The review's settings, behind the gear as Tasks keeps its own: the base,
+  // the agents, refreshing on its own and the last review saved.
   const baseRow = document.createElement('div')
   baseRow.className = 'review-base-row'
   baseRow.append(baseLabel, branchWrap)
-  controls.append(baseRow, reviewAgentSelect, reviewCompareAgentsLabel, reviewAgentHint, reviewSecondaryRow, reviewTertiaryRow)
+  const tools = Object.assign(document.createElement('div'), { className: 'review-settings-tools' })
+  tools.append(autoBtn, reviewLastBtn, reviewAgentBadge)
+  const settings = buildReviewSettings([baseRow, reviewAgentSelect, reviewCompareAgentsLabel, reviewAgentHint, reviewSecondaryRow, reviewTertiaryRow, tools])
+  cs.actions.append(settings.button, refreshBtn)
 
-  const sidebarTabs = document.createElement('div')
-  sidebarTabs.className = 'review-sidebar-tabs'
-  const branchesTab = Object.assign(document.createElement('button'), { className: 'review-tab review-tab--active', textContent: reviewT('branches') })
-  const prsTab = Object.assign(document.createElement('button'), { className: 'review-tab', textContent: reviewT('pullRequests') })
-  sidebarTabs.append(branchesTab, prsTab)
-
-  const branchSearch = Object.assign(document.createElement('input'), {
-    className: 'review-branch-search', type: 'text', placeholder: reviewT('filterPlaceholder'),
+  // Every project's reviews, as Tasks lists the tasks: several at once, each
+  // shown (its project opened, its report, its terminal) when picked.
+  const runsController = buildReviewRunsController({
+    getRepoPath: () => repoPath,
+    showRun: run => aiRun.showRun(run),
+    showTerminal: (task, ptyId) => { void terminalDock.show(task, ptyId) },
+    openProject: project => { void openRepo(project) },
+    onGroups: groups => { foot.progress.replaceChildren(...renderReviewSummary(groups)) },
   })
-  const branchList = document.createElement('div')
-  branchList.className = 'review-branch-list'
-  const prList = document.createElement('div')
-  prList.className = 'review-pr-list hidden'
-  cs.list.append(controls, sidebarTabs, branchSearch, branchList, prList)
+  cs.list.append(settings.panel, runsController.element)
 
-  // Diff-view tools live in the sidebar footer so the detail stays free.
+  // At the foot, as Tasks: the project, what to review and the ★ that
+  // launches it, the bars; the diff's tools under them keep the detail free.
+  const projectSelect = buildReviewProjectSelect({ getRepoPath: () => repoPath, openRepo: repo => { void openRepo(repo) } })
+  const foot = buildReviewFoot({ getRepoPath: () => repoPath, pickRepo: () => { void pickRepo() }, projectSelect: projectSelect.element })
+  const aiReviewBtn = foot.launchBtn
   const viewTools = document.createElement('div')
   viewTools.className = 'review-view-tools'
   viewTools.append(expandAllBtn, collapseAllBtn, treeViewBtn, splitViewBtn, copyDiffBtn, commentNavWrap, viewedCounterEl)
-  cs.footer.append(viewTools)
+  cs.footer.append(...foot.rows, viewTools)
 
   const detail = document.createElement('div')
   detail.className = 'review-detail'
@@ -170,7 +171,9 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   detail.append(diffSearchInput, filterBar, diffView, commentBar)
   // Third column, not an overlay: the report is read against the code it is
   // about, and covering that code to show it defeats the point.
-  body.append(cs.element, cs.resizer, detail, reviewDrawer)
+  // The terminals of the task a review is done in, as the Tasks panel docks them.
+  const terminalDock = createReviewTerminalDock(body)
+  body.append(cs.element, cs.resizer, detail, reviewDrawer, terminalDock.resizer, terminalDock.element)
   root.append(body)
 
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -237,16 +240,14 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   }
   const buildCommentBubble = (c: GhComment): HTMLElement => buildReviewCommentBubble(c, commentActions)
 
-  const { renderBranchList, renderPrList, loadPrList } = buildReviewSidebarLists(
-    { branchSearch, branchList, prList, branchesTab, prsTab, branchInput, branchDropdown },
+  const { renderBranchList, renderPrList, loadPrList } = buildReviewTargetPicker(
+    { targetInput: foot.targetInput, suggestions: foot.suggestions, branchInput, branchDropdown },
     {
       repoPath: () => repoPath,
       allBranches: () => allBranches,
       selectedBranch: () => selectedBranch,
       baseBranch: () => baseBranch,
       setBaseBranch: value => { baseBranch = value; localStorage.setItem(BASE_KEY, baseBranch) },
-      sidebarMode: () => sidebarMode,
-      setSidebarModeState: mode => { sidebarMode = mode },
       openPrs: () => openPrs,
       setOpenPrs: prs => { openPrs = prs },
       currentPrNumber: () => currentPrNumber,
@@ -288,11 +289,11 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     },
   )
 
-  const { loadDiff, refreshDiff, loadExistingComments, selectBranch, submitReview, loadBranches, pickRepo, prIdentifier } = buildReviewDataLoader(
+  const { loadDiff, refreshDiff, loadExistingComments, selectBranch, submitReview, loadBranches, pickRepo, openRepo, prIdentifier } = buildReviewDataLoader(
     { filterBar, diffSearchInput, diffView, prMetaEl, prBodyEl, discussionEl, commentBar, branchInput, viewedCounterEl, commentNavWrap, commentInput, approveBtn, requestChangesBtn },
     {
       getRepoPath: () => repoPath,
-      setRepoPath: v => { repoPath = v },
+      setRepoPath: v => { repoPath = v; foot.updateRepo(); void runsController.refresh(); void projectSelect.refresh() },
       getBaseBranch: () => baseBranch,
       setBaseBranch: v => { baseBranch = v },
       getSelectedBranch: () => selectedBranch,
@@ -306,7 +307,6 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
       setExistingComments: v => { existingComments = v },
       getLoadingBranch: () => loadingBranch,
       setLoadingBranch: v => { loadingBranch = v },
-      getSidebarMode: () => sidebarMode,
       setOpenPrs: v => { openPrs = v },
       setFileTypeFilter: v => { fileTypeFilter = v },
       getTotalFiles: () => totalFiles,
@@ -386,12 +386,11 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     if (on && panelVisible) intervalId = setInterval(() => { if (selectedBranch) void refreshDiff() }, 5000)
   }
 
-  openBtn.addEventListener('click', pickRepo)
   emptyOpenBtn.addEventListener('click', pickRepo)
   refreshBtn.addEventListener('click', () => { loadBranches(); if (selectedBranch) loadDiff() })
   autoBtn.addEventListener('click', () => setAutoRefresh(!autoRefresh))
 
-  const { handleAiReviewClick } = buildReviewAiRun(
+  const aiRun = buildReviewAiRun(
     { aiReviewBtn, reviewCompareAgentsToggle, reviewDrawer, reviewDrawerMeta, reviewDrawerBody, diffView },
     {
       getRepoPath: () => repoPath,
@@ -403,23 +402,34 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
       getCurrentPrBody: () => currentPrBody,
       selectedReviewAgents,
       showReviewDrawer,
+      onStarted: runId => { void runsController.select(runId) },
+      showTerminal: (task, ptyId) => { void terminalDock.show(task, ptyId) },
+      showTerminalReport: report => terminalDock.showReport(report),
       mkIconBtn,
     },
   )
-  aiReviewBtn.addEventListener('click', handleAiReviewClick)
+  aiReviewBtn.addEventListener('click', () => { void aiRun.handleAiReviewClick() })
 
   // ── Init ──────────────────────────────────────────────────────────────────
-  if (repoPath) {
+  // Outside a repository (the home folder, say) Review starts on the project
+  // picked last, or the first registered, as Tasks does.
+  const openedOn = repoPath
+  if (!openedOn) showNoRepo()
+  void projectSelect.start().then(repo => {
+    if (!repo || repo !== openedOn) return
     diffView.replaceChildren(Object.assign(document.createElement('div'), { className: 'review-no-changes', textContent: reviewT('selectBranch') }))
-    loadBranches()
-  } else {
-    showNoRepo()
-  }
+    void loadBranches()
+  })
 
   return {
     element: root,
     dispose: () => {
       if (intervalId) clearInterval(intervalId)
+      // Leaving the panel leaves the reviews running in the daemon.
+      aiRun.dispose()
+      runsController.dispose()
+      projectSelect.dispose()
+      terminalDock.dispose()
       document.removeEventListener('keydown', onKeydown)
     },
     onVisibilityChange: (visible: boolean) => {

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(async () => null as unknown) }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
+// The list of reviews listens for the daemon's; nothing is said here.
+vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }))
 import { makeLocalStorage } from '../../helpers/localStorage'
 import { createReviewPanel, describeReviewNoBranchChanges, describeReviewPrState, filterReviewPrs } from '../../../src/panels/review/ReviewPanel'
 
@@ -89,20 +91,29 @@ describe('ReviewPanel', () => {
     expect(element.querySelector('.review-comment-bar')?.classList.contains('hidden')).toBe(true)
   })
 
-  it('renders branch search input in sidebar', () => {
+  it('has the sidebar of Tasks: settings and refresh on top, a filter, the reviews, and at the foot the project, what to review and the launch', () => {
     setup()
     const { element } = createReviewPanel()
-    expect(element.querySelector('.review-branch-search')).not.toBeNull()
+    expect(element.querySelector('.review-settings-btn')).not.toBeNull()
+    expect(element.querySelector('.review-refresh-btn')).not.toBeNull()
+    expect(element.querySelector<HTMLInputElement>('.review-runs-panel .tasks-filter-input')?.placeholder).toBe('Filter reviews…')
+    expect(element.querySelector('.review-target-input')).not.toBeNull()
+    expect(element.querySelector('.review-launch-btn')).not.toBeNull()
+    expect(element.querySelector('.tasks-progress')).not.toBeNull()
+    // The branches and PRs are suggested at the foot, not listed in tabs.
+    expect(element.querySelector('.review-tab')).toBeNull()
+    expect(element.querySelector('.review-branch-list')).toBeNull()
   })
 
-  it('hides branches when PRs tab is selected', () => {
+  it('keeps the review settings behind the settings button', () => {
     setup()
     const { element } = createReviewPanel()
-    element.querySelectorAll<HTMLButtonElement>('.review-tab')[1]?.click()
-
-    expect(element.querySelector('.review-branch-list')?.classList.contains('hidden')).toBe(true)
-    expect(element.querySelector('.review-pr-list')?.classList.contains('hidden')).toBe(false)
-    expect(element.querySelector('.review-branch-search')?.classList.contains('hidden')).toBe(false)
+    const settings = element.querySelector<HTMLElement>('.review-settings')!
+    expect(settings.classList.contains('hidden')).toBe(true)
+    expect(settings.querySelector('.review-agent-select')).not.toBeNull()
+    expect(settings.querySelector('.review-branch-input')).not.toBeNull()
+    element.querySelector<HTMLButtonElement>('.review-settings-btn')!.click()
+    expect(settings.classList.contains('hidden')).toBe(false)
   })
 
   it('shows the fixed review agent badge', () => {

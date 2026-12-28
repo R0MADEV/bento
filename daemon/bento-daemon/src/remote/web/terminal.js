@@ -199,6 +199,9 @@ function attach(id,title){
   connect(id);
 }
 
+// Set when the terminal was opened from the reviews (`review-runs.js`).
+let backToReview=false;
+
 function goBack(){
   const bar=document.getElementById('tsearch');
   if(bar)bar.style.display='none';
@@ -209,6 +212,11 @@ function goBack(){
   if(term){term.dispose();term=null}
   document.getElementById('view').style.display='none';
   document.getElementById('tabbar').style.display='flex';
+  if(backToReview){
+    backToReview=false;
+    switchTab('review');
+    return;
+  }
   document.getElementById('page-terminals').style.display='flex';
   const nb=document.getElementById('newbtn');
   nb.textContent='+ Nueva terminal';nb.disabled=false;

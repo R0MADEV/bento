@@ -1,3 +1,4 @@
+import { taskHubs } from '../agents/taskHubs'
 import type { Worktree } from '../../core/git/worktree'
 import type { AppSettings } from '../../ports/AppSettingsRepository'
 import { TauriAppSettingsRepository } from '../../adapters/TauriAppSettingsRepository'
@@ -118,7 +119,8 @@ export function createTasksPanelCtx(panelId: string): TasksPanelCtx {
     upstreamStatusMap: new Map(),
     factsMap: new Map(),
     diffRefreshInterval: null,
-    worktreeTerminals: new Map(),
+    // The app's, shared with the Review panel's dock.
+    worktreeTerminals: taskHubs(),
 
     detailCleanup: () => {},
     detailPause: () => {},

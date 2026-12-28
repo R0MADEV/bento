@@ -310,6 +310,7 @@ impl ReviewState {
             SidebarTab::Projects => self.projects_selected,
             SidebarTab::Branches => self.branches_selected,
             SidebarTab::Prs => self.prs_selected,
+            SidebarTab::Reviews => self.runs_selected,
         };
         let last = self.sidebar_len().saturating_sub(1);
         self.select_sidebar(current.saturating_add_signed(delta as isize).min(last));
@@ -411,9 +412,11 @@ impl ReviewState {
     /// handler needs it to reject clicks past the end of the list.
     pub(in crate::tui) fn sidebar_len(&self) -> usize {
         match self.sidebar_tab {
-            SidebarTab::Projects => self.browse_dirs.len(),
+            SidebarTab::Projects if self.browsing_folders => self.browse_dirs.len(),
+            SidebarTab::Projects => self.projects.len() + 1,
             SidebarTab::Branches => self.visible_branches().len(),
             SidebarTab::Prs => self.prs.len(),
+            SidebarTab::Reviews => self.run_rows().len(),
         }
     }
 
@@ -439,6 +442,7 @@ impl ReviewState {
             SidebarTab::Projects => self.projects_selected = index,
             SidebarTab::Branches => self.branches_selected = index,
             SidebarTab::Prs => self.prs_selected = index,
+            SidebarTab::Reviews => self.runs_selected = index,
         }
     }
 

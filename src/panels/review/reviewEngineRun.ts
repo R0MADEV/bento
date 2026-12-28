@@ -80,13 +80,15 @@ export class ReviewRunCollector {
 }
 
 /**
- * Runs a review on the engine and resolves with the runs it produced. The
- * returned `cancel` stops the agents themselves, not just this listener.
+ * Follows a review the daemon runs, from its first line, and resolves with the
+ * runs it produced once the following ends. `leave` stops only the following
+ * (the review carries on in the daemon); `cancel` stops the review itself, its
+ * agents included.
  */
-export function runReviewOnEngine(
-  args: { id: string; cwd: string; base: string; branch: string | null; agents: AgentType[]; context: string },
+export function followReviewOnEngine(
+  args: { runId: string; agents: AgentType[] },
   callbacks: ReviewEngineCallbacks,
-): { done: Promise<MultiAgentReviewRun[]>; cancel: () => void } {
+): { done: Promise<MultiAgentReviewRun[]>; cancel: () => void; leave: () => void } {
   const collector = new ReviewRunCollector()
   const verifier = args.agents.at(-1) ?? args.agents[0]
   let stageAgent: AgentType = args.agents[0]
@@ -94,7 +96,7 @@ export function runReviewOnEngine(
 
   const done = new Promise<MultiAgentReviewRun[]>(resolve => {
     const on = async <T>(kind: string, handler: (payload: T) => void): Promise<void> => {
-      unlisteners.push(await listen<T>(`review://${kind}:${args.id}`, event => handler(event.payload)))
+      unlisteners.push(await listen<T>(`review://${kind}:${args.runId}`, event => handler(event.payload)))
     }
     const finish = (): void => {
       collector.close()
@@ -131,19 +133,16 @@ export function runReviewOnEngine(
         on<Record<string, never>>('done', finish),
       ])
 
-      await invoke('review_run', {
-        id: args.id,
-        cwd: args.cwd,
-        base: args.base,
-        branch: args.branch,
-        agents: args.agents,
-        context: args.context,
-      }).catch((error: unknown) => {
+      await invoke('review_follow', { id: args.runId }).catch((error: unknown) => {
         collector.fail(error instanceof Error ? error.message : String(error), stageAgent)
         finish()
       })
     })()
   })
 
-  return { done, cancel: () => { void invoke('review_cancel', { id: args.id }) } }
+  return {
+    done,
+    cancel: () => { void invoke('review_cancel', { id: args.runId }) },
+    leave: () => { void invoke('review_unfollow', { id: args.runId }) },
+  }
 }

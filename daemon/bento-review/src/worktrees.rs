@@ -28,9 +28,21 @@ pub fn parse_worktrees(raw: &str) -> Vec<WorktreeInfo> {
     let mut worktrees = Vec::new();
     for (index, block) in normalized.trim().split("\n\n").enumerate() {
         let Some(worktree) = parse_block(index, block) else { continue };
+        // A review's read-only checkout, alive while it lasts: the daemon's,
+        // never a task of anyone's.
+        if is_review_checkout(&worktree.path) {
+            continue;
+        }
         worktrees.push(worktree);
     }
     worktrees
+}
+
+/// Whether `path` is one of the checkouts a review reads from
+/// (`worktree::prepare_branch_context`), named so wherever the temp folder is.
+fn is_review_checkout(path: &str) -> bool {
+    let name = std::path::Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or("");
+    name.starts_with("bento-review-context-")
 }
 
 /// One porcelain block; none for a bare repository or one missing its path
@@ -107,6 +119,16 @@ mod tests {
     use super::*;
 
     const PORCELAIN: &str = "worktree /repo\nHEAD abc123\nbranch refs/heads/main\n\nworktree /repo/tarea\nHEAD def456\nbranch refs/heads/feat/x\n\n";
+
+    /// A review's read-only checkout is a worktree of the repo while the
+    /// review lasts: it showed in Tasks as a task "(sin rama)".
+    #[test]
+    fn a_review_s_own_checkout_is_not_a_task() {
+        let raw = "worktree /repo\nHEAD a\nbranch refs/heads/main\n\nworktree /private/var/folders/x/T/bento-review-context-3818f7cf-18f5-40869-1\nHEAD b\ndetached\n\n";
+        let listed = parse_worktrees(raw);
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!(listed[0].path, "/repo");
+    }
 
     #[test]
     fn reads_each_worktree_with_its_branch() {

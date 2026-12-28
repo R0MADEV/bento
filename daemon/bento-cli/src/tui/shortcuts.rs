@@ -93,7 +93,11 @@ const JIRA: Sheet = &[
 ];
 
 const REVIEW: Sheet = &[
-    (n_("Moverse"), &[("← →", n_("raíl, ficheros e informe")), ("↑ ↓", n_("elegir")), ("o b p", n_("repos, ramas o PRs")), (n_("F3 o /"), n_("buscar"))]),
+    (n_("Moverse"), &[("← →", n_("raíl, ficheros e informe")), ("↑ ↓", n_("elegir")), ("o b p", n_("repos, ramas o PRs")), ("i", n_("las reviews en marcha y recientes")), (n_("F3 o /"), n_("buscar"))]),
+    (
+        n_("En la lista de reviews"),
+        &[("↵", n_("su terminal si sigue; si no, su informe")), ("t", n_("ir a su terminal, para hablar con el agente")), ("d", n_("parar la que corre o quitar la terminada")), ("r", n_("relanzar la fallida, parada o interrumpida"))],
+    ),
     (
         n_("Ficheros"),
         &[
@@ -113,7 +117,7 @@ const REVIEW: Sheet = &[
     (
         n_("Review"),
         &[
-            (n_("r o n"), n_("lanzar una AI Review nueva")),
+            (n_("r o n"), n_("abrir una AI Review en una terminal de su tarea")),
             ("c", n_("parar mientras corre; si no, el contexto")),
             ("a", n_("preguntar a la review")),
             ("h", n_("historial de reviews")),
@@ -213,6 +217,14 @@ mod tests {
         }
     }
 
+    /// Several reviews run at once now, listed like the tasks.
+    #[test]
+    fn the_sheet_of_the_review_says_how_to_reach_and_handle_its_reviews() {
+        for (key, does) in [("i", "reviews en marcha"), ("↵", "su terminal"), ("t", "hablar con el agente"), ("d", "parar la que corre"), ("r", "relanzar")] {
+            assert!(says(Place::Review, key, does), "{key} {does}");
+        }
+    }
+
     #[test]
     fn the_sheet_of_the_notes_has_writing_them() {
         for (key, does) in [("n", "nueva nota"), ("e", "editar"), ("d", "eliminar"), ("/", "buscar")] {
@@ -252,7 +264,7 @@ mod tests {
     /// makes something new, `u` rereads, `d` removes, `/` looks for.
     #[test]
     fn the_same_letter_does_the_same_in_every_tab() {
-        let meanings: [(&str, &[&str]); 4] = [("n", &["nuev"]), ("u", &["actualizar"]), ("d", &["eliminar", "borrar"]), ("/", &["buscar", "filtrar"])];
+        let meanings: [(&str, &[&str]); 4] = [("n", &["nuev"]), ("u", &["actualizar"]), ("d", &["eliminar", "borrar", "quitar"]), ("/", &["buscar", "filtrar"])];
         for place in PLACES {
             for (key, words) in meanings {
                 for does in doing(place, key) {

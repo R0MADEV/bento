@@ -87,6 +87,12 @@ impl ReviewState {
         // A conversation is read from its last answer, a report from its top.
         let has_conversation = bento_review::checkpoints::has_conversation(&self.output);
         self.scroll = if has_conversation { crate::tui::drawer::FOLLOW } else { 0 };
+        // What was being followed is no longer what is shown: its lines
+        // went on landing in this review's report.
+        if let Some(task) = self.stream_task.take() {
+            task.abort();
+        }
+        self.stream_rx = None;
         self.running = false;
         self.shows_review = true;
         self.last_progress.clear();

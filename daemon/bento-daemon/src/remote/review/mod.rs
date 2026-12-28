@@ -4,10 +4,12 @@ mod diff;
 mod file_filter;
 mod file_tree;
 mod filing;
+pub(crate) mod runs;
 mod sse;
 mod threads;
 
 pub use ask::ask_handler;
+pub(crate) use runs as review_runs_http;
 pub use diff::{diff_lines_handler, diff_split_handler, pr_diff_lines_handler};
 pub use file_filter::file_filter_handler;
 pub use file_tree::file_tree_handler;
@@ -61,6 +63,8 @@ pub struct ReviewQuery {
     pub branch: Option<String>,
     pub context: Option<String>,
     pub agents: Option<String>,
+    /// Done by agents in terminals of the branch's task (`review_runs`).
+    pub terminal: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -155,11 +159,19 @@ pub async fn review_handler(
 /// billable: leaving them running for a stream nobody reads is what made "c"
 /// in the CLI say "cancelado" while the work carried on.
 pub(crate) async fn run_review(cwd: String, base: String, branch: Option<String>, context: Option<String>, agents_raw: String, tx: tokio::sync::mpsc::Sender<String>) {
-    use bento_review::engine::{run_review_cancellable as engine_run, Agents, ReviewEvent, ReviewRequest};
-
     // The run is named and filed here, for every client: they used to make
     // up its id and save the document themselves, each its own way.
-    let run_id = bento_review::checkpoints::new_run_id();
+    let spec = crate::review_runs::Spec { cwd, base, branch, context, agents: agents_raw, in_terminal: false };
+    run_review_as(bento_review::checkpoints::new_run_id(), spec, bento_review::engine::CancelToken::default(), tx).await;
+}
+
+/// Runs the review `spec` asks for under `run_id`, stopping when `cancel`
+/// says so or `tx` is no longer read. The daemon's own reviews
+/// (`review_runs`) are always read, so only `cancel` stops them.
+pub(crate) async fn run_review_as(run_id: String, spec: crate::review_runs::Spec, cancel: bento_review::engine::CancelToken, tx: tokio::sync::mpsc::Sender<String>) {
+    use bento_review::engine::{run_review_cancellable as engine_run, Agents, ReviewEvent, ReviewRequest};
+
+    let crate::review_runs::Spec { cwd, base, branch, context, agents: agents_raw, .. } = spec;
     let filing = filing::Filing { cwd: cwd.clone(), base: base.clone(), branch: branch.clone(), run_id: run_id.clone() };
     let context = bento_review::author_context::for_run(&cwd, branch.as_deref(), context);
     let request = ReviewRequest {
@@ -169,7 +181,6 @@ pub(crate) async fn run_review(cwd: String, base: String, branch: Option<String>
         agents: bento_review::engine::parse_agents(&agents_raw),
     };
     let (event_tx, event_rx) = tokio::sync::mpsc::channel::<ReviewEvent>(64);
-    let cancel = bento_review::engine::CancelToken::default();
     let on_disconnect = cancel.clone();
     let _ = tx.send(bento_review::stream::run_line(&run_id)).await;
     let forwarding = tokio::spawn(filing::forward(event_rx, tx, on_disconnect, move |document, session| filing.file(document, session)));

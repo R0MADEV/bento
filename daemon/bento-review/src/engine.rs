@@ -244,6 +244,19 @@ fn prompt_files(diff: &str) -> Vec<ReviewPromptFile> {
     files
 }
 
+/// The review's prompt for an agent that does it in a terminal: the same
+/// one a stage gets, over the whole diff. It reads the code with its own
+/// tools, lexis among them, so no context is gathered for it beforehand.
+pub fn prompt_for(cwd: &str, base: &str, branch: Option<&str>, context: &str) -> Result<String, String> {
+    let diff = review_diff(cwd, base, branch)?;
+    if diff.trim().is_empty() {
+        return Err("no hay cambios que revisar".into());
+    }
+    let mut input = ReviewPromptInput::new(cwd, base, &diff, context);
+    input.files = prompt_files(&diff);
+    Ok(build_review_prompt(&input))
+}
+
 /// What to ask lexis about: the paths the diff touches. Asking about the
 /// diff itself would blow past any sane query length and match nothing.
 /// Unique per run, so two reviews at once do not overwrite each other's

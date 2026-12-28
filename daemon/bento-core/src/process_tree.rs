@@ -3,6 +3,17 @@
 
 use sysinfo::{Pid, System};
 
+/// Every process running now, by id.
+pub fn running_pids() -> std::collections::HashSet<u32> {
+    let mut system = System::new();
+    system.refresh_processes();
+    let mut pids = std::collections::HashSet::new();
+    for pid in system.processes().keys() {
+        pids.insert(pid.as_u32());
+    }
+    pids
+}
+
 #[cfg(unix)]
 pub(crate) fn terminate_process_tree(root: u32) {
     let session = Pid::from_u32(root);

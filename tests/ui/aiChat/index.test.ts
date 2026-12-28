@@ -133,6 +133,27 @@ describe('AI chat agent follow-ups', () => {
     root.remove()
   })
 
+  it('keeps a finished review ready to ask about without popping the chat open', async () => {
+    // Every finished review opened the floating chat over the panel by itself.
+    const memoryRepo = { list: vi.fn(async () => []) } as unknown as MemoryRepository
+    const root = createAiChat(memoryRepo)
+    document.body.appendChild(root)
+    window.dispatchEvent(new CustomEvent(AI_ASK_EVENT, { detail: {
+      text: '',
+      quiet: true,
+      projectPath: '/tmp/review-project',
+      agentType: 'claude',
+      conversationKey: 'tech-review:/tmp/review-project:feat/quiet',
+      conversationTitle: 'review-project · feat/quiet',
+      conversationBranch: 'feat/quiet',
+      inject: { role: 'assistant', content: 'Quiet review' },
+    } }))
+    await vi.waitFor(() => expect(root.querySelector('.ai-thread')?.textContent).toContain('Quiet review'), { timeout: 3_000 })
+    expect(root.querySelector('.ai-modal')?.classList.contains('hidden')).toBe(true)
+    expect(root.classList.contains('open')).toBe(false)
+    root.remove()
+  })
+
   it('says why the daemon could not answer', async () => {
     const memoryRepo = { list: vi.fn(async () => []) } as unknown as MemoryRepository
     const root = createAiChat(memoryRepo)

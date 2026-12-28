@@ -25,6 +25,8 @@ export interface AiAskDetail {
   conversationBranch?: string
   /** The saved review the conversation asks about (`review.ask`). */
   conversationRunId?: string
+  /** Prepares the conversation without opening the chat: it opens when asked. */
+  quiet?: boolean
 }
 
 // Opens the chat with the text preloaded; autoSend=true sends it directly.
@@ -48,11 +50,13 @@ export interface ReviewConversation {
   runId?: string
 }
 
-// Opens the chat on a review, so its follow-up questions go to the daemon
-// about that review (`review.ask`).
-export function askAboutReview(review: ReviewConversation): void {
+// Puts a review in the chat, so its follow-up questions go to the daemon
+// about that review (`review.ask`). With `open: false` the chat stays closed
+// until the person opens it: a finished review popped it over the panel.
+export function askAboutReview(review: ReviewConversation, { open = true }: { open?: boolean } = {}): void {
   window.dispatchEvent(new CustomEvent<AiAskDetail>(AI_ASK_EVENT, { detail: {
     text: '',
+    quiet: !open,
     inject: { role: 'assistant', content: review.content },
     projectPath: review.repoPath,
     agentType: review.agent,

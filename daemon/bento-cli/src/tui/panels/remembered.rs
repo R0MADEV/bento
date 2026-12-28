@@ -1,4 +1,4 @@
-//! The row last picked on the Docker and Notes tabs, kept in `~/.bento` so a
+//! The row last picked on the Docker and Notes tabs (and Review's project), kept in `~/.bento` so a
 //! new `bento` opens on it, as switching tabs already did within one run.
 
 use std::collections::BTreeMap;
@@ -29,12 +29,12 @@ pub(in crate::tui::panels) fn pick_in(path: &Path, tab: &str, key: &str) -> Resu
     bento_core::atomic::write(path, &serde_json::to_string(&picked).map_err(|e| e.to_string())?)
 }
 
-pub(in crate::tui::panels) fn picked(tab: &str) -> Option<String> {
+pub(in crate::tui) fn picked(tab: &str) -> Option<String> {
     picked_in(&file()?, tab)
 }
 
 /// Best effort: a pick not kept only means the next run opens on the first.
-pub(in crate::tui::panels) fn pick(tab: &str, key: &str) {
+pub(in crate::tui) fn pick(tab: &str, key: &str) {
     if let Some(path) = file() {
         let _ = pick_in(&path, tab, key);
     }

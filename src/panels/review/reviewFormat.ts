@@ -27,7 +27,6 @@ export interface GhPr {
   mergedAt?: string | null
 }
 
-export type SidebarMode = 'branches' | 'prs'
 // The filters over a review's files, as the core names them (`bento_review::file_filter`).
 export type { FileFilter as FileTypeFilter } from '../../generated/bindings/FileFilter'
 

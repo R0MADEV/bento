@@ -336,6 +336,8 @@ export function createAiChat(): HTMLElement {
         renderThread()
         persistHistory()
       }
+      // Ready for when the person opens it, not opened over what they read.
+      if (detail.quiet) return
       open()
       input.value = detail.text
       input.dispatchEvent(new Event('input')) // recalculates the textarea height

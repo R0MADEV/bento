@@ -560,10 +560,16 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                     // A heartbeat while auto is on: without it, the
                     // loop sleeps until the next key and never rereads.
                     _ = tokio::time::sleep(std::time::Duration::from_millis(500)), if review.auto_refresh() => {}
-                    Some(update) = review.next_update() => match update {
-                        review::ReviewUpdate::Stream(event) => review.handle_stream_event(event),
-                        review::ReviewUpdate::Work(fetched) => review.apply_fetched(fetched),
-                    },
+                    Some(update) = review.next_update() => {
+                        match update {
+                            review::ReviewUpdate::Stream(event) => review.handle_stream_event(event),
+                            review::ReviewUpdate::Work(fetched) => review.apply_fetched(fetched),
+                        }
+                        // A review opened in a terminal is followed there, in its task.
+                        if let Some((task, pty)) = review.take_terminal_wanted() {
+                            mode = switch::to_task_terminal((&task, &pty), &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await;
+                        }
+                    }
                 }
             }
             Mode::Panel(panel) => {

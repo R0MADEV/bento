@@ -81,9 +81,12 @@ pub fn line_of(event: &crate::engine::ReviewEvent) -> String {
         ReviewEvent::Session { agent, id } => format!("[SESSION:{agent}:{id}]"),
         ReviewEvent::Error(message) => format!("[ERROR] {message}"),
         ReviewEvent::Document(document) => format!("[DOCUMENT]\n{document}"),
-        ReviewEvent::Done => "[DONE]".to_string(),
+        ReviewEvent::Done => DONE.to_string(),
     }
 }
+
+/// The line that ends a stream: the review or the answer is complete.
+pub const DONE: &str = "[DONE]";
 
 /// The line that names the run, first of its stream.
 pub fn run_line(id: &str) -> String {

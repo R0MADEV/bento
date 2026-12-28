@@ -205,3 +205,25 @@
 .file-dir{padding:6px 16px;font-size:11px;font-family:Menlo,Monaco,monospace;color:var(--dim);background:var(--s);border-bottom:1px solid var(--b);position:sticky;top:0}
 .file-in-tree{padding-left:28px}
 .pr-diff-bar{display:flex;justify-content:flex-end;padding:6px 12px;border-bottom:1px solid var(--b);flex-shrink:0}
+/* The daemon's reviews by project, as Tasks: a head per project, folding its rows; the followed one marked. */
+#rv-runs{flex-direction:column;gap:6px;padding:8px 16px;border-bottom:1px solid var(--b);flex-shrink:0;max-height:40vh;overflow-y:auto}
+.rv-run{display:flex;align-items:center;gap:8px;background:var(--s2);border:1px solid var(--b);border-radius:10px;padding:8px 10px;cursor:pointer}
+.rv-run.active{border-color:var(--a);background:color-mix(in srgb,var(--a) 12%,transparent)}
+.rv-run-info{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.rv-run-title{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-run-meta{color:var(--dim);font-size:11px}
+.rv-run-activity{margin-left:6px}
+.rv-run-activity.activity-working{color:var(--ag)}
+.rv-run-activity.activity-waiting{color:var(--a)}
+.rv-run-folder{color:var(--dim);font-size:11px;font-family:Menlo,Monaco,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-group{display:flex;align-items:center;gap:8px;padding:6px 2px 2px;cursor:pointer;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.rv-group-caret{color:var(--dim);width:10px}
+.rv-group-name{flex:1}
+.rv-group-count{color:var(--dim);font-size:11px;background:var(--b);border-radius:10px;padding:1px 8px}
+.rv-run-error{color:var(--re);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-run-state{font-size:11px;padding:2px 8px;border-radius:10px;background:var(--b);white-space:nowrap}
+.rv-run-state.state-running,.rv-run-state.state-queued{color:var(--a)}
+.rv-run-state.state-done{color:var(--ag)}
+.rv-run-state.state-failed,.rv-run-state.state-interrupted{color:var(--re)}
+.rv-run-acts{display:flex;gap:4px}
+.rv-run-act{background:none;border:1px solid var(--b);border-radius:8px;color:var(--fg);font-size:11px;padding:4px 8px;cursor:pointer}

@@ -58,13 +58,13 @@ describe('reopening a saved review', () => {
     expect(dom.reviewDrawerBody.textContent).toContain('Hallazgos')
   })
 
-  it('opens the follow-up chat on that saved run', async () => {
+  it('readies the follow-up chat on that saved run without popping it open', async () => {
     const { actions } = setup()
 
     await actions.openSavedReview()
 
     expect(mocks.askAboutReview).toHaveBeenCalledWith(expect.objectContaining({
       content: '# Hallazgos', repoPath: '/repo', branch: 'feat/x', runId: 'run-5',
-    }))
+    }), { open: false })
   })
 })

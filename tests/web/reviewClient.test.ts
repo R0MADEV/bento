@@ -14,6 +14,8 @@ interface ReviewClient {
   reviewSessionId: string | null
   q: string
   leaveRunningWork: () => void
+  loadProjects: () => Promise<void>
+  onProjectChange: () => void
 }
 
 function load(): ReviewClient {
@@ -113,63 +115,6 @@ describe('the agents the phone runs', () => {
     // The tertiary stays at "": without filtering it out, a review would be
     // requested from an agent that does not exist.
     expect(client.selectedAgents()).toEqual(['claude', 'codex'])
-  })
-})
-
-describe('the review stream, already typed by the daemon', () => {
-  // The daemon sends each line as the core's `StreamLine`: {kind, value}.
-  function startWithStream(base = 'main') {
-    const client = loadRun() as unknown as {
-      startReview: () => void
-      reviewRunId: string | null
-      reviewSessionId: string | null
-      reviewSessionAgent: string | null
-    }
-    document.body.insertAdjacentHTML('beforeend', `
-      <input id="rv-base" value="${base}"><input id="rv-branch" value=""><textarea id="rv-context"></textarea>
-      <div id="rv-output"></div><div id="rv-progress"></div><div id="rv-progress-status"></div>
-      <div id="rv-progress-meta"></div><div id="rv-progress-stream"></div><div id="rv-progress-toggle"></div>
-      <button id="rv-start"></button><button id="rv-stop"></button>`)
-    vi.stubGlobal('cwd', () => '/repo')
-    vi.stubGlobal('hideChat', vi.fn())
-    vi.stubGlobal('showChat', vi.fn())
-    vi.stubGlobal('mdToHtml', (text: string) => `<p>${text}</p>`)
-    vi.stubGlobal('appendPinned', (_el: HTMLElement, render: () => void) => render())
-    let source: { onmessage: (e: { data: string }) => void } | null = null
-    const urls: string[] = []
-    vi.stubGlobal('EventSource', class { onmessage = () => {}; onerror = () => {}; constructor(url: string) { urls.push(url); source = this as never } close() {} })
-    client.startReview()
-    const send = (event: object) => source!.onmessage({ data: JSON.stringify(event) })
-    return { client, send, urls }
-  }
-
-  it("without a base it lets the daemon compare against the repo's, without making up main", () => {
-    const { urls } = startWithStream('')
-    expect(urls[0]).not.toContain('base=main')
-  })
-
-  it('keeps the run and session the daemon names', () => {
-    const { client, send } = startWithStream()
-    send({ kind: 'run', value: 'run-7' })
-    send({ kind: 'session', value: { agent: 'claude', id: 's-1' } })
-    expect(client.reviewRunId).toBe('run-7')
-    expect(client.reviewSessionAgent).toBe('claude')
-    expect(client.reviewSessionId).toBe('s-1')
-  })
-
-  it("renders the engine's document, not loose text", () => {
-    const { send } = startWithStream()
-    send({ kind: 'batch', value: { index: 1, total: 1, agent: 'claude', label: 'Agente 1/1 (claude)' } })
-    send({ kind: 'text', value: 'parcial' })
-    send({ kind: 'document', value: '# Informe' })
-    send({ kind: 'done' })
-    expect(document.getElementById('rv-output')?.innerHTML).toBe('<p># Informe</p>')
-  })
-
-  it('shows the error the daemon sends', () => {
-    const { send } = startWithStream()
-    send({ kind: 'error', value: 'sin red' })
-    expect(document.getElementById('rv-output')?.textContent).toBe('sin red')
   })
 })
 
@@ -547,11 +492,14 @@ describe('the phone two-column diff', () => {
   })
 
   // Picking another project left the running review streaming over the new
-  // one's report, and its questions went to the old run.
-  it('stops the running review and question when another project is picked', () => {
+  // one's report, and its questions went to the old run. Only the following
+  // stops: the review is the daemon's and goes on.
+  it('stops following the review and question when another project is picked', () => {
     const client = load()
     const stopReview = vi.fn()
+    const stopFollowing = vi.fn()
     vi.stubGlobal('stopReview', stopReview)
+    vi.stubGlobal('stopFollowing', stopFollowing)
     const review = { close: vi.fn() }
     const question = { close: vi.fn() }
     const globals = globalThis as unknown as { reviewSse: unknown; askSse: unknown }
@@ -560,8 +508,55 @@ describe('the phone two-column diff', () => {
 
     client.leaveRunningWork()
 
-    expect(stopReview).toHaveBeenCalledOnce()
+    expect(stopFollowing).toHaveBeenCalledOnce()
+    expect(stopReview).not.toHaveBeenCalled()
     expect(question.close).toHaveBeenCalledOnce()
     expect(globals.askSse).toBeNull()
+  })
+
+  describe('the project to review', () => {
+    // It listed the folders of the open terminals; Tasks lists the projects
+    // registered in the core, and Review now offers the same ones.
+    const projects = [
+      { repo: '/r/deitu', name: 'deitu', tasks: [] },
+      { repo: '/r/ivozprovider', name: 'ivozprovider', tasks: [] },
+    ]
+
+    beforeEach(() => {
+      vi.stubGlobal('localStorage', (() => {
+        const kept = new Map<string, string>()
+        return { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value) }, removeItem: (key: string) => { kept.delete(key) } }
+      })())
+      document.body.innerHTML = '<select id="rv-project"></select><input id="rv-base"><input id="rv-files-base">'
+    })
+
+    it('offers the projects Tasks lists', async () => {
+      const client = load()
+      const spy = fetchSpy({ json: () => Promise.resolve(projects) })
+      await client.loadProjects()
+      expect(spy).toHaveBeenCalledWith('/api/tasks?token=t')
+      const options = [...(document.getElementById('rv-project') as HTMLSelectElement).options].map(option => [option.value, option.textContent])
+      expect(options).toEqual([['/r/deitu', 'deitu'], ['/r/ivozprovider', 'ivozprovider']])
+    })
+
+    it('starts on the project picked last', async () => {
+      const client = load()
+      localStorage.setItem('bento.review.project', '/r/ivozprovider')
+      fetchSpy({ json: () => Promise.resolve(projects) })
+      await client.loadProjects()
+      expect((document.getElementById('rv-project') as HTMLSelectElement).value).toBe('/r/ivozprovider')
+    })
+
+    it('remembers the project picked', () => {
+      const client = load()
+      vi.stubGlobal('loadBranches', vi.fn())
+      fetchSpy({ json: () => Promise.resolve('main') })
+      const select = document.getElementById('rv-project') as HTMLSelectElement
+      select.innerHTML = '<option value="/r/deitu">deitu</option>'
+      select.value = '/r/deitu'
+      // The rest of the screen is not on this page: only what is kept matters.
+      try { client.onProjectChange() } catch { /* the screen's other parts */ }
+      expect(localStorage.getItem('bento.review.project')).toBe('/r/deitu')
+    })
   })
 })

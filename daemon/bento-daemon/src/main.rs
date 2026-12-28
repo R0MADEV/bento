@@ -8,6 +8,7 @@ mod ipc;
 mod pull_requests;
 mod task_agents;
 mod remote;
+mod review_runs;
 #[cfg(unix)]
 mod upgrade;
 
@@ -90,6 +91,7 @@ async fn main() {
     ipc::shared::watch();
     ipc::activity::watch(manager.clone());
     pull_requests::watch();
+    review_runs::restore(manager.clone());
 
     if let Err(error) = ipc::serve(listener, manager, remote).await {
         eprintln!("bento-daemon: {error}");

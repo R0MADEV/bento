@@ -3,6 +3,8 @@ mod conn;
 pub use conn::serve;
 mod docker;
 mod review;
+mod review_runs;
+pub(crate) use review_runs::started as review_runs_answer;
 pub(crate) mod shared;
 mod tasks;
 mod task_log;
@@ -80,6 +82,9 @@ pub(crate) struct Request {
     pub(crate) context: Option<String>,
     #[serde(default)]
     pub(crate) agents: Option<String>,
+    /// A review done by agents in terminals of the branch's task.
+    #[serde(default)]
+    pub(crate) in_terminal: Option<bool>,
     #[serde(default)]
     pub(crate) content: Option<String>,
     /// Which review run a checkpoint belongs to, so its incremental saves land
@@ -370,6 +375,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
         cmd if cmd.starts_with("docker.") => docker::dispatch(cmd, &req, &send),
 
 
+        cmd if review_runs::handles(cmd) => review_runs::dispatch(cmd, &req, &send, out, review_tasks),
         cmd if cmd.starts_with("review.") => review::dispatch(cmd, &req, &send, out, review_tasks),
 
         "remote.start" => {

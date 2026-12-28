@@ -17,8 +17,10 @@ function switchTab(name){
     pt.style.display='none';
     pr.style.display='flex';
     loadProjects().then(()=>{const dir=cwd();if(dir)loadBranches(dir)});
+    watchRuns(true);
   } else {
     pr.style.display='none';
+    watchRuns(false);
     pt.style.display='flex';
     load();
   }

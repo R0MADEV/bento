@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { makeLocalStorage } from '../../helpers/localStorage'
 import { buildReviewAgentControls } from '../../../src/panels/review/ReviewAgentControls'
 
@@ -75,5 +77,16 @@ describe('buildReviewAgentControls', () => {
     localStorage.setItem('bento.review.agent', 'opencode')
     const { reviewAgentSelect } = buildReviewAgentControls()
     expect(reviewAgentSelect.value).toBe('opencode')
+  })
+
+  it('hides the extra passes while compare is off, in the stylesheet too', () => {
+    // The rows were given `hidden`, but no rule of this component hid them:
+    // Secundario and Terciario showed with compare off.
+    setup()
+    const { reviewSecondaryRow, reviewTertiaryRow } = buildReviewAgentControls()
+    expect(reviewSecondaryRow.classList.contains('hidden')).toBe(true)
+    expect(reviewTertiaryRow.classList.contains('hidden')).toBe(true)
+    const css = readFileSync(resolve(__dirname, '../../../src/styles.css'), 'utf8')
+    expect(css).toMatch(/\.review-agent-extra\.hidden\s*\{[^}]*display:\s*none/)
   })
 })

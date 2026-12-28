@@ -157,9 +157,11 @@ pub(crate) fn dispatch(
                 let run_id = req.run_id.clone();
                 send(ok(&req.id, json!({ "started": true })));
                 let tx = spawn_review_stream(out.clone());
-                review_tasks.push(tokio::spawn(async move {
+                // Not the connection's: closing it must not lose the answer,
+                // which is finished and filed under the review either way.
+                tokio::spawn(async move {
                     crate::remote::review::ask(&cwd, (base.as_deref(), run_id.as_deref()), &agent, &question, tx).await;
-                }));
+                });
             }
             _ => send(fail(&req.id, "cwd and question required".into())),
         },

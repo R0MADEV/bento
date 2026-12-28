@@ -55,6 +55,29 @@ interface Jira {
     suspend fun comment(account: String, key: String, text: String)
 }
 
+/** The daemon's AI reviews: it runs them on everyone's behalf, so leaving one only stops
+ *  following it. */
+interface Reviews {
+    /** Every project's reviews, by project, as Tasks lists the tasks. */
+    suspend fun groups(): List<ReviewGroup>
+
+    suspend fun branches(cwd: String): List<String>
+
+    /** Launches one of [branch] (none: the uncommitted changes) with [agents], or answers
+     *  with the same review already running. */
+    suspend fun start(cwd: String, branch: String?, agents: String): ReviewStarted
+
+    /** What review [id] said so far, then the rest as it comes, until it ends. */
+    fun follow(id: String): Flow<ReviewFrame>
+
+    suspend fun cancel(id: String)
+
+    suspend fun relaunch(id: String): ReviewStarted
+
+    /** Takes a finished one off the list. */
+    suspend fun dismiss(id: String)
+}
+
 /** Opens a terminal's socket. */
 fun interface TerminalConnector {
     suspend fun connect(id: String): TerminalLink

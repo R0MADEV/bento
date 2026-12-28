@@ -1,12 +1,5 @@
-// Picking agents, running and stopping the review, and the list of changed files.
-let reviewTimer=null;
-
-function toggleProgressStream(){
-  const s=document.getElementById('rv-progress-stream');
-  const t=document.getElementById('rv-progress-toggle');
-  const collapsed=s.classList.toggle('collapsed');
-  t.textContent=collapsed?'▶':'▼';
-}
+// Picking agents, the context a review is sent with, and the list of changed
+// files. Running and following reviews is `review-runs.js`'s.
 
 // The agent list is served by the daemon at /agents.js, generated from
 // `bento_review::agents`: it was written out again here, and three more times in the HTML.
@@ -85,16 +78,6 @@ function initAgentUi(){
   syncAgentUi();
 }
 
-function stopReview(){
-  if(reviewSse){reviewSse.close();reviewSse=null;}
-  if(reviewTimer){clearInterval(reviewTimer);reviewTimer=null;}
-  const btn=document.getElementById('rv-start');
-  const stopBtn=document.getElementById('rv-stop');
-  document.getElementById('rv-progress').style.display='none';
-  btn.disabled=false;btn.textContent='Iniciar revisión';
-  stopBtn.style.display='none';
-}
-
 // What was last said about the branch before reviewing it: the daemon keeps it
 // (`bento_review::author_context`), whichever client said it. Only what it
 // brought is replaced on another branch, never what is typed and not sent yet.
@@ -123,138 +106,6 @@ function contextParam(){
   if(!context&&!contextKnown)return '';
   contextKept=document.getElementById('rv-context').value;
   return '&context='+encodeURIComponent(context);
-}
-
-function startReview(){
-  const dir=cwd();
-  const base=document.getElementById('rv-base').value.trim();
-  const branch=(document.getElementById('rv-branch').value||'').trim();
-  const agents=selectedAgents();
-  if(!dir)return;
-
-  if(reviewSse){reviewSse.close();reviewSse=null;}
-  if(reviewTimer){clearInterval(reviewTimer);reviewTimer=null;}
-
-  const out=document.getElementById('rv-output');
-  const progress=document.getElementById('rv-progress');
-  const progressStatus=document.getElementById('rv-progress-status');
-  const progressMeta=document.getElementById('rv-progress-meta');
-  const progressStream=document.getElementById('rv-progress-stream');
-  const btn=document.getElementById('rv-start');
-  const stopBtn=document.getElementById('rv-stop');
-
-  hideChat();
-  reviewSessionId=null;
-  // The daemon names the run and files it (a `run` event); until then, none.
-  reviewRunId=null;
-  reviewSessionAgent=null;
-  out.className='empty-state';
-  out.innerHTML='<div class="rv-placeholder">Esperando síntesis&#8230;</div>';
-  progressStatus.textContent='Iniciando&#8230;';
-  progressMeta.textContent='0s';
-  progressStream.textContent='';
-  progressStream.classList.remove('collapsed');
-  document.getElementById('rv-progress-toggle').textContent='▼';
-  progress.style.display='block';
-  btn.disabled=true;
-  btn.innerHTML='<span class="spinner"></span> Analizando&#8230;';
-  stopBtn.style.display='block';
-
-  // finalBuf = synthesis output (or single batch if no synthesis)
-  let finalBuf='';
-  // batchBuf = live text for current batch (shown in progress stream)
-  let batchBuf='';
-  let hasSynthesis=false;
-  // agentReports keeps each completed batch so we can fall back if synthesis fails
-  let agentReports=[];
-  // If the engine's document arrives, that is what gets saved: what's here is the
-  // workaround for an old daemon that doesn't send it yet.
-  let hasDocument=false;
-  let startedAt=Date.now();
-
-  reviewTimer=setInterval(()=>{
-    const secs=Math.floor((Date.now()-startedAt)/1000);
-    progressMeta.textContent=secs+'s';
-  },500);
-
-  const endReview=()=>{
-    if(reviewTimer){clearInterval(reviewTimer);reviewTimer=null;}
-    progress.style.display='none';
-    btn.disabled=false;btn.textContent='Iniciar revisión';
-    stopBtn.style.display='none';
-  };
-
-  let url='/api/review'+q+'&cwd='+encodeURIComponent(dir)+'&base='+encodeURIComponent(base)+'&agents='+encodeURIComponent(agents.join(','));
-  if(branch)url+='&branch='+encodeURIComponent(branch);
-  url+=contextParam();
-  reviewSse=new EventSource(url);
-
-  // Each line arrives already typed by the daemon (`bento_review::stream::StreamLine`,
-  // {kind, value}): here it is only painted, without re-reading the [MARKERS].
-  const closeStream=()=>{reviewSse.close();reviewSse=null;};
-  const keepBatch=()=>{if(batchBuf.trim())agentReports.push(batchBuf);batchBuf='';};
-  const paintFinal=()=>{out.className='rv-md';out.innerHTML=mdToHtml(finalBuf);};
-  // The engine says who runs each stage: a plan is not one stage per agent
-  // (a large diff is sliced), so its position does not say it.
-  const stageLabel=({index,total,agent})=>{
-    if(agents.length<=1)return 'Batch '+index+'/'+total;
-    return agentLabel(agent)+' · '+index+'/'+total;
-  };
-  const onEvent={
-    // The whole document, assembled by the engine: replaces what was accumulated here.
-    // The daemon saves it, for every client.
-    document:value=>{finalBuf=value;hasDocument=true;paintFinal();},
-    done:()=>{
-      closeStream();
-      keepBatch();
-      // No document (an old daemon): the last thing an agent wrote.
-      if(!hasSynthesis&&!hasDocument){finalBuf=agentReports[agentReports.length-1]||'';paintFinal();}
-      showChat();
-      endReview();
-    },
-    error:value=>{
-      out.className='rv-md';
-      out.innerHTML='<p class="err-msg">'+esc(value)+'</p>';
-      closeStream();
-      endReview();
-    },
-    run:value=>{reviewRunId=value;},
-    session:({agent,id})=>{reviewSessionAgent=agent;reviewSessionId=id;},
-    // Tools are progress: they show in the header, not in the report.
-    tool:value=>{progressStatus.textContent=value.slice(0,120);},
-    batch:value=>{
-      keepBatch();
-      startedAt=Date.now();
-      progressStatus.textContent=stageLabel(value);
-      progressStream.textContent='';
-    },
-    synthesis:()=>{
-      keepBatch();
-      hasSynthesis=true;
-      startedAt=Date.now();
-      progressStatus.textContent='Síntesis final…';
-      out.className='rv-md';
-      out.innerHTML='';
-    },
-    text:value=>{
-      // The synthesis goes to the report; each agent, to the progress detail.
-      if(hasSynthesis){finalBuf+=value;paintPinnedSoon(out,paintFinal);return}
-      batchBuf+=value;
-      paintPinnedSoon(progressStream,()=>{progressStream.textContent=batchBuf;});
-    },
-  };
-
-  reviewSse.onmessage=e=>{
-    let event;try{event=JSON.parse(e.data);}catch(_){return}
-    const handle=event&&onEvent[event.kind];
-    if(handle)handle(event.value);
-  };
-
-  reviewSse.onerror=()=>{
-    reviewSse.close();reviewSse=null;
-    if(!finalBuf&&!batchBuf)out.innerHTML='<p class="err-msg">Error de conexión.</p>';
-    endReview();
-  };
 }
 
 // The already-reviewed files of the branch being looked at, and the status
