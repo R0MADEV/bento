@@ -1642,9 +1642,11 @@ html, body, #app {
 
 .term-agent-timer { opacity: 0.65; }
 
+/* Only opacity and transform: the GPU runs them, so a dot pulsing forever
+   costs nothing. An animated box-shadow repainted its row on every frame. */
 @keyframes agent-pulse {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 #22c55e66; }
-  50%       { opacity: 0.5; box-shadow: 0 0 0 4px transparent; }
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.45; transform: scale(0.8); }
 }
 
 /* Agents hub panel */
