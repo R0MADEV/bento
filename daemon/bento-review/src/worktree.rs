@@ -261,6 +261,10 @@ pub fn prepare_branch_context(
     let _ = git_output(&repo, &["worktree", "prune"]);
     git_output(&repo, &["worktree", "add", "--detach", &path_text, &commit])?;
     sync_review_worktree_snapshot(&repo, &path)?;
+    // Written before the worktree goes read-only. It lives in the temp dir, so
+    // no AGENTS.md above it reaches the agents: these rules are all they get
+    // besides the repo's own. A review runs without them if they fail.
+    let _ = crate::rules::apply(&repo.to_string_lossy(), &path, crate::rules::Kind::Review);
     set_review_worktree_writable(&path, false)?;
     Ok(ReviewBranchContext {
         path: path_text,

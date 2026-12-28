@@ -4,6 +4,7 @@ pub use conn::serve;
 mod docker;
 mod review;
 mod review_runs;
+mod rules;
 pub(crate) use review_runs::started as review_runs_answer;
 pub(crate) mod shared;
 mod tasks;
@@ -373,6 +374,8 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
         cmd if cmd.starts_with("tasks.") => tasks::dispatch(cmd, &req, manager, &send),
 
         cmd if cmd.starts_with("docker.") => docker::dispatch(cmd, &req, &send),
+
+        cmd if cmd.starts_with("rules.") => rules::dispatch(cmd, &req, &send),
 
 
         cmd if review_runs::handles(cmd) => review_runs::dispatch(cmd, &req, &send, out, review_tasks),

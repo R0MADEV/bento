@@ -176,7 +176,11 @@ pub fn create_at(repo: &str, path: &str, branch: &str, base: &str) -> Result<(),
     if std::path::Path::new(path).exists() {
         return Err(format!("ya existe {path}"));
     }
-    git_cmd(repo, &["worktree", "add", path, "-b", branch, base]).map(|_| ())
+    git_cmd(repo, &["worktree", "add", path, "-b", branch, base])?;
+    // The project's rules for its agents (`crate::rules`): a task is made
+    // even when they cannot be written.
+    let _ = crate::rules::apply(repo, std::path::Path::new(path), crate::rules::Kind::Task);
+    Ok(())
 }
 
 /// Removes a task. Without `force` git refuses if there's unsaved work, which

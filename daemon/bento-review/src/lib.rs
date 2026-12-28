@@ -44,6 +44,7 @@ pub mod plan;
 pub mod prompt;
 pub mod rebase;
 pub mod rebase_plan;
+pub mod rules;
 pub mod report;
 pub mod review_task;
 pub mod recommend;
