@@ -16,12 +16,14 @@ use crate::tui::nav::Tab;
 /// Whether the tab's list is the daemon's `docker.list` or `notes.list`,
 /// read off the loop. Tasks and Jira have readers of their own.
 pub(super) fn lists_off_loop(tab: Tab) -> bool {
-    matches!(tab, Tab::Docker | Tab::Notes)
+    matches!(tab, Tab::Docker | Tab::Notes | Tab::Rules)
 }
 
-fn list_body(tab: Tab) -> Value {
+fn list_body(tab: Tab, cwd: &str) -> Value {
     match tab {
         Tab::Docker => json!({ "id": "1", "cmd": "docker.list" }),
+        // Every project with its rules; `cwd` marks the one the CLI runs in.
+        Tab::Rules => json!({ "id": "1", "cmd": "rules.tree", "cwd": cwd }),
         _ => json!({ "id": "1", "cmd": "notes.list" }),
     }
 }
@@ -29,14 +31,14 @@ fn list_body(tab: Tab) -> Value {
 impl Panel {
     /// Asks for the list off the loop, unless a read is still out.
     pub(super) fn start_listing(&mut self) {
-        let body = list_body(self.tab);
+        let body = list_body(self.tab, &self.cwd);
         self.listing.start(async move { crate::request_data(body).await.map_err(|error| error.to_string()) });
     }
 
     /// Reads the list and waits for it: the user asked, or something they
     /// did has to show in it right away.
     pub(super) async fn list_now(&mut self) {
-        let listed = crate::request_data(list_body(self.tab)).await.map_err(|error| error.to_string());
+        let listed = crate::request_data(list_body(self.tab, &self.cwd)).await.map_err(|error| error.to_string());
         self.listed(listed).await;
     }
 
@@ -49,6 +51,7 @@ impl Panel {
             Ok(data) => {
                 self.entries = match self.tab {
                     Tab::Docker => listing::container_entries(&data),
+                    Tab::Rules => self.rules_listed(&data),
                     _ => self.notes_listed(&data),
                 };
                 self.status.clear();

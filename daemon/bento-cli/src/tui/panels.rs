@@ -20,6 +20,7 @@ mod jira_state;
 mod jira_tab;
 mod listed;
 mod note_tab;
+mod rules_tab;
 mod notes_state;
 mod searching;
 mod deleting;
@@ -149,6 +150,8 @@ pub(super) struct Panel {
     notes: Option<notes_state::NotesState>,
     /// The Jira tab's own state; None on the other tabs.
     jira: Option<jira_state::JiraState>,
+    /// The Rules tab's own state; None on the other tabs.
+    rules: Option<rules_tab::RulesState>,
     /// The detail pane's inside (width, height) as last drawn: keys and
     /// clicks on the changed files need it to find their line.
     pane: std::cell::Cell<(u16, u16)>,
@@ -196,6 +199,7 @@ impl Panel {
             tasks: (tab == Tab::Tasks).then(TasksState::new),
             notes: (tab == Tab::Notes).then(notes_state::NotesState::default),
             jira: (tab == Tab::Jira).then(jira_tab::opened_state),
+            rules: (tab == Tab::Rules).then(rules_tab::RulesState::default),
             pane: std::cell::Cell::new((0, 0)),
             dock_size: std::cell::Cell::new((0, 0)),
             dragging_dock: false,
@@ -266,7 +270,7 @@ impl Panel {
         }
         // A passing word lasts until the next press, a key's as a click's.
         self.notice.clear();
-        if self.deleting_key(key) || self.naming_key(key) || self.adding_key(key).await || self.search_key(key) || self.help_key(key) || self.notes_key(key).await || self.jira_key(key).await {
+        if self.deleting_key(key) || self.naming_key(key) || self.adding_key(key).await || self.search_key(key) || self.help_key(key) || self.notes_key(key).await || self.rules_key(key).await || self.jira_key(key).await {
             return;
         }
         if let Some(tasks) = self.tasks.as_mut().filter(|tasks| tasks.typing) {
@@ -406,6 +410,7 @@ impl Panel {
             Tab::Tasks => (t("TAREAS"), t("No hay tareas")),
             Tab::Docker => ("DOCKER", t("No hay contenedores")),
             Tab::Jira => ("JIRA", t("Sin cuentas (a para añadir)")),
+            Tab::Rules => (t("REGLAS"), t("No hay reglas")),
             _ => ("NOTES", t("No hay notas")),
         };
         let hint = super::shortcuts::hint(self.place(focus_changes));
@@ -417,6 +422,7 @@ impl Panel {
         let note_groups = self.note_groups();
         let groups = match (&self.tasks, &grouped) {
             (Some(tasks), Some(grouped)) => tasks::rail_groups(grouped, tasks.folded()),
+            _ if self.rules.is_some() => self.rule_groups(),
             _ => note_tab::rail_groups(&note_groups),
         };
         let header = self.rail_header();

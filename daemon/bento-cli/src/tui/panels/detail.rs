@@ -18,6 +18,7 @@ fn remembered_as(tab: Tab) -> Option<&'static str> {
     match tab {
         Tab::Docker => Some("docker"),
         Tab::Notes => Some("notes"),
+        Tab::Rules => Some("rules"),
         _ => None,
     }
 }
@@ -98,7 +99,7 @@ impl Panel {
             self.settle.want(path.clone(), std::time::Instant::now());
             return;
         }
-        if self.jira_detail() {
+        if self.jira_detail() || self.rule_detail().await {
             return;
         }
         let Some(entry) = self.selected() else {

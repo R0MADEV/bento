@@ -13,12 +13,13 @@ impl Panel {
     pub(in crate::tui) fn typing(&self) -> bool {
         let notes_busy = self.notes.as_ref().is_some_and(notes_state::NotesState::busy);
         let jira_busy = self.jira.as_ref().is_some_and(jira_state::JiraState::busy);
-        notes_busy || jira_busy || self.tasks.as_ref().is_some_and(|tasks| tasks.typing || tasks.naming.is_some() || tasks.adding.is_some() || tasks.deleting.is_some() || tasks.search.is_some())
+        let rules_busy = self.rules.as_ref().is_some_and(super::rules_tab::RulesState::busy);
+        notes_busy || jira_busy || rules_busy || self.tasks.as_ref().is_some_and(|tasks| tasks.typing || tasks.naming.is_some() || tasks.adding.is_some() || tasks.deleting.is_some() || tasks.search.is_some())
     }
 
     /// The rail's layout when its rows are not all alike (Tasks, Notes), for clicks.
     pub(in crate::tui) fn layout(&self) -> Option<Vec<(sidebar::Slot, u16, u16)>> {
-        let Some(tasks) = self.tasks.as_ref() else { return self.notes_layout() };
+        let Some(tasks) = self.tasks.as_ref() else { return self.notes_layout().or_else(|| self.rules_layout()) };
         let grouped = tasks.grouped();
         let items: Vec<SidebarItem> = self.entries.iter().map(|entry| entry.item.clone()).collect();
         Some(sidebar::slots(&items, &tasks::rail_groups(&grouped, tasks.folded())))

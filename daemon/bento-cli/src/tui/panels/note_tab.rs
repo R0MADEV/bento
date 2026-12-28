@@ -98,6 +98,7 @@ impl Panel {
     /// daemon. A new note left as it started is not made.
     pub(in crate::tui) async fn run_pending_edit(&mut self, terminal: &mut ratatui::DefaultTerminal, events: &mut EventStream) -> std::io::Result<()> {
         self.run_jira_edit(terminal, events).await?;
+        self.run_rule_edit(terminal, events).await?;
         let Some(edit) = self.notes.as_mut().and_then(|notes| notes.pending.take()) else { return Ok(()) };
         let (name, before) = match edit {
             Edit::Open(name) => {

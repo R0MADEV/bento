@@ -102,7 +102,7 @@ impl Panel {
 
     /// The rail's foot: the form in use, or the two ways to start one.
     pub(super) fn footer(&self, width: u16) -> Vec<Line<'static>> {
-        let Some(tasks) = &self.tasks else { return self.notes_footer() };
+        let Some(tasks) = &self.tasks else { return self.rules_footer().unwrap_or_else(|| self.notes_footer()) };
         match (&tasks.deleting, &tasks.adding) {
             (Some(deleting), _) => crate::tui::delete_task::lines(deleting),
             (None, Some(adding)) => add_project::lines(adding, width),

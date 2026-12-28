@@ -10,6 +10,7 @@ use crate::i18n::{t, tf};
 mod agent;
 mod docker;
 mod notes;
+mod rules;
 
 pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
     match args.first().map(String::as_str) {
@@ -148,6 +149,8 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
 
 
         Some("notes") => notes::run(args).await,
+
+        Some("rules") => rules::run(args).await,
 
         Some("terminals") => request(json!({ "id": "1", "cmd": "terminals.list" })).await,
         Some("review") => match args.get(1).map(String::as_str) {

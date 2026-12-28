@@ -15,6 +15,7 @@ impl Panel {
             Tab::Tasks => Place::TaskList,
             Tab::Docker => Place::Docker,
             Tab::Jira => Place::Jira,
+            Tab::Rules => Place::Rules,
             _ => Place::Notes,
         }
     }

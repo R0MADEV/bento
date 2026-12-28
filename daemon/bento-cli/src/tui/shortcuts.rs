@@ -16,6 +16,7 @@ pub(super) enum Place {
     Notes,
     Review,
     Jira,
+    Rules,
 }
 
 /// What a group of keys is about, and each key with what it does.
@@ -31,6 +32,7 @@ pub(super) fn hint(place: Place) -> &'static str {
         Place::Notes => n_("? atajos · n nueva · e editar · d borrar · /"),
         Place::Review => n_("? atajos · ↵ diff · espacio revisado · r review"),
         Place::Jira => n_("? atajos · ↵ abrir · m mover · B tablero"),
+        Place::Rules => n_("? atajos · e editar · t/r usar · n nueva"),
     };
     t(hint)
 }
@@ -48,6 +50,7 @@ fn sheet(place: Place) -> Sheet {
         Place::Notes => NOTES,
         Place::Review => REVIEW,
         Place::Jira => JIRA,
+        Place::Rules => RULES,
     }
 }
 
@@ -80,6 +83,13 @@ const DOCKER: Sheet = &[
 const NOTES: Sheet = &[
     (n_("Notas"), &[("↑ ↓", n_("elegir nota")), ("/", n_("buscar por título, categoría o etiqueta")), ("u", n_("actualizar"))]),
     (n_("Escribir"), &[("n", n_("nueva nota")), ("e ↵", n_("editar en tu $EDITOR")), ("d", n_("eliminar nota"))]),
+    GENERAL,
+];
+
+const RULES: Sheet = &[
+    (n_("Reglas"), &[("↑ ↓", n_("elegir regla")), ("e ↵", n_("leer y editar en tu $EDITOR")), ("u", n_("actualizar"))]),
+    (n_("Del proyecto"), &[("t", n_("usarla o no en tareas (features y bugs)")), ("r", n_("usarla o no en Tech Review")), ("a", n_("escribirlas en sus tareas abiertas"))]),
+    (n_("Escribir"), &[("n", n_("nueva regla donde está el cursor")), ("d", n_("eliminar regla"))]),
     GENERAL,
 ];
 
@@ -161,7 +171,7 @@ pub(super) fn lines(place: Place) -> Vec<Line<'static>> {
 mod tests {
     use super::*;
 
-    const PLACES: [Place; 6] = [Place::TaskList, Place::TaskCode, Place::Docker, Place::Notes, Place::Review, Place::Jira];
+    const PLACES: [Place; 7] = [Place::TaskList, Place::TaskCode, Place::Docker, Place::Notes, Place::Review, Place::Jira, Place::Rules];
 
     #[test]
     fn the_edge_holds_few_enough_keys_to_be_read_whole() {
