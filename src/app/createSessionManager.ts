@@ -163,6 +163,7 @@ export function createSessionManager(panels: PanelRegistry, stateRepo: Workspace
       { id: 'new-db', label: appT('newDb'), keywords: ['db', 'base de datos', 'database', 'mysql', 'mongo', 'docker'], run: () => ensureView().addPanel('db') },
       { id: 'new-jira', label: appT('newJira'), keywords: ['jira', 'tickets', 'tareas', 'atlassian', 'issues'], run: () => ensureView().addPanel('jira') },
       { id: 'new-docker', label: appT('newDocker'), keywords: ['docker', 'contenedores', 'containers', 'logs'], run: () => ensureView().addPanel('docker') },
+      { id: 'new-rules', label: appT('newRules'), keywords: ['reglas', 'rules', 'agents', 'claude', 'codex', 'opencode'], run: () => ensureView().addPanel('rules') },
       { id: 'new-tasks', label: appT('newTasks'), keywords: ['tareas', 'tasks', 'worktree', 'git', 'paralelo'], run: () => ensureView().addPanel('tasks') },
       { id: 'new-review', label: appT('newReview'), keywords: ['review', 'tech review', 'revisar', 'ia', 'ai', 'agente', 'cambios'], run: () => ensureView().addPanel('review') },
       {

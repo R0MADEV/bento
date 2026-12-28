@@ -59,7 +59,9 @@
     "newReview": "New Tech Review panel",
     "newRemote": "Mobile remote control",
     "ciPassed": "PR #{number}: CI passed",
-    "ciFailed": "PR #{number}: CI failed"
+    "ciFailed": "PR #{number}: CI failed",
+    "panelRules": "Rules",
+    "newRules": "New Rules panel"
   },
   "review": {
     "title": "Tech Review",
@@ -992,6 +994,29 @@
       "engineForThisSite": "Engine for this site",
       "enterAUrlOrSaveFavoritesWithTo": "Enter a URL, or save favorites with ★ to keep them here",
       "urlPlaceholder": "https://…"
+    },
+    "rules": {
+      "title": "Rules",
+      "newRule": "New rule",
+      "placeholder": "Markdown rules for the agents…",
+      "delete": "Delete",
+      "confirmDelete": "Delete the rule {name}?",
+      "forTasks": "Tasks (features and bugs)",
+      "forReviews": "Tech Review",
+      "applyToOpenTasks": "Update open tasks",
+      "applied": "Rules written into {count} tasks",
+      "codexOverLimit": "over 32 KiB: Codex won't read it all",
+      "saveFailed": "Could not save",
+      "namePrompt": "Rule name (letters, digits, - and _):",
+      "invalidName": "Invalid name: only letters, digits, - and _",
+      "global": "Global (every project)",
+      "globalEmpty": "No global rules.",
+      "projectEmpty": "This project has no rules of its own.",
+      "projects": "Projects",
+      "noProjects": "Bento knows no project yet: add one in Tasks.",
+      "useForTasks": "Use in tasks (features and bugs)",
+      "useForReviews": "Use in Tech Review",
+      "openRule": "Open to read or edit"
     }
   }
 }

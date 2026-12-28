@@ -19,6 +19,7 @@ const ENTRIES: LauncherEntry[] = [
   { type: 'http',     icon: 'http',     label: () => appT('newHttp') },
   { type: 'jira',     icon: 'jira',     label: () => appT('newJira') },
   { type: 'notes',    icon: 'notes',    label: () => appT('newNotes') },
+  { type: 'rules',    icon: 'list',     label: () => appT('newRules') },
   { type: 'scripts',  icon: 'scripts',  label: () => appT('newScripts') },
   { type: 'web',      icon: 'web',      label: () => appT('newWeb') },
   { type: 'tv',       icon: 'tv',       label: () => appT('newTv') },

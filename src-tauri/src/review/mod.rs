@@ -202,6 +202,54 @@ pub fn project_settings_set(folder: String, settings: bento_review::project_sett
     bento_review::project_settings::save(&folder, &settings)
 }
 
+// The rules Bento writes into every task's and review's worktree for its
+// agents (`bento_review::rules`), edited from the Rules panel. `folder` is the
+// project whose own rules these are; none, the global ones every project gets.
+
+#[tauri::command]
+pub fn rules_list(folder: Option<String>) -> Vec<String> {
+    bento_review::rules::list(folder.as_deref())
+}
+
+#[tauri::command]
+pub fn rules_get(folder: Option<String>, name: String) -> Result<String, String> {
+    bento_review::rules::read(folder.as_deref(), &name)
+}
+
+#[tauri::command]
+pub fn rules_save(folder: Option<String>, name: String, content: String) -> Result<(), String> {
+    bento_review::rules::save(folder.as_deref(), &name, &content)
+}
+
+#[tauri::command]
+pub fn rules_delete(folder: Option<String>, name: String) -> Result<(), String> {
+    bento_review::rules::delete(folder.as_deref(), &name)
+}
+
+/// Everything the Rules panel paints (`bento_review::rules::tree`): every
+/// project with all its rules; `folder`, the session's, marks its own.
+#[tauri::command]
+pub fn rules_tree(folder: Option<String>) -> bento_review::rules::Tree {
+    bento_review::rules::tree(folder.as_deref())
+}
+
+#[tauri::command]
+pub fn rules_choose(folder: String, kind: bento_review::rules::Kind, name: String, chosen: bool) -> Result<bento_review::rules::RuleSets, String> {
+    bento_review::rules::choose(&folder, kind, &name, chosen)
+}
+
+/// The project's task rules written again into its open tasks: how many, and
+/// whether Codex's limit was passed in any.
+#[tauri::command]
+pub fn rules_apply_open(folder: String) -> Result<serde_json::Value, String> {
+    let results = bento_review::rules::apply_open_tasks(&folder);
+    if let Some((path, Err(error))) = results.iter().find(|(_, result)| result.is_err()) {
+        return Err(format!("{path}: {error}"));
+    }
+    let over_limit = results.iter().any(|(_, result)| matches!(result, Ok(applied) if applied.codex_over_limit));
+    Ok(serde_json::json!({ "count": results.len(), "codexOverLimit": over_limit }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

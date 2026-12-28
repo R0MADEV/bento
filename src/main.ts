@@ -6,6 +6,7 @@ import { agentsPanelDefinition } from './panels/agents/definition'
 
 import { webPanelDefinition } from './panels/web/definition'
 import { notesPanelDefinition } from './panels/notes/definition'
+import { rulesPanelDefinition } from './panels/rules/definition'
 import { httpPanelDefinition } from './panels/http/definition'
 import { scriptsPanelDefinition } from './panels/scripts/definition'
 import { dbPanelDefinition } from './panels/db/definition'
@@ -80,6 +81,7 @@ panels.register(tvPanelDefinition(channelRepo, favoritesRepo, worldRepo))
 panels.register(agentsPanelDefinition())
 panels.register(webPanelDefinition)
 panels.register(notesPanelDefinition)
+panels.register(rulesPanelDefinition)
 panels.register(httpPanelDefinition)
 panels.register(scriptsPanelDefinition)
 panels.register(dbPanelDefinition)

@@ -59,7 +59,9 @@
     "newReview": "Nuevo panel Tech Review",
     "newRemote": "Control desde el móvil",
     "ciPassed": "PR #{number}: el CI ha pasado",
-    "ciFailed": "PR #{number}: el CI ha fallado"
+    "ciFailed": "PR #{number}: el CI ha fallado",
+    "panelRules": "Reglas",
+    "newRules": "Nuevo panel Reglas"
   },
   "review": {
     "title": "Tech Review",
@@ -992,6 +994,29 @@
       "engineForThisSite": "Motor para este sitio",
       "enterAUrlOrSaveFavoritesWithTo": "Escribe una URL, o guarda favoritos con ★ para tenerlos aquí",
       "urlPlaceholder": "https://…"
+    },
+    "rules": {
+      "title": "Reglas",
+      "newRule": "Nueva regla",
+      "placeholder": "Reglas en markdown para los agentes…",
+      "delete": "Borrar",
+      "confirmDelete": "¿Borrar la regla {name}?",
+      "forTasks": "Tareas (features y bugs)",
+      "forReviews": "Tech Review",
+      "applyToOpenTasks": "Actualizar tareas abiertas",
+      "applied": "Reglas escritas en {count} tareas",
+      "codexOverLimit": "pasa de 32 KiB: Codex no lo leerá entero",
+      "saveFailed": "No se pudo guardar",
+      "namePrompt": "Nombre de la regla (letras, números, - y _):",
+      "invalidName": "Nombre inválido: solo letras, números, - y _",
+      "global": "Globales (todos los proyectos)",
+      "globalEmpty": "Sin reglas globales.",
+      "projectEmpty": "Este proyecto no tiene reglas propias.",
+      "projects": "Proyectos",
+      "noProjects": "Bento aún no conoce ningún proyecto: añádelo en Tareas.",
+      "useForTasks": "Usar en tareas (features y bugs)",
+      "useForReviews": "Usar en Tech Review",
+      "openRule": "Abrir para leer o editar"
     }
   }
 }
