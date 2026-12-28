@@ -15,9 +15,6 @@ import dev.bento.mobile.resources.review_uncommitted
 import dev.bento.mobile.resources.review_verifying
 import org.jetbrains.compose.resources.stringResource
 
-/** The agents a review can be launched with, the first the default, as on the desktop. */
-val REVIEW_AGENTS = listOf("claude", "codex", "opencode")
-
 /** What a review is doing, worded: the daemon says it, this only says it in words. */
 @Composable
 fun progressText(progress: ReviewProgress): String = when (progress) {
@@ -36,12 +33,5 @@ fun progressText(progress: ReviewProgress): String = when (progress) {
 @Composable
 fun reviewedText(branch: String?): String = branch ?: stringResource(Res.string.review_uncommitted)
 
-/** Its agents as a row says them, `claude + codex`. */
-fun agentsText(run: ReviewRun): String {
-    val agents = mutableListOf<String>()
-    for (agent in run.agents.split(',')) {
-        if (agent.isBlank()) continue
-        agents += agent.trim()
-    }
-    return agents.joinToString(" + ")
-}
+/** Its agents as a row says them, `claude + codex`, from the daemon's list. */
+fun agentsText(run: ReviewRun): String = run.agentList.joinToString(" + ")

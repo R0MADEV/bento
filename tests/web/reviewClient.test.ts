@@ -11,7 +11,6 @@ interface ReviewClient {
   fmtRelDate: (iso: string) => string
   restoreReviewCheckpoint: (dir: string, base: string, runId?: string) => Promise<void>
   reviewRunId: string | null
-  reviewSessionId: string | null
   q: string
   leaveRunningWork: () => void
   loadProjects: () => Promise<void>
@@ -31,6 +30,15 @@ function load(): ReviewClient {
   // sibling scripts write to. Reached from a test only as `var`, because a
   // lexical global is not a property of `globalThis`.
   ;(0, eval)(source.replace(/^(let|const) /gm, 'var '))
+  return client
+}
+
+// The project and branch bar (`review-project.js`), loaded with the review
+// state it reads.
+function loadProject(): ReviewClient {
+  const client = load()
+  const projectSource = readFileSync('daemon/bento-daemon/src/remote/web/review-project.js', 'utf8')
+  ;(0, eval)(projectSource.replace(/^(let|const) /gm, 'var '))
   return client
 }
 
@@ -495,7 +503,7 @@ describe('the phone two-column diff', () => {
   // one's report, and its questions went to the old run. Only the following
   // stops: the review is the daemon's and goes on.
   it('stops following the review and question when another project is picked', () => {
-    const client = load()
+    const client = loadProject()
     const stopReview = vi.fn()
     const stopFollowing = vi.fn()
     vi.stubGlobal('stopReview', stopReview)
@@ -531,7 +539,7 @@ describe('the phone two-column diff', () => {
     })
 
     it('offers the projects Tasks lists', async () => {
-      const client = load()
+      const client = loadProject()
       const spy = fetchSpy({ json: () => Promise.resolve(projects) })
       await client.loadProjects()
       expect(spy).toHaveBeenCalledWith('/api/tasks?token=t')
@@ -540,7 +548,7 @@ describe('the phone two-column diff', () => {
     })
 
     it('starts on the project picked last', async () => {
-      const client = load()
+      const client = loadProject()
       localStorage.setItem('bento.review.project', '/r/ivozprovider')
       fetchSpy({ json: () => Promise.resolve(projects) })
       await client.loadProjects()
@@ -548,7 +556,7 @@ describe('the phone two-column diff', () => {
     })
 
     it('remembers the project picked', () => {
-      const client = load()
+      const client = loadProject()
       vi.stubGlobal('loadBranches', vi.fn())
       fetchSpy({ json: () => Promise.resolve('main') })
       const select = document.getElementById('rv-project') as HTMLSelectElement
@@ -561,10 +569,12 @@ describe('the phone two-column diff', () => {
 
     // The bottom bar offers the project's branches and open PRs to review.
     it("a project picked loads what of it there is to review", () => {
-      const client = load()
+      const client = loadProject()
       vi.stubGlobal('loadBranches', vi.fn())
       const loadTargets = vi.fn()
       vi.stubGlobal('loadTargets', loadTargets)
+      vi.stubGlobal('forgetRuns', vi.fn())
+      vi.stubGlobal('askSse', null)
       fetchSpy({ json: () => Promise.resolve('main') })
       const select = document.getElementById('rv-project') as HTMLSelectElement
       select.innerHTML = '<option value="/r/deitu">deitu</option>'

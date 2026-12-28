@@ -365,8 +365,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
       cycleLocalTheme()
       return false
     }
-    // Cmd + / - / 0 zoom the whole panel (the workspace's panel zoom): the
-    // terminal only keeps them from being typed.
+    // Cmd + / - / 0 zoom the region the terminal is in (zoomRegions), which
+    // grows its font: the terminal only keeps them from being typed.
     if (mod && ['=', '+', '-', '0'].includes(e.key)) return false
     if (mod && e.key === 'k') {
       term.clear()

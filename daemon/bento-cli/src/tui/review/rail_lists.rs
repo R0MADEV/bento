@@ -16,28 +16,14 @@ impl ReviewState {
     /// Switches tab now and asks for its contents in the background — the tab
     /// is usable immediately, and the rows appear when the daemon answers.
     pub(super) fn request_sidebar_tab(&mut self, tab: SidebarTab) {
-        if matches!(tab, SidebarTab::Reviews) {
-            self.open_runs();
-            return;
-        }
-        if matches!(tab, SidebarTab::Projects) {
-            self.open_projects();
-            return;
-        }
         let cwd = self.cwd.clone();
-        let body = match &tab {
-            // Handled above: the folder is read from disk, and the reviews
-            // are heard as they change.
-            SidebarTab::Projects | SidebarTab::Reviews => return,
-            SidebarTab::Branches => json!({ "id": "1", "cmd": "review.branches", "cwd": cwd }),
-            SidebarTab::Prs => json!({ "id": "1", "cmd": "review.prs", "cwd": cwd }),
-        };
-        let wrap: fn(Vec<Value>) -> Fetched = match &tab {
-            SidebarTab::Projects | SidebarTab::Reviews => return,
-            SidebarTab::Branches => |rows| {
-                Fetched::Branches(format::strings(&rows))
-            },
-            SidebarTab::Prs => Fetched::Prs,
+        let (body, wrap): (Value, fn(Vec<Value>) -> Fetched) = match tab {
+            // The reviews are heard as they change; the projects are read
+            // from what the app shares and from disk.
+            SidebarTab::Reviews => return self.open_runs(),
+            SidebarTab::Projects => return self.open_projects(),
+            SidebarTab::Branches => (json!({ "id": "1", "cmd": "review.branches", "cwd": cwd }), |rows| Fetched::Branches(format::strings(&rows))),
+            SidebarTab::Prs => (json!({ "id": "1", "cmd": "review.prs", "cwd": cwd }), Fetched::Prs),
         };
         self.sidebar_tab = tab;
         self.focus = Focus::Sidebar;

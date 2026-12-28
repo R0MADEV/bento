@@ -11,8 +11,7 @@ import { iconBtn, note, showDetail } from './tasksPanelHelpers'
 import { applyFilter } from './tasksListView'
 import { showTaskSettings } from './tasksDetailViews'
 import { load } from './tasksLifecycle'
-import { createTerminalDock } from './tasksTerminalDock'
-import { forgetTaskHub } from '../agents/taskHubs'
+import { createTerminalDock, releaseWorktreeHubs } from './tasksTerminalDock'
 import { followTaskAgents } from './taskAgents'
 import { markZoomRegion } from '../../ui/helpers/zoomRegions'
 
@@ -223,19 +222,14 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
   // Projects added or removed in the CLI (or another panel) show up here too.
   const stopFollowingRepos = followTaskRepos(() => { void load(ctx) })
   const stopFollowingAgents = followTaskAgents(ctx.listWrap)
-  // Dispose the worktree hubs when the panel/tab closes (persists each),
-  // except one another panel is showing: the hubs are the app's (taskHubs).
+  // Let go of the worktree hubs when the panel/tab closes: the last panel
+  // holding one disposes it (persisting it), so one another panel shows stays.
   const dispose = (): void => {
     stopFollowingRepos()
     stopFollowingAgents()
     stopDiffRefresh(ctx)
     disposeDetail(ctx)
-    for (const [path, panel] of [...ctx.worktreeTerminals]) {
-      const isShownElsewhere = panel.element.isConnected && !root.contains(panel.element)
-      if (isShownElsewhere) continue
-      panel.dispose()
-      forgetTaskHub(path)
-    }
+    releaseWorktreeHubs(ctx)
   }
   return {
     element: root,

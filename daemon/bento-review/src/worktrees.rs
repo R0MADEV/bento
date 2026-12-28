@@ -42,7 +42,7 @@ pub fn parse_worktrees(raw: &str) -> Vec<WorktreeInfo> {
 /// (`worktree::prepare_branch_context`), named so wherever the temp folder is.
 fn is_review_checkout(path: &str) -> bool {
     let name = std::path::Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or("");
-    name.starts_with("bento-review-context-")
+    name.starts_with(crate::worktree::CONTEXT_PREFIX)
 }
 
 /// One porcelain block; none for a bare repository or one missing its path

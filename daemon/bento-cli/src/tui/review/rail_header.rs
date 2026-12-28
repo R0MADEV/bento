@@ -91,7 +91,7 @@ pub(crate) fn footer(review: &ReviewState, width: u16) -> Vec<Line<'static>> {
     lines.push(Line::raw(""));
     lines.push(Line::from(vec![Span::raw(format!("📁 {}", crate::tui::tasks::project_name(&review.cwd))), Span::styled("  (o)", DIM)]));
     lines.push(Line::from(vec![Span::raw(format!("◎ {target}")), Span::styled("  (b/p) · ★ r", DIM)]));
-    let (done, total, live) = super::run_groups::summary(&review.runs);
+    let super::run_groups::RunsSummary { done, total, live } = review.runs_summary;
     lines.push(Line::styled(tf("TERMINADAS {done}/{total}", &[("done", &done), ("total", &total)]), DIM));
     lines.push(Line::styled(tf("EN CURSO {live}", &[("live", &live)]), DIM));
     lines
@@ -351,6 +351,15 @@ mod tests {
         assert!(foot.contains("cambios sin commitear"), "{foot}");
         assert!(foot.contains("TERMINADAS 0/0"), "{foot}");
         assert!(foot.contains("EN CURSO 0"), "{foot}");
+    }
+
+    #[test]
+    fn the_rail_foot_paints_the_daemon_s_summary() {
+        let mut review = ReviewState::new("/x/ivozprovider".to_string());
+        review.runs_summary = super::super::run_groups::RunsSummary { done: 4, total: 6, live: 2 };
+        let foot = text(&footer(&review, WIDTH)).join("\n");
+        assert!(foot.contains("TERMINADAS 4/6"), "{foot}");
+        assert!(foot.contains("EN CURSO 2"), "{foot}");
     }
 
     fn text(lines: &[Line]) -> Vec<String> {

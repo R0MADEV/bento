@@ -3,7 +3,9 @@
 
 use serde_json::{json, Value};
 
-use super::{Fetched, Focus, ReviewState};
+use crossterm::event::KeyCode;
+
+use super::{Fetched, Focus, InputPurpose, ReviewState};
 use crate::i18n::t;
 
 impl ReviewState {
@@ -155,5 +157,43 @@ impl ReviewState {
             return;
         }
         self.drawer_width = crate::tui::drawer::toggle(self.drawer_width, &mut self.restored_drawer_width);
+    }
+
+    /// A key on the drawer. Listing past reviews, the arrows move a
+    /// selection and Enter opens one; showing a report, they scroll it, as
+    /// there is nothing to select in it.
+    pub(super) fn drawer_key(&mut self, code: KeyCode) {
+        if self.showing_history {
+            self.history_key(code);
+            return;
+        }
+        match code {
+            KeyCode::Up => self.scroll_drawer(-1),
+            KeyCode::Down => self.scroll_drawer(1),
+            KeyCode::PageUp => self.scroll_drawer(-10),
+            KeyCode::PageDown => self.scroll_drawer(10),
+            _ => {}
+        }
+    }
+
+    fn history_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Up => self.checkpoints_selected = self.checkpoints_selected.saturating_sub(1),
+            KeyCode::Down => {
+                if self.checkpoints_selected + 1 < self.checkpoints.len() {
+                    self.checkpoints_selected += 1;
+                }
+            }
+            KeyCode::Enter => self.open_selected_review(),
+            KeyCode::Char('d') => self.delete_selected_review(),
+            _ => {}
+        }
+    }
+
+    /// Opens the drawer's ask box, the drawer with it if it was folded.
+    pub(super) fn start_asking(&mut self) {
+        self.input_purpose = Some(InputPurpose::Ask);
+        self.input.clear();
+        self.open_drawer();
     }
 }

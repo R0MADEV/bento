@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.bento.mobile.domain.ReviewAgent
 import dev.bento.mobile.resources.Res
 import dev.bento.mobile.resources.cancel
 import dev.bento.mobile.resources.review_agent
@@ -30,11 +31,13 @@ import dev.bento.mobile.resources.review_launch
 import dev.bento.mobile.resources.review_new
 import org.jetbrains.compose.resources.stringResource
 
-/** What to review (a branch, or the uncommitted changes) and with which agent. */
+/** What to review (a branch, or the uncommitted changes) and with which of the daemon's
+ *  [agents], the first picked. Until the daemon names them, there is nothing to launch with. */
 @Composable
-fun NewReviewDialog(branches: List<String>, onLaunch: (branch: String?, agent: String) -> Unit, onDismiss: () -> Unit) {
+fun NewReviewDialog(branches: List<String>, agents: List<ReviewAgent>, onLaunch: (branch: String?, agent: String) -> Unit, onDismiss: () -> Unit) {
     var branch by remember { mutableStateOf<String?>(null) }
-    var agent by remember { mutableStateOf(REVIEW_AGENTS.first()) }
+    var picked by remember { mutableStateOf<String?>(null) }
+    val agent = picked ?: agents.firstOrNull()?.id
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.review_new)) },
@@ -47,11 +50,13 @@ fun NewReviewDialog(branches: List<String>, onLaunch: (branch: String?, agent: S
                 }
                 Text(stringResource(Res.string.review_agent), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (each in REVIEW_AGENTS) FilterChip(selected = agent == each, onClick = { agent = each }, label = { Text(each) })
+                    for (each in agents) FilterChip(selected = agent == each.id, onClick = { picked = each.id }, label = { Text(each.label) })
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onLaunch(branch, agent) }) { Text(stringResource(Res.string.review_launch)) } },
+        confirmButton = {
+            TextButton(onClick = { agent?.let { onLaunch(branch, it) } }, enabled = agent != null) { Text(stringResource(Res.string.review_launch)) }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) } },
     )
 }

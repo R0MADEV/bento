@@ -91,10 +91,11 @@ describe('the phone terminal socket', () => {
 describe('the phone terminal text size', () => {
   afterEach(() => { localStorage.clear() })
 
-  it('opens at the size remembered for the terminal section', () => {
-    localStorage.setItem('bento.textScale.terminal', '1.5')
-    const client = load() as unknown as { terminalFontSize: () => number }
-    expect(client.terminalFontSize()).toBe(19.5)
+  // The scale itself is text-size.js's (`textScaleOf`): here only xterm's size of it.
+  it("turns a section's scale into xterm's font size", () => {
+    const client = load() as unknown as { terminalFontSize: (scale: number) => number }
+    expect(client.terminalFontSize(1.5)).toBe(19.5)
+    expect(client.terminalFontSize(1)).toBe(13)
   })
 
   it('an A+ on the terminal section sets xterm font size and refits', () => {

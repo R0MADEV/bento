@@ -37,4 +37,11 @@ describe('each region zooms on its own', () => {
     expect(localStorage.getItem('bento.zoom.panel.review-1')).toBeNull()
     expect(localStorage.getItem('bento.zoom.region.review.sidebar')).toBe('1.2')
   })
+
+  it('forgets them once: a key under the old names written later is left alone', () => {
+    forgetGlobalZoom()
+    localStorage.setItem('bento.zoom', '1.4')
+    forgetGlobalZoom()
+    expect(localStorage.getItem('bento.zoom')).toBe('1.4')
+  })
 })

@@ -5,7 +5,9 @@
 
 use serde_json::{json, Value};
 
-use super::{Fetched, ReviewState};
+use crossterm::event::KeyCode;
+
+use super::{Fetched, InputPurpose, ReviewState};
 use crate::i18n::{n_, t};
 
 impl ReviewState {
@@ -69,6 +71,47 @@ async fn find(cwd: &str, branch: &str) -> Option<(Value, bool)> {
     let checkpoint = crate::request_data(json!({ "id": "1", "cmd": "review.checkpoint_get", "cwd": cwd, "base": branch })).await.ok()?;
     let stale = checkpoint.get("stale").and_then(Value::as_bool).unwrap_or(false);
     Some((checkpoint, stale))
+}
+
+impl ReviewState {
+    /// A key on the PRs' rail. Enter opens the PR, and sets the review on
+    /// its branch and its base, as on the desktop: otherwise you looked at
+    /// the PR and the file list was still the old one.
+    pub(super) fn prs_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Up => self.prs_selected = self.prs_selected.saturating_sub(1),
+            KeyCode::Down => {
+                if self.prs_selected + 1 < self.prs.len() {
+                    self.prs_selected += 1;
+                }
+            }
+            KeyCode::Enter => self.open_selected_pr(),
+            _ => {}
+        }
+    }
+
+    fn open_selected_pr(&mut self) {
+        let Some(entry) = self.prs.get(self.prs_selected).cloned() else { return };
+        // By its git branch, not by the name the PR carries: that one is the
+        // opener's and doesn't exist in your copy, so the diff came out
+        // without a single file.
+        let field = |key: &str| entry.get(key).and_then(Value::as_str).map(String::from);
+        if let Some(base) = field("baseRefName") {
+            self.base = self.pr_branch(&base);
+        }
+        if let Some(head) = field("headRefName") {
+            self.branch = Some(self.pr_branch(&head));
+            self.request_files();
+        }
+        if let Some(pr) = entry.get("number").and_then(Value::as_u64) {
+            self.request_pr_detail(pr);
+        }
+    }
+
+    pub(super) fn start_pr_comment(&mut self) {
+        self.input_purpose = Some(InputPurpose::PrComment);
+        self.input.clear();
+    }
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 
-use crate::{attach, current_dir_string, flag, positional, print_help, print_text, request, request_data, stream_review, tui};
+use crate::{attach, current_dir_string, flag, positional, print_help, print_text, request, request_data, stream_review, tui, Streamed};
 use crate::service::{daemon_install, daemon_restart, daemon_start, daemon_uninstall};
 use crate::i18n::{t, tf};
 
@@ -180,7 +180,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                     let agent = flag(args, "--agent");
                     stream_review(json!({
                         "id": "1", "cmd": "review.ask", "cwd": cwd, "base": flag(args, "--base"), "agent": agent, "question": question,
-                    })).await
+                    }), Streamed::Asked).await
                 }
                 None => { eprintln!("{}", crate::i18n::t("uso: bento review ask <pregunta> [--cwd <dir>] [--base <ref>] [--agent claude|codex|opencode]")); Ok(()) }
             },
@@ -194,7 +194,7 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
                 if let Some(branch) = flag(args, "--branch") {
                     body["branch"] = json!(branch);
                 }
-                stream_review(body).await
+                stream_review(body, Streamed::Launched).await
             }
             Some("pr") => match args.get(2).map(String::as_str) {
                 Some("diff") => match args.get(3).and_then(|s| s.parse::<u64>().ok()) {

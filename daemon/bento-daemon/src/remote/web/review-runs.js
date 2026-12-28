@@ -7,16 +7,14 @@
 // it goes on as a conversation.
 let reviewRuns=[];
 let reviewGroups=[];
+let reviewSummary={done:0,total:0,live:0};
 const foldedRunGroups=new Set();
 let selectedRunId=null;
 let reviewTimer=null;
 let runsTurn=0;
 const RUNS_EVERY_MS=2000;
 
-const LIVE_STATES=['queued','running'];
 const ENDED_LABEL={done:'terminada',failed:'fallida',cancelled:'cancelada',interrupted:'interrumpida'};
-
-function isLiveRun(run){return LIVE_STATES.includes(run.state)}
 
 function runTitle(run){return run.branch||'cambios actuales'}
 
@@ -29,14 +27,7 @@ function runStateLabel(run){
   return run.stage.index+'/'+run.stage.total+' · '+agentLabel(run.stage.agent);
 }
 
-// What it can still do: a live one can be stopped; an ended one taken off
-// the list, and launched again unless it finished well.
-function runActions(run){
-  if(isLiveRun(run))return['stop'];
-  if(run.state==='done')return['dismiss'];
-  return['relaunch','dismiss'];
-}
-
+// What a row may offer is the daemon's to say (`row.actions`).
 const ACTION_BUTTON={
   stop:'<button class="rv-run-act" onclick="event.stopPropagation();cancelRun(ID)">Detener</button>',
   relaunch:'<button class="rv-run-act" onclick="event.stopPropagation();relaunchRun(ID)">Relanzar</button>',
@@ -52,44 +43,32 @@ function terminalButtons(run){
     +esc(JSON.stringify(terminal))+','+id+')">Terminal '+(index+1)+'</button>').join('');
 }
 
-// A review in terminals whose agent is still there (running, or waiting on
-// the person once done) opens there, its report on top; any other shows
-// its report here.
+// What tapping a row shows is the daemon's to say: its terminal (the one
+// it names, its report on top) or its report here.
 function tapRun(id){
   const run=reviewRuns.find(r=>r.id===id);
-  const terminals=(run&&run.terminals)||[];
-  const hasItsAgent=Boolean(run)&&(isLiveRun(run)||Boolean(run.activity));
-  if(hasItsAgent&&terminals.length>0){openReviewTerminal(terminals[0],id);return}
+  const opensTerminal=Boolean(run)&&run.opens==='terminal'&&Boolean(run.focus_terminal);
+  if(opensTerminal){openReviewTerminal(run.focus_terminal,id);return}
   followRun(id);
 }
 
-// As the desktop sums them up: finished of all, and those running.
-function runsSummary(runs){
-  let done=0,live=0;
-  for(const run of runs){
-    if(run.state==='done')done++;
-    if(isLiveRun(run))live++;
-  }
-  return 'Terminadas '+done+'/'+runs.length+' · En curso '+live;
+// The daemon's own count: finished of all, and those running.
+function runsSummary(summary){
+  return 'Terminadas '+summary.done+'/'+summary.total+' · En curso '+summary.live;
 }
 
 // What its agent's terminal is doing, as the core reads it.
 const ACTIVITY_LABEL={working:'trabajando',waiting:'esperándote'};
 
-// The folder it is done in: its task's name, as Tasks shows it.
-function runFolder(run){
-  if(!run.task)return '';
-  return run.task.split('/').filter(Boolean).pop()||'';
-}
-
 function runRow(run){
   const id=esc(JSON.stringify(run.id));
-  const agents=run.agents.split(',').filter(Boolean).map(agentLabel).join(' + ');
-  const actions=terminalButtons(run)+runActions(run).map(action=>ACTION_BUTTON[action].replace('ID',id)).join('');
+  const agents=(run.agent_list||[]).map(agentLabel).join(' + ');
+  const actions=terminalButtons(run)+(run.actions||[]).map(action=>ACTION_BUTTON[action].replace('ID',id)).join('');
   const active=run.id===selectedRunId?' active':'';
   const error=run.error?'<span class="rv-run-error">'+esc(run.error)+'</span>':'';
   const activity=ACTIVITY_LABEL[run.activity]?'<span class="rv-run-activity activity-'+esc(run.activity)+'">'+ACTIVITY_LABEL[run.activity]+'</span>':'';
-  const folder=runFolder(run)?'<span class="rv-run-folder">'+esc(runFolder(run))+'</span>':'';
+  // The folder it is done in, named by the daemon as Tasks shows it.
+  const folder=run.folder?'<span class="rv-run-folder">'+esc(run.folder)+'</span>':'';
   return '<div class="rv-run'+active+'" onclick="tapRun('+id+')">'
     +'<div class="rv-run-info"><span class="rv-run-title">'+esc(runTitle(run))+'</span>'
     +'<span class="rv-run-meta">'+esc(agents)+activity+'</span>'+folder+error+'</div>'
@@ -118,14 +97,17 @@ function renderRuns(){
   list.style.display=reviewGroups.length?'flex':'none';
   list.innerHTML=reviewGroups.map(groupHtml).join('');
   const summary=document.getElementById('rv-summary');
-  if(summary)summary.textContent=runsSummary(reviewRuns);
+  if(summary)summary.textContent=runsSummary(reviewSummary);
   const selected=reviewRuns.find(run=>run.id===selectedRunId);
-  document.getElementById('rv-stop').style.display=selected&&isLiveRun(selected)?'block':'none';
+  const canStop=Boolean(selected)&&selected.live;
+  document.getElementById('rv-stop').style.display=canStop?'block':'none';
 }
 
-// The daemon's reviews by project; the rows, flat, for finding one by id.
-function showGroups(groups){
+// The daemon's reviews by project and its count of them; the rows, flat,
+// for finding one by id.
+function showGroups(groups,summary){
   reviewGroups=groups;
+  if(summary)reviewSummary=summary;
   reviewRuns=[];
   for(const group of groups){
     reviewRuns.push(...group.rows);
@@ -150,9 +132,10 @@ async function pollRuns(){
   if(!isReviewOnView())return;
   const turn=++runsTurn;
   try{
-    const res=await fetch('/api/review/runs/groups'+q);
+    const res=await fetch('/api/review/runs/overview'+q);
     if(!res.ok||turn!==runsTurn)return;
-    showGroups(await res.json());
+    const overview=await res.json();
+    showGroups(overview.groups,overview.summary);
   }catch(_){}
 }
 
@@ -187,8 +170,20 @@ function stopFollowing(){
   document.getElementById('rv-progress').style.display='none';
 }
 
+// A problem with a review, where its report goes.
+function showRunProblem(text){
+  const out=document.getElementById('rv-output');
+  out.className='rv-md';
+  out.innerHTML='<p class="err-msg">'+esc(text)+'</p>';
+}
+
+const COMMAND_PROBLEM={cancel:'No se pudo detener la review.',dismiss:'No se pudo quitar la review.'};
+
 async function runCommand(action,id){
-  try{await fetch('/api/review/runs/'+action+q+'&run_id='+encodeURIComponent(id),{method:'POST'});}catch(_){}
+  try{
+    const res=await fetch('/api/review/runs/'+action+q+'&run_id='+encodeURIComponent(id),{method:'POST'});
+    if(!res.ok)showRunProblem(COMMAND_PROBLEM[action]+' ('+res.status+')');
+  }catch(_){showRunProblem(COMMAND_PROBLEM[action]+' Error de conexión.');}
   await pollRuns();
 }
 
@@ -215,13 +210,11 @@ function openReviewTerminal(id,runId){
 
 // What the daemon answered: the review, and for one in terminals where it
 // is or why it could not start.
-async function launched(res){
-  if(!res.ok)return;
+async function launched(res,problem){
+  if(!res.ok){showRunProblem(problem+' ('+res.status+')');return}
   const started=await res.json();
   if(started.error){
-    const out=document.getElementById('rv-output');
-    out.className='rv-md';
-    out.innerHTML='<p class="err-msg">'+esc(started.error)+'</p>';
+    showRunProblem(started.error);
     await pollRuns();
     return;
   }
@@ -232,7 +225,8 @@ async function launched(res){
 }
 
 async function relaunchRun(id){
-  try{await launched(await fetch('/api/review/runs/relaunch'+q+'&run_id='+encodeURIComponent(id),{method:'POST'}));}catch(_){}
+  try{await launched(await fetch('/api/review/runs/relaunch'+q+'&run_id='+encodeURIComponent(id),{method:'POST'}),'No se pudo relanzar la review.');}
+  catch(_){showRunProblem('No se pudo relanzar la review. Error de conexión.');}
 }
 
 // Launches a review on the daemon, which answers with its run: a new one,
@@ -245,7 +239,7 @@ async function startReview(){
   let url='/api/review/runs/start'+q+'&cwd='+encodeURIComponent(dir)+'&base='+encodeURIComponent(base)+'&agents='+encodeURIComponent(selectedAgents().join(','))+'&terminal=true';
   if(branch)url+='&branch='+encodeURIComponent(branch);
   url+=contextParam();
-  try{await launched(await fetch(url,{method:'POST'}));}
+  try{await launched(await fetch(url,{method:'POST'}),'No se pudo iniciar la review.');}
   catch(_){document.getElementById('rv-output').innerHTML='<p class="err-msg">Error de conexión.</p>';}
 }
 
@@ -253,7 +247,6 @@ async function startReview(){
 function resetFollowView(){
   const out=document.getElementById('rv-output');
   hideChat();
-  reviewSessionId=null;reviewSessionAgent=null;
   out.className='empty-state';
   out.innerHTML='<div class="rv-placeholder">Esperando síntesis&#8230;</div>';
   document.getElementById('rv-progress-status').textContent='Iniciando…';
@@ -285,13 +278,13 @@ function followRun(id){
   const progress=document.getElementById('rv-progress');
   const progressStatus=document.getElementById('rv-progress-status');
   const progressStream=document.getElementById('rv-progress-stream');
-  let finalBuf='',batchBuf='',hasSynthesis=false,hasDocument=false;
-  const agentReports=[];
+  let finalBuf='',batchBuf='';
+  let hasSynthesis=false,hasError=false;
   reviewTimer=setInterval(()=>tickElapsed(id),500);
   const source=new EventSource('/api/review/runs/follow'+q+'&run_id='+encodeURIComponent(id));
   reviewSse=source;
-  const keepBatch=()=>{if(batchBuf.trim())agentReports.push(batchBuf);batchBuf='';};
   const paintFinal=()=>{out.className='rv-md';out.innerHTML=mdToHtml(finalBuf);};
+  const paintNoReport=()=>{out.className='empty-state';out.innerHTML='<div class="rv-placeholder">Esta review no dejó informe.</div>';};
   // The engine says who runs each stage, as the list does.
   const stageLabel=({index,total,agent})=>agentLabel(agent)+' · '+index+'/'+total;
   const end=()=>{
@@ -301,26 +294,26 @@ function followRun(id){
     progress.style.display='none';
   };
   const onEvent={
-    document:value=>{finalBuf=value;hasDocument=true;paintFinal();},
-    // The followed review ended (finished, stopped or failed): the list says which.
+    document:value=>{finalBuf=value;paintFinal();},
+    // The followed review ended (finished, stopped or failed): the list says
+    // which. Its report is only the daemon's document: none is made up here.
     done:()=>{
-      keepBatch();
-      if(!hasSynthesis&&!hasDocument&&agentReports.length){finalBuf=agentReports[agentReports.length-1];paintFinal();}
+      // An error the daemon sent stays on screen instead.
+      const leftNothing=!finalBuf&&!hasError;
       if(finalBuf)showChat();
+      if(leftNothing)paintNoReport();
       end();
       void pollRuns();
     },
-    error:value=>{out.className='rv-md';out.innerHTML='<p class="err-msg">'+esc(value)+'</p>';},
-    run:value=>{reviewRunId=value;},
-    session:({agent,id:session})=>{reviewSessionAgent=agent;reviewSessionId=session;},
+    error:value=>{hasError=true;out.className='rv-md';out.innerHTML='<p class="err-msg">'+esc(value)+'</p>';},
     tool:value=>{progressStatus.textContent=value.slice(0,120);},
     batch:value=>{
-      keepBatch();
+      batchBuf='';
       progressStatus.textContent=stageLabel(value);
       progressStream.textContent='';
     },
     synthesis:()=>{
-      keepBatch();
+      batchBuf='';
       hasSynthesis=true;
       progressStatus.textContent='Síntesis final…';
       out.className='rv-md';

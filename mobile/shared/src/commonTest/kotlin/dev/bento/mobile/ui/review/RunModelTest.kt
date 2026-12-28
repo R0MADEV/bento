@@ -29,7 +29,7 @@ class RunModelTest {
     fun mainIsLeftAlone() = Dispatchers.resetMain()
 
     @Test
-    fun theReportIsBuiltFromItsTextAndTheDocumentReplacesIt() = runTest(dispatcher) {
+    fun theReportIsOnlyTheDaemonsDocumentNeverTheTextPiecedTogether() = runTest(dispatcher) {
         val reviews = FakeReviews(listed = listOf(ReviewGroup("/u/bento", "bento", listOf(done))))
         val model = RunModel(reviews, id = "7")
 
@@ -39,7 +39,7 @@ class RunModelTest {
         reviews.frames.send(ReviewFrame.Text("uno "))
         reviews.frames.send(ReviewFrame.Text("dos"))
         runCurrent()
-        assertEquals("uno dos", model.state.value.text)
+        assertEquals("", model.state.value.text, "no document yet: no report")
         assertEquals(ReviewFrame.Batch(1, 2, "claude", "Lógica"), model.state.value.stage)
 
         reviews.frames.send(ReviewFrame.Synthesis)
@@ -71,12 +71,12 @@ class RunModelTest {
         val reviews = FakeReviews()
         val model = RunModel(reviews, id = "7")
         model.follow()
-        reviews.frames.send(ReviewFrame.Text("uno"))
+        reviews.frames.send(ReviewFrame.Document("uno"))
         runCurrent()
 
         reviews.frames = Channel(Channel.UNLIMITED)
         model.follow()
-        reviews.frames.send(ReviewFrame.Text("uno"))
+        reviews.frames.send(ReviewFrame.Document("uno"))
         runCurrent()
 
         assertEquals("uno", model.state.value.text)

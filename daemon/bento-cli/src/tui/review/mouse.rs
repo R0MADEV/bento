@@ -309,7 +309,7 @@ impl ReviewMouse<'_> {
 
     /// The rail: its edge, its chevron and its rows.
     fn rail(self, review: &mut ReviewState, mouse: MouseEvent) {
-        let (_, items, _) = super::draw::sidebar_rows(review);
+        let (_, items, _) = super::rail_items::sidebar_rows(review);
         let layout = crate::tui::sidebar::slots(&items, &[]);
         let rail = crate::tui::rail::RailMouse {
             width: self.width,

@@ -10,8 +10,9 @@ import dev.bento.mobile.domain.JiraBoard
 import dev.bento.mobile.domain.JiraIssueView
 import dev.bento.mobile.domain.JiraBoardView
 import dev.bento.mobile.domain.Pairing
+import dev.bento.mobile.domain.ReviewAgent
 import dev.bento.mobile.domain.ReviewFrame
-import dev.bento.mobile.domain.ReviewGroup
+import dev.bento.mobile.domain.ReviewOverview
 import dev.bento.mobile.domain.ReviewStarted
 import dev.bento.mobile.domain.Reviews
 import dev.bento.mobile.domain.reviewFrameOf
@@ -144,7 +145,9 @@ class DaemonClient(private val pairing: Pairing, engine: HttpClientEngine? = nul
         }
     }
 
-    override suspend fun groups(): List<ReviewGroup> = callAgain { get(api("review/runs/groups")) { auth() } }.body()
+    override suspend fun overview(): ReviewOverview = callAgain { get(api("review/runs/overview")) { auth() } }.body()
+
+    override suspend fun agents(): List<ReviewAgent> = callAgain { get(api("review/agents")) { auth() } }.body()
 
     override suspend fun branches(cwd: String): List<String> = callAgain { get(api("review/branches")) { auth(); parameter("cwd", cwd) } }.body()
 

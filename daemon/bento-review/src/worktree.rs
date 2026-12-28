@@ -83,11 +83,14 @@ fn common_git_dir(repo: &Path) -> Result<PathBuf, String> {
     path.canonicalize().map_err(|error| error.to_string())
 }
 
+/// How every review checkout's folder is named first, wherever the temp folder is.
+pub const CONTEXT_PREFIX: &str = "bento-review-context-";
+
 fn managed_context_path(repo: &Path, reference: &str) -> Result<PathBuf, String> {
     let mut hasher = DefaultHasher::new();
     common_git_dir(repo)?.hash(&mut hasher);
     reference.hash(&mut hasher);
-    Ok(std::env::temp_dir().join(format!("bento-review-context-{:016x}-{}", hasher.finish(), unique_suffix())))
+    Ok(std::env::temp_dir().join(format!("{CONTEXT_PREFIX}{:016x}-{}", hasher.finish(), unique_suffix())))
 }
 
 #[cfg(unix)]
@@ -109,7 +112,7 @@ pub fn is_managed_review_worktree(path: &Path) -> bool {
         && path
             .file_name()
             .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("bento-review-context-"))
+            .is_some_and(|name| name.starts_with(CONTEXT_PREFIX))
 }
 
 pub fn normalize_review_path(relative: &str) -> Result<String, String> {

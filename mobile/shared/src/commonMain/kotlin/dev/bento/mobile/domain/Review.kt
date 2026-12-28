@@ -40,27 +40,77 @@ data class ReviewRun(
     val terminals: List<String> = emptyList(),
     /** What its agent's terminal is doing (`working`, `waiting`, `idle`), while it is open. */
     val activity: String? = null,
+    /** Queued or running, as the daemon says. */
+    val live: Boolean = false,
+    /** What its row may offer, in order: `stop`, `relaunch`, `dismiss`. */
+    val actions: List<String> = emptyList(),
+    /** What tapping it shows: `terminal` or `report`. */
+    val opens: String? = null,
+    /** The terminal to show when it opens in one. */
+    @SerialName("focus_terminal") val focusTerminal: String? = null,
+    /** Its task's folder name, as Tasks shows it. */
+    val folder: String? = null,
+    /** The agents asked for, one by one. */
+    @SerialName("agent_list") val agentList: List<String> = emptyList(),
 ) {
-    val isLive: Boolean get() = state == "queued" || state == "running"
-
-    /** Where tapping it goes: a live one in terminals, where its agents are; any other, its report. */
+    /** Where tapping it goes, as the daemon decided: the terminal it names, else its report. */
     val destination: ReviewDestination
         get() {
-            val first = terminals.firstOrNull()
-            if (isLive && first != null) return ReviewDestination.Terminal(first)
-            return ReviewDestination.Report(id)
+            val terminal = focusTerminal
+            val opensATerminal = opens == "terminal" && terminal != null
+            if (!opensATerminal) return ReviewDestination.Report(id)
+            return ReviewDestination.Terminal(terminal)
         }
 
-    /** One that did not finish can be launched again. */
-    val canRelaunch: Boolean get() = state == "failed" || state == "cancelled" || state == "interrupted"
+    /** The daemon's [actions] this app knows, in its order. */
+    val rowActions: List<ReviewAction>
+        get() {
+            val known = mutableListOf<ReviewAction>()
+            for (name in actions) {
+                val action = ReviewAction.of(name) ?: continue
+                known += action
+            }
+            return known
+        }
 
     val progress: ReviewProgress get() = progressOf(this)
+}
+
+/** Something a review's row offers, as the daemon names it. */
+enum class ReviewAction(val wire: String) {
+    Stop("stop"),
+    Relaunch("relaunch"),
+    Dismiss("dismiss"),
+    ;
+
+    companion object {
+        /** None for one this app does not know yet: it is not offered. */
+        fun of(name: String): ReviewAction? {
+            for (action in entries) {
+                if (action.wire == name) return action
+            }
+            return null
+        }
+    }
 }
 
 /** A project and its reviews, newest first (`mobile/contract/review-groups.json`): the daemon
  *  groups every project's as Tasks groups the tasks, a project without any included. */
 @Serializable
 data class ReviewGroup(val project: String, val name: String, val rows: List<ReviewRun>)
+
+/** An agent a review can be launched with (`mobile/contract/review-agents.json`): [id] is
+ *  what is sent, [label] what is shown. */
+@Serializable
+data class ReviewAgent(val id: String, val label: String)
+
+/** The list's sums as the daemon counts them: finished of all, and those under way. */
+@Serializable
+data class ReviewSummary(val done: Int, val total: Int, val live: Int)
+
+/** Every project's reviews and their sums (`mobile/contract/review-overview.json`). */
+@Serializable
+data class ReviewOverview(val groups: List<ReviewGroup>, val summary: ReviewSummary)
 
 /** What a review's row says it is doing. */
 sealed interface ReviewProgress {

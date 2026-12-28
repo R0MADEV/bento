@@ -12,10 +12,15 @@ import dev.bento.mobile.domain.JiraIssueView
 import dev.bento.mobile.domain.JiraTransition
 import dev.bento.mobile.domain.AgentSession
 import dev.bento.mobile.domain.Pairing
+import dev.bento.mobile.domain.ReviewAction
+import dev.bento.mobile.domain.ReviewAgent
+import dev.bento.mobile.domain.ReviewDestination
 import dev.bento.mobile.domain.ReviewGroup
+import dev.bento.mobile.domain.ReviewOverview
 import dev.bento.mobile.domain.ReviewRun
 import dev.bento.mobile.domain.ReviewStage
 import dev.bento.mobile.domain.ReviewStarted
+import dev.bento.mobile.domain.ReviewSummary
 import dev.bento.mobile.domain.TaskAgent
 import dev.bento.mobile.domain.TaskBadge
 import dev.bento.mobile.domain.TaskChange
@@ -173,6 +178,41 @@ class ContractTest {
         assertEquals("working", groups[0].rows[0].activity)
         assertEquals(null, groups[0].rows[1].activity)
         assertEquals(emptyList(), groups[1].rows)
+    }
+
+    /** What each row allows and opens is the daemon's: the app reads it, never works it out. */
+    @Test
+    fun eachRowSaysWhatItAllowsAndWhatItOpens() {
+        val rows = strict.decodeFromString<List<ReviewGroup>>(contract("review-groups.json"))[0].rows
+
+        assertEquals(true, rows[0].live)
+        assertEquals(listOf(ReviewAction.Stop), rows[0].rowActions)
+        assertEquals(ReviewDestination.Terminal("pty-review-1798420459448-0"), rows[0].destination)
+        assertEquals("bento-login", rows[0].folder)
+        assertEquals(listOf("claude", "codex"), rows[0].agentList)
+        assertEquals(false, rows[1].live)
+        assertEquals(listOf(ReviewAction.Relaunch, ReviewAction.Dismiss), rows[1].rowActions)
+        assertEquals(ReviewDestination.Report("1798420000000"), rows[1].destination)
+        assertEquals(null, rows[1].folder)
+    }
+
+    /** The whole list and its sums, as every client paints them. */
+    @Test
+    fun theReviewOverviewDecodes() {
+        val overview = strict.decodeFromString<ReviewOverview>(contract("review-overview.json"))
+
+        assertEquals(listOf("bento", "deitu"), overview.groups.map { it.name })
+        assertEquals(ReviewSummary(done = 1, total = 2, live = 1), overview.summary)
+        assertEquals(listOf(ReviewAction.Dismiss), overview.groups[0].rows[1].rowActions)
+    }
+
+    /** The agents a review can be launched with, in the order the daemon offers them. */
+    @Test
+    fun theReviewAgentsDecode() {
+        val agents = strict.decodeFromString<List<ReviewAgent>>(contract("review-agents.json"))
+
+        assertEquals(ReviewAgent(id = "claude", label = "Claude"), agents.first())
+        assertEquals(listOf("claude", "codex", "opencode"), agents.map { it.id })
     }
 
     @Test

@@ -28,6 +28,7 @@ const REVIEW_RUNS_JS: &str = include_str!("web/review-runs.js");
 const REVIEW_PR_JS: &str = include_str!("web/review-pr.js");
 const REVIEW_REPORT_JS: &str = include_str!("web/review-report.js");
 const REVIEW_TARGETS_JS: &str = include_str!("web/review-targets.js");
+const REVIEW_PROJECT_JS: &str = include_str!("web/review-project.js");
 const FRAMES_JS: &str = include_str!("web/frames.js");
 const TEXT_SIZE_JS: &str = include_str!("web/text-size.js");
 // xterm, served from here: from a CDN a phone without internet (on the same
@@ -48,7 +49,7 @@ fn agents_js() -> &'static str {
 }
 
 /// Every asset the page loads, by the path it is asked for.
-const ASSET_PATHS: [&str; 19] = [
+const ASSET_PATHS: [&str; 20] = [
     "/shared.css",
     "/terminal.css",
     "/review.css",
@@ -61,6 +62,7 @@ const ASSET_PATHS: [&str; 19] = [
     "/review-pr.js",
     "/review-report.js",
     "/review-targets.js",
+    "/review-project.js",
     "/agents.js",
     "/frames.js",
     "/text-size.js",
@@ -85,6 +87,7 @@ fn asset_of(path: &str) -> Option<(&'static str, &'static str)> {
         "/review-pr.js" => ("text/javascript", REVIEW_PR_JS),
         "/review-report.js" => ("text/javascript", REVIEW_REPORT_JS),
         "/review-targets.js" => ("text/javascript", REVIEW_TARGETS_JS),
+        "/review-project.js" => ("text/javascript", REVIEW_PROJECT_JS),
         "/agents.js" => ("text/javascript", agents_js()),
         "/frames.js" => ("text/javascript", FRAMES_JS),
         "/text-size.js" => ("text/javascript", TEXT_SIZE_JS),
@@ -252,6 +255,7 @@ mod tests {
         assert!(MOBILE_HTML.contains(r#"src="/review-runs.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-report.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-targets.js""#));
+        assert!(MOBILE_HTML.contains(r#"src="/review-project.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-pr.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-ask.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/text-size.js""#));
@@ -346,6 +350,8 @@ mod tests {
         assert!(report.contains("function showReviewReport"));
         let targets = asset_of("/review-targets.js").map(|(_, body)| body).unwrap_or_default();
         assert!(targets.contains("function loadTargets"));
+        let project = asset_of("/review-project.js").map(|(_, body)| body).unwrap_or_default();
+        assert!(project.contains("function onProjectChange"));
         let text_size = asset_of("/text-size.js").map(|(_, body)| body).unwrap_or_default();
         assert!(text_size.contains("function mountTextSizes"));
         assert!(REVIEW_ASK_JS.contains("function sendAsk"));

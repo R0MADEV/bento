@@ -1,5 +1,5 @@
 import { open as openUrl } from '@tauri-apps/plugin-shell'
-import { toLayoutPixels, zoomOf } from '../../ui/helpers/zoom'
+import { zoomOf } from '../../ui/helpers/zoom'
 import { esc } from './reviewFormat'
 import type { ChecksReport } from './prChecks'
 import type { CheckVerdict } from '../../generated/bindings/CheckVerdict'
@@ -38,8 +38,9 @@ export function showReviewCiPopover(root: HTMLElement, { checks, report }: CiChe
     const anchorRect = anchor.getBoundingClientRect()
     const rootRect = root.getBoundingClientRect()
     const zoom = zoomOf(root)
-    popover.style.top = `${toLayoutPixels(anchorRect.bottom - rootRect.top, zoom) + 4}px`
-    popover.style.left = `${toLayoutPixels(anchorRect.left - rootRect.left, zoom)}px`
+    // The pointer is in screen pixels, the popover in the region's own.
+    popover.style.top = `${(anchorRect.bottom - rootRect.top) / zoom + 4}px`
+    popover.style.left = `${(anchorRect.left - rootRect.left) / zoom}px`
     root.append(popover)
     const close = (e: MouseEvent): void => {
       if (!popover.contains(e.target as Node)) { popover.remove(); document.removeEventListener('click', close) }

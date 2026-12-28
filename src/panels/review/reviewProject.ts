@@ -6,7 +6,8 @@ import { reviewT } from './i18n'
 // registered in the core (`bento_core::task_repos`), the last one remembered.
 // The folder button still opens any other folder.
 
-const REPO_KEY = 'bento.review.repo'
+/** Where the project Review was on last is remembered. */
+export const REPO_KEY = 'bento.review.repo'
 
 export interface StartingRepoInput {
   /// The folder Review was opened on (the session's, else the one remembered).
@@ -31,8 +32,9 @@ function registered(): string[] {
   return Array.isArray(repos) ? (repos as string[]) : []
 }
 
-function projectName(repo: string): string {
-  return repo.replace(/\/$/, '').split('/').pop() ?? repo
+/** A project's name: the last part of its folder, whatever the slashes. */
+export function projectName(repo: string): string {
+  return repo.replace(/\\/g, '/').replace(/\/$/, '').split('/').pop() ?? repo
 }
 
 export interface ReviewProjectDeps {

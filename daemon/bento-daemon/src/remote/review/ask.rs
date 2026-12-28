@@ -45,26 +45,29 @@ pub(crate) async fn ask(cwd: &str, (base, run_id): (Option<&str>, Option<&str>),
     let kept = tokio::spawn(forward_keeping(answer_rx, tx.clone()));
     answer_with(&cp, cwd, agent, question, &answer_tx).await;
     drop(answer_tx);
-    let Some(answer) = kept.await.ok().flatten() else { return };
-    if !answer.trim().is_empty() {
-        if let Err(reason) = bento_review::checkpoints::file_answer(&cp, question, &answer) {
-            let _ = tx.send(format!("\n\n**No se guardó la respuesta:** {reason}\n")).await;
-        }
+    let Ok(answer) = kept.await else { return };
+    let has_answer = !answer.trim().is_empty();
+    let filed = match has_answer {
+        true => bento_review::checkpoints::file_answer(&cp, question, &answer),
+        false => Ok(()),
+    };
+    if let Err(reason) = filed {
+        let _ = tx.send(format!("\n\n**No se guardó la respuesta:** {reason}\n")).await;
     }
-    let _ = tx.send("[DONE]".into()).await;
+    let _ = tx.send(bento_review::stream::DONE.into()).await;
 }
 
 /// Sends each chunk on to the client while it listens and gives back all of
 /// them, the answer. A client that leaves does not end it: the answer is
 /// finished and filed, so the conversation is whole when it comes back.
-async fn forward_keeping(mut chunks: tokio::sync::mpsc::Receiver<String>, tx: tokio::sync::mpsc::Sender<String>) -> Option<String> {
+async fn forward_keeping(mut chunks: tokio::sync::mpsc::Receiver<String>, tx: tokio::sync::mpsc::Sender<String>) -> String {
     let mut answer = String::new();
     let mut listening = true;
     while let Some(chunk) = chunks.recv().await {
         answer.push_str(&chunk);
         listening = listening && tx.send(chunk).await.is_ok();
     }
-    Some(answer)
+    answer
 }
 
 /// The answer, streamed through `tx`: from the review's own session when it
@@ -235,7 +238,7 @@ mod tests {
             chunks_tx.send(chunk.to_string()).await.unwrap();
         }
         drop(chunks_tx);
-        assert_eq!(kept.await.unwrap().as_deref(), Some("Porque sí."));
+        assert_eq!(kept.await.unwrap(), "Porque sí.");
         assert_eq!(client_rx.recv().await.as_deref(), Some("Porque "));
         assert_eq!(client_rx.recv().await.as_deref(), Some("sí."));
     }
@@ -252,6 +255,6 @@ mod tests {
             chunks_tx.send(chunk.to_string()).await.expect("the agent goes on writing");
         }
         drop(chunks_tx);
-        assert_eq!(kept.await.unwrap().as_deref(), Some("Porque sí."));
+        assert_eq!(kept.await.unwrap(), "Porque sí.");
     }
 }

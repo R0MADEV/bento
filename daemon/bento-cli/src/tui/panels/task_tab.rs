@@ -25,8 +25,6 @@ impl Panel {
         tasks.dock.key(key);
     }
 
-    /// A paste: to the docked terminal in use, or into the box being typed
-    /// in, whole; with neither, it presses nothing.
     /// The task's terminals: `+` opens one more (as the app's "+ Nuevo
     /// agente"), `]` and `[` go through those it has.
     pub(super) async fn task_terminals_key(&mut self, key: char) {
@@ -46,6 +44,8 @@ impl Panel {
         }
     }
 
+    /// A paste: to the docked terminal in use, or into the box being typed
+    /// in, whole; with neither, it presses nothing.
     pub(in crate::tui) async fn paste(&mut self, text: &str, width: &mut u16, restored: &mut u16) {
         if self.dock_focused() {
             if let Some(tasks) = &self.tasks {
@@ -127,16 +127,19 @@ impl Panel {
             tasks.dock.open = !tasks.dock.open;
             return;
         }
+        if !tasks.dock.open {
+            tasks.dock.focused = false;
+            return;
+        }
         let area = ratatui::layout::Rect { x: 0, y: 0, width, height };
-        let hit = tasks.dock.open.then(|| tasks.dock.hit(area, column, row)).flatten();
-        match hit {
+        match tasks.dock.hit(area, column, row) {
             Some(dock_list::DockHit::Terminal(index)) => tasks.dock.pick(index).await,
             Some(dock_list::DockHit::New) => {
                 if let Err(message) = tasks.dock.open_another(None).await {
                     self.status = message;
                 }
             }
-            None => tasks.dock.focused = tasks.dock.open && tasks.dock.has_terminal(),
+            None => tasks.dock.focused = tasks.dock.has_terminal(),
         }
     }
 

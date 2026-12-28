@@ -43,7 +43,7 @@ pub fn parse_stream_line(line: &str) -> StreamLine {
     }
     // The document is the only marker with a body of its own, and that body
     // is markdown with newlines in it.
-    if let Some(document) = line.strip_prefix("[DOCUMENT]\n") {
+    if let Some(document) = line.strip_prefix(DOCUMENT) {
         return StreamLine::Document(document.to_string());
     }
     if let Some(rest) = bracketed(line, "[BATCH:") {
@@ -80,13 +80,26 @@ pub fn line_of(event: &crate::engine::ReviewEvent) -> String {
         ReviewEvent::Synthesis => "[SYNTHESIS]".to_string(),
         ReviewEvent::Session { agent, id } => format!("[SESSION:{agent}:{id}]"),
         ReviewEvent::Error(message) => format!("[ERROR] {message}"),
-        ReviewEvent::Document(document) => format!("[DOCUMENT]\n{document}"),
+        ReviewEvent::Document(document) => document_line(document),
         ReviewEvent::Done => DONE.to_string(),
     }
 }
 
 /// The line that ends a stream: the review or the answer is complete.
 pub const DONE: &str = "[DONE]";
+
+/// What the line carrying a review's report starts with; its body follows.
+const DOCUMENT: &str = "[DOCUMENT]\n";
+
+/// The line that carries `document`, a review's report.
+pub fn document_line(document: &str) -> String {
+    format!("{DOCUMENT}{document}")
+}
+
+/// Whether `line` carries a review's report.
+pub fn is_document_line(line: &str) -> bool {
+    line.starts_with(DOCUMENT)
+}
 
 /// The line that names the run, first of its stream.
 pub fn run_line(id: &str) -> String {

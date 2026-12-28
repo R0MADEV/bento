@@ -14,7 +14,7 @@ vi.mock('../../../src/core/git/taskRepos', () => ({
   followTaskRepos: (onChanged: () => void) => { mocks.onChanged = onChanged; return () => { mocks.onChanged = null } },
 }))
 
-import { buildReviewProjectSelect, startingRepo } from '../../../src/panels/review/reviewProject'
+import { buildReviewProjectSelect, projectName, startingRepo } from '../../../src/panels/review/reviewProject'
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', makeLocalStorage())
@@ -95,5 +95,13 @@ describe('buildReviewProjectSelect', () => {
     const select = buildReviewProjectSelect({ getRepoPath: () => '/r/deitu', openRepo })
     expect(await select.start()).toBe('/r/deitu')
     expect(openRepo).not.toHaveBeenCalled()
+  })
+})
+
+describe("a project's name", () => {
+  it('is the last part of its folder, whatever the slashes', () => {
+    expect(projectName('/Users/me/work/deitu/')).toBe('deitu')
+    expect(projectName('C:\\work\\ivoz')).toBe('ivoz')
+    expect(projectName('solo')).toBe('solo')
   })
 })

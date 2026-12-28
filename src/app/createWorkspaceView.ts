@@ -6,7 +6,7 @@ import { icon } from '../ui/helpers/icons'
 import { isMac, shortcutLabel } from '../ui/helpers/platform'
 import { currentPanelIndex } from '../core/workspace/currentPanel'
 import { appT } from '../core/i18n'
-import { markZoomRegion } from '../ui/helpers/zoomRegions'
+import { markPanelZoomRegion } from '../ui/helpers/zoomRegions'
 
 export interface WorkspaceView {
   element: HTMLElement
@@ -96,7 +96,7 @@ export function createWorkspaceView(panels: PanelRegistry, options: WorkspaceOpt
       const wrapper = document.createElement('div')
       wrapper.className = 'panel-wrapper'
       // A panel without columns zooms as one region; one with columns marks its own.
-      markZoomRegion(instance.element, typeOf(id))
+      markPanelZoomRegion(instance.element, typeOf(id))
       wrapper.appendChild(instance.element)
 
       const closeBtn = document.createElement('button')

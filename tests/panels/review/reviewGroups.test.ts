@@ -1,13 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeLocalStorage } from '../../helpers/localStorage'
-import { filterReviewGroups, runActivity, runFolder, type ReviewGroup, type ReviewGroupRow } from '../../../src/panels/review/reviewGroups'
-
-function row(id: string, overrides: Partial<ReviewGroupRow> = {}): ReviewGroupRow {
-  return {
-    id, cwd: '/r/deitu', base: 'main', branch: `feat/${id}`, agents: 'claude', state: 'running',
-    stage: null, synthesis: false, error: null, started_at: 1, ended_at: null, activity: null, ...overrides,
-  }
-}
+import { asOverview, filterReviewGroups, runActivity, type ReviewGroup } from '../../../src/panels/review/reviewGroups'
+import { reviewRow as row } from '../../helpers/reviewRow'
 
 function groups(): ReviewGroup[] {
   return [
@@ -40,8 +34,21 @@ describe('the reviews by project', () => {
     expect(runActivity(row('a'))).toBeNull()
   })
 
-  it('show the folder of the task they are done in, short', () => {
-    expect(runFolder(row('a', { task: '/Users/me/work/deitu-login/' }))).toBe('work/deitu-login')
-    expect(runFolder(row('a'))).toBe('')
+  it('match the folder of the task they are done in, as the daemon names it', () => {
+    const named: ReviewGroup[] = [{ project: '/r/deitu', name: 'deitu', rows: [row('a', { folder: 'deitu-login' }), row('b')] }]
+    expect(filterReviewGroups(named, 'LOGIN')[0].rows.map(r => r.id)).toEqual(['a'])
+  })
+})
+
+describe('what the daemon answers for the list', () => {
+  it('is its groups and its summary', () => {
+    const summary = { done: 1, total: 2, live: 1 }
+    expect(asOverview({ groups: groups(), summary })).toEqual({ groups: groups(), summary })
+  })
+
+  it('is an empty list without a summary when it is not one (an older daemon)', () => {
+    expect(asOverview(undefined)).toEqual({ groups: [], summary: null })
+    expect(asOverview({ groups: 'roto', summary: null })).toEqual({ groups: [], summary: null })
+    expect(asOverview({ groups: groups() })).toEqual({ groups: groups(), summary: null })
   })
 })

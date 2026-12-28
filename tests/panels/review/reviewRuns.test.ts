@@ -1,6 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeLocalStorage } from '../../helpers/localStorage'
-import { isLive, runActions, runProgress, runTitle, type ReviewRunInfo } from '../../../src/panels/review/reviewRuns'
+
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(async (_cmd: string, _args?: unknown) => undefined as unknown) }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }))
+
+import {
+  forgetReviewReport,
+  reportWasDeleted,
+  runProgress,
+  runTitle,
+  startReviewRun,
+  type ReviewRunInfo,
+} from '../../../src/panels/review/reviewRuns'
 
 function run(overrides: Partial<ReviewRunInfo> = {}): ReviewRunInfo {
   return {
@@ -34,18 +45,28 @@ describe('a review in the list', () => {
     expect(runProgress(run({ state: 'interrupted' }))).toBe('Interrumpida')
   })
 
-  it('offers stopping while it runs, launching again when it did not finish, removing once ended', () => {
-    expect(runActions(run({ state: 'queued' }))).toEqual(['stop'])
-    expect(runActions(run())).toEqual(['stop'])
-    expect(runActions(run({ state: 'done' }))).toEqual(['dismiss'])
-    expect(runActions(run({ state: 'failed' }))).toEqual(['relaunch', 'dismiss'])
-    expect(runActions(run({ state: 'cancelled' }))).toEqual(['relaunch', 'dismiss'])
-    expect(runActions(run({ state: 'interrupted' }))).toEqual(['relaunch', 'dismiss'])
+})
+
+describe('the requests to the daemon', () => {
+  beforeEach(() => { mocks.invoke.mockReset() })
+
+  it('launches a review in terminals of the branch\'s task', async () => {
+    mocks.invoke.mockResolvedValueOnce({ run_id: 'r-1', fresh: true })
+    const started = await startReviewRun({ cwd: '/r', base: 'main', branch: 'feat/a', agents: ['claude'], context: 'ctx' })
+    expect(started.run_id).toBe('r-1')
+    expect(mocks.invoke).toHaveBeenCalledWith('review_start', { cwd: '/r', base: 'main', branch: 'feat/a', agents: ['claude'], context: 'ctx', inTerminal: true })
   })
 
-  it('is live while queued or running', () => {
-    expect(isLive(run({ state: 'queued' }))).toBe(true)
-    expect(isLive(run())).toBe(true)
-    expect(isLive(run({ state: 'done' }))).toBe(false)
+  it('deletes a report and remembers it was deleted, not that it never was', async () => {
+    expect(reportWasDeleted('r-9')).toBe(false)
+    await forgetReviewReport('r-9')
+    expect(mocks.invoke).toHaveBeenCalledWith('review_forget_report', { id: 'r-9' })
+    expect(reportWasDeleted('r-9')).toBe(true)
+  })
+
+  it('does not take a report the daemon refused to delete for deleted', async () => {
+    mocks.invoke.mockRejectedValueOnce(new Error('live'))
+    await expect(forgetReviewReport('r-10')).rejects.toThrow('live')
+    expect(reportWasDeleted('r-10')).toBe(false)
   })
 })

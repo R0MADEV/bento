@@ -4,14 +4,14 @@
 //! review does not.
 
 use serde_json::{json, Value};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::mpsc;
 
 use super::{fail, ok, Request};
 use crate::review_runs::{self, Follow, Spec, Started};
 
 /// The commands this file answers; the rest of `review.*` is `review.rs`'s.
 pub(crate) fn handles(cmd: &str) -> bool {
-    matches!(cmd, "review.start" | "review.runs" | "review.groups" | "review.forget_report" | "review.follow" | "review.cancel" | "review.relaunch" | "review.dismiss" | "review.runs_subscribe")
+    matches!(cmd, "review.start" | "review.runs" | "review.groups" | "review.overview" | "review.forget_report" | "review.follow" | "review.cancel" | "review.relaunch" | "review.dismiss" | "review.runs_subscribe")
 }
 
 /// Those that keep sending after the answer, and so live with the connection.
@@ -45,6 +45,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String), out: &m
         ("review.start", None, _) => send(fail(&req.id, "cwd required".into())),
         ("review.runs", cwd, _) => send(ok(&req.id, json!(review_runs::list(cwd.as_deref())))),
         ("review.groups", _, _) => send(ok(&req.id, json!(review_runs::groups()))),
+        ("review.overview", _, _) => send(ok(&req.id, json!(review_runs::overview()))),
         ("review.runs_subscribe", _, _) => {
             review_tasks.push(review_runs::subscribe(out.clone()));
             send(ok(&req.id, json!({})));
@@ -84,28 +85,10 @@ fn output(id: &str, line: &str) -> String {
 /// What the review said so far, then the rest as it comes, then its end.
 /// Stops as soon as the client is gone: only the following ends.
 async fn forward(id: String, follow: Follow, out: mpsc::UnboundedSender<String>) {
-    for line in &follow.replay {
-        let is_end = line == bento_review::stream::DONE;
-        if is_end {
-            continue;
-        }
-        if out.send(output(&id, line)).is_err() {
+    let mut lines = review_runs::Lines::of(follow);
+    while let Some(line) = lines.next().await {
+        if out.send(output(&id, &line)).is_err() {
             return;
-        }
-    }
-    if let Some(mut live) = follow.live {
-        loop {
-            let line = match live.recv().await {
-                Ok(line) => line,
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                Err(broadcast::error::RecvError::Closed) => break,
-            };
-            if line == bento_review::stream::DONE {
-                continue;
-            }
-            if out.send(output(&id, &line)).is_err() {
-                return;
-            }
         }
     }
     let _ = out.send(json!({ "event": "review.done", "run_id": id }).to_string());

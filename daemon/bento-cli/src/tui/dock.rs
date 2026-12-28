@@ -110,14 +110,14 @@ impl Dock {
     /// Shows the terminal of the task at `path`, if it has one open. Another
     /// task drops the one being watched; the same task keeps it.
     pub(super) async fn show(&mut self, path: &str) {
-        if self.path == path && self.terminal.is_some() && self.wanted.is_none() {
+        let is_already_shown = self.path == path && self.terminal.is_some() && self.wanted.is_none();
+        if is_already_shown {
             return;
         }
         let same_task = self.path == path;
         self.path = path.to_string();
         self.focused = false;
-        let list = crate::request_data(serde_json::json!({ "id": "1", "cmd": "terminals.list" })).await.unwrap_or_default();
-        self.entries = dock_list::entries_of(&list, path, &std::env::var("HOME").unwrap_or_default());
+        self.reload_entries().await;
         if !same_task || self.index >= self.entries.len() {
             self.index = 0;
         }
@@ -182,26 +182,25 @@ impl Dock {
     pub(super) async fn open_another(&mut self, shell: Option<&str>) -> Result<(), String> {
         self.open = true;
         let id = self.open_for_task(shell).await.map_err(|error| tf("No se pudo abrir: {error}", &[("error", &error)]))?;
-        self.added(id.clone());
+        // Its name and folder, as the daemon lists it.
+        self.reload_entries().await;
+        match position_of(&self.entries, &id) {
+            Some(position) => self.index = position,
+            None => self.added(id.clone()),
+        }
         self.terminal = Preview::open(&id).await;
         self.focused = self.terminal.is_some();
-        // Its name and folder, as the daemon lists it.
-        let list = crate::request_data(serde_json::json!({ "id": "1", "cmd": "terminals.list" })).await.unwrap_or_default();
-        let listed = dock_list::entries_of(&list, &self.path, &std::env::var("HOME").unwrap_or_default());
-        let mut position = None;
-        for (index, entry) in listed.iter().enumerate() {
-            if entry.id == id {
-                position = Some(index);
-            }
-        }
-        if let Some(position) = position {
-            self.entries = listed;
-            self.index = position;
-        }
         Ok(())
     }
 
-    /// A terminal just opened in the task: listed last and the one shown.
+    /// The task's terminals, as the daemon lists them now.
+    async fn reload_entries(&mut self) {
+        let list = crate::request_data(serde_json::json!({ "id": "1", "cmd": "terminals.list" })).await.unwrap_or_default();
+        self.entries = dock_list::entries_of(&list, &self.path, &std::env::var("HOME").unwrap_or_default());
+    }
+
+    /// A terminal just opened in the task that the daemon does not list
+    /// yet: listed last, by its id, and the one shown.
     pub(super) fn added(&mut self, id: String) {
         let entry = DockEntry { name: id.clone(), id, place: String::new(), runs_agent: false };
         self.entries.push(entry);

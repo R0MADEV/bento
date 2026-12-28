@@ -1,7 +1,6 @@
 //! Key handling for the Review tab, one handler per view. Every handler
 
 use crossterm::event::{Event, KeyCode, KeyEventKind};
-use serde_json::Value;
 
 use super::format::{next_agent, next_optional_agent};
 use super::{Focus, InputPurpose, ReviewState, SidebarTab};
@@ -180,34 +179,7 @@ impl ReviewState {
                 match self.focus {
                     Focus::Sidebar => self.handle_sidebar_key(code).await,
                     Focus::Files => self.handle_files_key(code).await,
-                    // Arrows scroll the report; there is nothing to select in
-                    // it, and everything else belongs to the panel.
-                    // Listing past reviews, the arrows move a selection and
-                    // Enter opens one; showing a report, they scroll it.
-                    Focus::Drawer if self.showing_history => {
-                        match code {
-                            KeyCode::Up => self.checkpoints_selected = self.checkpoints_selected.saturating_sub(1),
-                            KeyCode::Down => {
-                                if self.checkpoints_selected + 1 < self.checkpoints.len() {
-                                    self.checkpoints_selected += 1;
-                                }
-                            }
-                            KeyCode::Enter => self.open_selected_review(),
-                            KeyCode::Char('d') => self.delete_selected_review(),
-                            _ => {}
-                        }
-                        false
-                    }
-                    Focus::Drawer => {
-                        match code {
-                            KeyCode::Up => self.scroll_drawer(-1),
-                            KeyCode::Down => self.scroll_drawer(1),
-                            KeyCode::PageUp => self.scroll_drawer(-10),
-                            KeyCode::PageDown => self.scroll_drawer(10),
-                            _ => {}
-                        }
-                        false
-                    }
+                    Focus::Drawer => { self.drawer_key(code); false }
                 }
             }
             KeyCode::Tab | KeyCode::Char('q') | KeyCode::Esc => true,
@@ -223,54 +195,7 @@ impl ReviewState {
             return false;
         }
         match self.sidebar_tab {
-            SidebarTab::Projects if !self.browsing_folders => match code {
-                KeyCode::Up => { self.projects_selected = self.projects_selected.saturating_sub(1); false }
-                KeyCode::Down => {
-                    if self.projects_selected < self.projects.len() { self.projects_selected += 1; }
-                    false
-                }
-                KeyCode::Enter | KeyCode::Char(' ') => { self.pick_project(); false }
-                _ => false,
-            },
-            SidebarTab::Projects => match code {
-                KeyCode::Up => { self.projects_selected = self.projects_selected.saturating_sub(1); false }
-                KeyCode::Down => {
-                    if self.projects_selected + 1 < self.browse_dirs.len() { self.projects_selected += 1; }
-                    false
-                }
-                // Enter goes into the folder; space keeps the one you're
-                // looking at. Same gesture as the phone's browser.
-                KeyCode::Enter => {
-                    if let Some(name) = self.browse_dirs.get(self.projects_selected).cloned() {
-                        self.browse_path = match name.as_str() {
-                            ".." => self.browse_path.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| self.browse_path.clone()),
-                            name => self.browse_path.join(name),
-                        };
-                        self.refresh_browse();
-                    }
-                    false
-                }
-                // Space picks the marked folder, which is what a picker
-                // does: going into it to then pick it was an extra step,
-                // and not one you'd guess.
-                KeyCode::Char(' ') => {
-                    let chosen = match self.browse_dirs.get(self.projects_selected).map(String::as_str) {
-                        Some("..") => self.browse_path.parent().map(std::path::Path::to_path_buf),
-                        Some(name) => Some(self.browse_path.join(name)),
-                        None => Some(self.browse_path.clone()),
-                    };
-                    let Some(chosen) = chosen else { return false };
-                    // Without a repository there's nothing to review, and git would
-                    // answer with its own error pasted into the panel.
-                    if !bento_review::branches::has_git_folder(&chosen) {
-                        self.status = tf("{folder} no es un repositorio git", &[("folder", &chosen.display())]);
-                        return false;
-                    }
-                    self.open_project(chosen.display().to_string());
-                    false
-                }
-                _ => false,
-            },
+            SidebarTab::Projects => { self.projects_key(code); false }
             SidebarTab::Branches => match code {
                 KeyCode::Up => { self.branches_selected = self.branches_selected.saturating_sub(1); false }
                 KeyCode::Down => {
@@ -313,46 +238,8 @@ impl ReviewState {
                 }
                 _ => false,
             },
-            SidebarTab::Reviews => match code {
-                KeyCode::Up => { self.runs_selected = self.runs_selected.saturating_sub(1); false }
-                KeyCode::Down => {
-                    if self.runs_selected + 1 < self.run_rows().len() { self.runs_selected += 1; }
-                    false
-                }
-                KeyCode::Enter => { self.runs_key('\n'); false }
-                KeyCode::Char('d') => { self.runs_key('d'); false }
-                _ => false,
-            },
-            SidebarTab::Prs => match code {
-                KeyCode::Up => { self.prs_selected = self.prs_selected.saturating_sub(1); false }
-                KeyCode::Down => {
-                    if self.prs_selected + 1 < self.prs.len() { self.prs_selected += 1; }
-                    false
-                }
-                KeyCode::Enter => {
-                    let Some(entry) = self.prs.get(self.prs_selected).cloned() else { return false };
-                    // Opening a PR sets the review on its branch and its
-                    // base, as on the desktop: otherwise you looked at the PR and
-                    // the file list was still the old one.
-                    //
-                    // By its git branch, not by the name the PR carries: that
-                    // one is the opener's and doesn't exist in your copy, so
-                    // the diff came out without a single file.
-                    let field = |key: &str| entry.get(key).and_then(Value::as_str).map(String::from);
-                    if let Some(base) = field("baseRefName") {
-                        self.base = self.pr_branch(&base);
-                    }
-                    if let Some(head) = field("headRefName") {
-                        self.branch = Some(self.pr_branch(&head));
-                        self.request_files();
-                    }
-                    if let Some(pr) = entry.get("number").and_then(Value::as_u64) {
-                        self.request_pr_detail(pr);
-                    }
-                    false
-                }
-                _ => false,
-            },
+            SidebarTab::Reviews => { self.runs_rail_key(code); false }
+            SidebarTab::Prs => { self.prs_key(code); false }
         }
     }
 
@@ -474,30 +361,5 @@ impl ReviewState {
             }
             _ => {}
         }
-    }
-
-}
-
-impl ReviewState {
-    /// Opens the drawer's ask box, the drawer with it if it was folded.
-    pub(super) fn start_asking(&mut self) {
-        self.input_purpose = Some(InputPurpose::Ask);
-        self.input.clear();
-        self.open_drawer();
-    }
-
-    pub(super) fn start_pr_comment(&mut self) {
-        self.input_purpose = Some(InputPurpose::PrComment);
-        self.input.clear();
-    }
-
-    /// Switches to the repo at `cwd` and loads it whole, with its own base:
-    /// `enter` only loads once, so the old project's files and rail stayed.
-    pub(super) fn open_project(&mut self, cwd: String) {
-        self.base = bento_review::branches::review_base(&cwd);
-        (self.cwd, self.branch, self.entered) = (cwd, None, true);
-        self.files.clear();
-        self.request_files();
-        self.request_sidebar_tab(SidebarTab::Branches);
     }
 }

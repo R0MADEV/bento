@@ -132,6 +132,7 @@
     <string name="review_cancelled">Cancelled</string>
     <string name="review_interrupted">Interrupted</string>
     <string name="review_waiting">Waiting for the report…</string>
+    <string name="review_summary">%1$d/%2$d done · %3$d running</string>
     <string name="text_smaller">Smaller text</string>
     <string name="text_normal">Normal text size</string>
     <string name="text_larger">Larger text</string>

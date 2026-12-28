@@ -135,11 +135,11 @@ describe('what to review, picked as Tasks names a new task', () => {
     setup()
     const h = makeHarness()
     const picker = buildReviewTargetPicker(h.refs, h.state)
-    picker.renderBranchList()
+    picker.refreshSuggestions()
     expect(h.refs.suggestions.children).toHaveLength(0)
     open(h.refs.targetInput)
     h.data.allBranches = ['origin/main']
-    picker.renderBranchList()
+    picker.refreshSuggestions()
     expect(h.refs.suggestions.querySelectorAll('[data-kind="branch"]')).toHaveLength(1)
   })
 })

@@ -6,9 +6,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::worktree::{is_managed_review_worktree, release_managed_context_path};
-
-const PREFIX: &str = "bento-review-context-";
+use crate::worktree::{is_managed_review_worktree, release_managed_context_path, CONTEXT_PREFIX as PREFIX};
 
 /// The process that made a review checkout, from its name:
 /// `bento-review-context-{hash}-{nanos}-{pid}-{count}`.

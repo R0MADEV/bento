@@ -266,6 +266,8 @@ pub(super) fn router(state: Arc<RemoteState>) -> Router {
             // The daemon's reviews, shared with the CLI and the desktop.
             .route("/api/review/runs", get(review::review_runs_http::list_handler))
             .route("/api/review/runs/groups", get(review::review_runs_http::groups_handler))
+            .route("/api/review/runs/overview", get(review::review_runs_http::overview_handler))
+            .route("/api/review/agents", get(review::review_runs_http::agents_handler))
             .route("/api/review/runs/start", post(review::review_runs_http::start_handler))
             .route("/api/review/runs/follow", get(review::review_runs_http::follow_handler))
             .route("/api/review/runs/cancel", post(review::review_runs_http::cancel_handler))

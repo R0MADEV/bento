@@ -264,7 +264,7 @@ fn main() {
             review::run::review_unfollow,
             review::run::review_ask,
             review::runs::review_start,
-            review::runs::review_groups,
+            review::runs::review_overview,
             review::runs::review_cancel,
             review::runs::review_relaunch,
             review::runs::review_dismiss,

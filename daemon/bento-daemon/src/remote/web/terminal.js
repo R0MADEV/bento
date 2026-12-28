@@ -185,7 +185,7 @@ function attach(id,title){
 
   const con=document.getElementById('tcon');
   con.innerHTML='';
-  term=new Terminal({fontSize:terminalFontSize(),fontFamily:'Menlo,Monaco,"Cascadia Code",monospace',theme:{background:'#000000',foreground:'#e2e8f8',cursor:'#a78bfa',selectionBackground:'#3a3a5c'},convertEol:false,cursorBlink:true,scrollback:2000});
+  term=new Terminal({fontSize:terminalFontSize(textScaleOf('terminal')),fontFamily:'Menlo,Monaco,"Cascadia Code",monospace',theme:{background:'#000000',foreground:'#e2e8f8',cursor:'#a78bfa',selectionBackground:'#3a3a5c'},convertEol:false,cursorBlink:true,scrollback:2000});
   fit=new FitAddon.FitAddon();
   term.loadAddon(fit);
   // Search is optional: if the addon didn't load, the terminal works the same.
@@ -206,7 +206,7 @@ function goBack(){
   const bar=document.getElementById('tsearch');
   if(bar)bar.style.display='none';
   leaving=true;clearTimeout(reconnTimer);clearTimeout(resizeTimer);
-  if(typeof leaveReviewReport==='function')leaveReviewReport();
+  leaveReviewReport();
   if(frames){frames.stop();frames=null}
   if(ro){ro.disconnect();ro=null}
   if(ws){ws.close();ws=null}
@@ -320,13 +320,11 @@ document.addEventListener('visibilitychange',()=>{if(listIsWatched()) load();});
 // Text size of the terminal (A− / A+ in its top bar, text-size.js): xterm
 // draws its own text, so its font size changes instead of a CSS zoom.
 const TERMINAL_BASE_FONT=13;
-function terminalFontSize(){
-  const saved=Number.parseFloat(localStorage.getItem('bento.textScale.terminal')||'');
-  if(!Number.isFinite(saved))return TERMINAL_BASE_FONT;
-  return Math.round(TERMINAL_BASE_FONT*saved*10)/10;
+function terminalFontSize(scale){
+  return Math.round(TERMINAL_BASE_FONT*scale*10)/10;
 }
 window.addEventListener('bento:text-scale',e=>{
   if(!e.detail||e.detail.key!=='terminal'||!term)return;
-  term.options.fontSize=Math.round(TERMINAL_BASE_FONT*e.detail.scale*10)/10;
+  term.options.fontSize=terminalFontSize(e.detail.scale);
   if(fit)fit.fit();
 });

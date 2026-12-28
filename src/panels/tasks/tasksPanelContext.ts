@@ -1,4 +1,4 @@
-import { taskHubs } from '../agents/taskHubs'
+import type { TaskHub } from '../agents/taskHubs'
 import type { Worktree } from '../../core/git/worktree'
 import type { AppSettings } from '../../ports/AppSettingsRepository'
 import { TauriAppSettingsRepository } from '../../adapters/TauriAppSettingsRepository'
@@ -52,7 +52,8 @@ export interface TasksPanelCtx {
   /// What each task's badges are worked out from, as the core put it.
   factsMap: Map<string, TaskFacts>
   diffRefreshInterval: ReturnType<typeof setInterval> | null
-  worktreeTerminals: Map<string, WorktreeHub>
+  /** The tasks' hubs this panel holds (taskHubs), let go when it closes. */
+  worktreeTerminals: Map<string, TaskHub>
 
   detailCleanup: () => void
   detailPause: () => void
@@ -119,8 +120,7 @@ export function createTasksPanelCtx(panelId: string): TasksPanelCtx {
     upstreamStatusMap: new Map(),
     factsMap: new Map(),
     diffRefreshInterval: null,
-    // The app's, shared with the Review panel's dock.
-    worktreeTerminals: taskHubs(),
+    worktreeTerminals: new Map(),
 
     detailCleanup: () => {},
     detailPause: () => {},

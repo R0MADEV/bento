@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.bento.mobile.domain.ReviewAction
 import dev.bento.mobile.resources.Res
 import dev.bento.mobile.resources.review_stop
 import dev.bento.mobile.resources.review_title
@@ -39,7 +40,8 @@ fun RunScreen(model: RunModel, onBack: () -> Unit) {
     LaunchedEffect(Unit) { model.follow() }
 
     val run = view.run
-    val isLive = run?.isLive ?: !view.ended
+    val isLive = run?.live ?: !view.ended
+    val canStop = run != null && ReviewAction.Stop in run.rowActions
     Scaffold(
         topBar = {
             TopAppBar(
@@ -47,7 +49,7 @@ fun RunScreen(model: RunModel, onBack: () -> Unit) {
                 title = { Text(run?.let { reviewedText(it.branch) } ?: stringResource(Res.string.review_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
                     TextSizeButtons("review.report")
-                    if (isLive) TextButton(onClick = model::cancel) { Text(stringResource(Res.string.review_stop)) }
+                    if (canStop) TextButton(onClick = model::cancel) { Text(stringResource(Res.string.review_stop)) }
                 },
             )
         },

@@ -130,17 +130,16 @@ impl Run {
     /// The document stands for the text and the tools before it: only the
     /// markers (the run, the session, the stages) are still worth replaying.
     fn forget_superseded(&mut self) {
-        let mut kept = VecDeque::new();
+        self.retain_lines(|line| matches!(parse_stream_line(line), StreamLine::Run(_) | StreamLine::Session { .. } | StreamLine::Batch { .. } | StreamLine::Synthesis));
+    }
+
+    /// Keeps only the lines `keeps` wants, counting their bytes again.
+    fn retain_lines(&mut self, keeps: impl Fn(&str) -> bool) {
+        self.lines.retain(|line| keeps(line));
         let mut bytes = 0;
-        for line in self.lines.drain(..) {
-            let is_marker = matches!(parse_stream_line(&line), StreamLine::Run(_) | StreamLine::Session { .. } | StreamLine::Batch { .. } | StreamLine::Synthesis);
-            if !is_marker {
-                continue;
-            }
+        for line in &self.lines {
             bytes += line.len();
-            kept.push_back(line);
         }
-        self.lines = kept;
         self.bytes = bytes;
     }
 }
@@ -171,7 +170,8 @@ impl Registry {
     pub(crate) fn restored(saved: Vec<Saved>) -> Self {
         let mut runs = Vec::new();
         for Saved { mut info, context } in saved {
-            let was_cut = info.state.is_live() && !(info.in_terminal && info.state == RunState::Running);
+            let outlived_the_daemon = info.in_terminal && info.state == RunState::Running && info.task.is_some();
+            let was_cut = info.state.is_live() && !outlived_the_daemon;
             if was_cut {
                 info.state = RunState::Interrupted;
             }
@@ -348,17 +348,7 @@ impl Registry {
     /// Drops review `id`'s report from what it replays: the person deleted it.
     pub(crate) fn forget_document(&mut self, id: &str) -> bool {
         let Some(run) = self.find_mut(id) else { return false };
-        let mut kept = VecDeque::new();
-        let mut bytes = 0;
-        for line in run.lines.drain(..) {
-            if line.starts_with("[DOCUMENT]") {
-                continue;
-            }
-            bytes += line.len();
-            kept.push_back(line);
-        }
-        run.lines = kept;
-        run.bytes = bytes;
+        run.retain_lines(|line| !bento_review::stream::is_document_line(line));
         true
     }
 
@@ -532,6 +522,17 @@ mod tests {
         let back = Registry::restored(registry.saved());
         assert_eq!(state_of(&back, &id), RunState::Running, "its terminals outlived the daemon");
         assert_eq!(back.info(&id).unwrap().terminals, ["pty-review-1-0"]);
+    }
+
+    /// Killed between starting it and opening its terminals: nothing would
+    /// ever watch it, and it would stay live, blocking the same review.
+    #[test]
+    fn one_in_terminals_that_never_got_them_comes_back_interrupted() {
+        let mut registry = Registry::default();
+        let id = registry.start(Spec { in_terminal: true, ..spec("feat/a", "claude") }, "1".into(), 1).id;
+        registry.begin(&id);
+        let back = Registry::restored(registry.saved());
+        assert_eq!(state_of(&back, &id), RunState::Interrupted);
     }
 
     #[test]

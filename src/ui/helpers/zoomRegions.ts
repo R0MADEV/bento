@@ -1,12 +1,11 @@
 import { saveRegionZoom, savedRegionZoom, zoomAfter } from '../../core/workspace/panelZoom'
-import { ZOOM_CHANGE, zoomOf } from './zoom'
+import { ZOOM_CHANGE, ZOOM_REGION, zoomOf } from './zoom'
 
 // Cmd + / - / 0 zoom the region being used (a sidebar, the center, a dock,
 // or a whole panel without columns), never the whole app. The region keeps
 // its box: styles.css applies `--region-zoom` to its children only, and
 // terminals undo it with `--region-unzoom` and grow their font instead.
 
-const REGION = '[data-zoom-region]'
 export { ZOOM_CHANGE }
 
 let lastPointerRegion: HTMLElement | null = null
@@ -23,9 +22,21 @@ export function markZoomRegion(element: HTMLElement, key: string): void {
   applyZoom(element, savedRegionZoom(key))
 }
 
+/**
+ * Makes a whole panel a region under `key`. One with columns (marked
+ * already, or the shared sidebar's, marked once in the page) zooms column by
+ * column: a zoom it kept as a whole is not put back on it.
+ */
+export function markPanelZoomRegion(element: HTMLElement, key: string): void {
+  element.dataset.zoomRegion = key
+  const hasColumns = element.querySelector(`${ZOOM_REGION}, .cs-sidebar`) !== null
+  if (hasColumns) return
+  applyZoom(element, savedRegionZoom(key))
+}
+
 function regionOf(target: EventTarget | null): HTMLElement | null {
   if (!(target instanceof Element)) return null
-  return target.closest<HTMLElement>(REGION)
+  return target.closest<HTMLElement>(ZOOM_REGION)
 }
 
 /** The region the focus is in, else the one last clicked. */
@@ -40,10 +51,10 @@ function zoomActiveRegion(e: KeyboardEvent): void {
   if (!e.metaKey && !e.ctrlKey) return
   const region = activeRegion()
   if (!region) return
+  // A view made of columns zooms column by column, never as a whole.
+  if (region.querySelector(ZOOM_REGION)) return
   const next = zoomAfter(e.key, zoomOf(region))
   if (next === null) return
-  // A view made of columns zooms column by column, never as a whole.
-  if (region.querySelector(REGION)) return
   e.preventDefault()
   applyZoom(region, next)
   saveRegionZoom(region.dataset.zoomRegion ?? '', next)

@@ -73,8 +73,7 @@ interface Harness {
   dom: ReturnType<typeof makeDom>
   data: Data
   state: ReviewDataLoaderState
-  renderBranchList: ReturnType<typeof vi.fn>
-  renderPrList: ReturnType<typeof vi.fn>
+  refreshSuggestions: ReturnType<typeof vi.fn>
   loadPrList: ReturnType<typeof vi.fn>
   renderFiles: ReturnType<typeof vi.fn>
   loadViewedFiles: ReturnType<typeof vi.fn>
@@ -108,8 +107,7 @@ function makeHarness(overrides: Partial<Data> = {}): Harness {
     currentPrState: null,
     ...overrides,
   }
-  const renderBranchList = vi.fn()
-  const renderPrList = vi.fn()
+  const refreshSuggestions = vi.fn()
   const loadPrList = vi.fn(async () => {})
   const renderFiles = vi.fn()
   const injectExistingComments = vi.fn()
@@ -154,8 +152,7 @@ function makeHarness(overrides: Partial<Data> = {}): Harness {
     setCurrentPrState: v => { data.currentPrState = v },
     getViewedFiles: () => new Set<string>(),
     loadViewedFiles,
-    renderBranchList,
-    renderPrList,
+    refreshSuggestions,
     loadPrList,
     renderFiles,
     injectExistingComments,
@@ -163,7 +160,7 @@ function makeHarness(overrides: Partial<Data> = {}): Harness {
     showCommentStatus,
     showCiPopover,
   }
-  return { dom, data, state, renderBranchList, renderPrList, loadPrList, renderFiles, injectExistingComments, updateViewedCounter, loadViewedFiles, showCommentStatus, showCiPopover }
+  return { dom, data, state, refreshSuggestions, loadPrList, renderFiles, injectExistingComments, updateViewedCounter, loadViewedFiles, showCommentStatus, showCiPopover }
 }
 
 const DIFF_A = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new\n'
@@ -432,7 +429,7 @@ describe('selectBranch', () => {
     const loader = buildReviewDataLoader(h.dom, h.state)
     await loader.selectBranch('origin/feat')
     expect(h.data.selectedBranch).toBe('origin/feat')
-    expect(h.renderBranchList).toHaveBeenCalled()
+    expect(h.refreshSuggestions).toHaveBeenCalled()
     expect(h.injectExistingComments).toHaveBeenCalled()
   })
 
@@ -510,7 +507,7 @@ describe('loadBranches', () => {
     await loader.loadBranches()
     expect(h.data.allBranches[0]).toBe('feat/login')
     expect(h.data.baseBranch).toBe('origin/main')
-    expect(h.renderBranchList).toHaveBeenCalled()
+    expect(h.refreshSuggestions).toHaveBeenCalled()
     expect(h.loadPrList).toHaveBeenCalled()
   })
 

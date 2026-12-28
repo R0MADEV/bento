@@ -1,10 +1,12 @@
 package dev.bento.mobile.ui.review
 
 import dev.bento.mobile.domain.DaemonError
+import dev.bento.mobile.domain.ReviewAgent
 import dev.bento.mobile.domain.ReviewDestination
 import dev.bento.mobile.domain.ReviewGroup
 import dev.bento.mobile.domain.ReviewRun
 import dev.bento.mobile.domain.ReviewStarted
+import dev.bento.mobile.domain.ReviewSummary
 import dev.bento.mobile.domain.TaskProject
 import dev.bento.mobile.ui.FakeTasks
 import dev.bento.mobile.ui.ListState
@@ -51,6 +53,31 @@ class ReviewModelTest {
         assertEquals(ListState.Listed(byProject), model.state.value.groups)
         assertEquals(bento, model.state.value.project, "the project a new review goes to")
         assertEquals(listOf("feat/a", "main"), model.state.value.branches)
+    }
+
+    @Test
+    fun theListsSumsAreTheDaemonsNotCountedHere() = runTest(dispatcher) {
+        val sums = ReviewSummary(done = 4, total = 9, live = 2)
+        val reviews = FakeReviews(listed = byProject).apply { summary = sums }
+        val model = model(reviews)
+
+        model.refresh()
+        runCurrent()
+
+        assertEquals(sums, model.state.value.summary)
+    }
+
+    @Test
+    fun theAgentsOfferedAreTheDaemonsAndNoneWhileTheyCannotBeHad() = runTest(dispatcher) {
+        val offered = listOf(ReviewAgent("opencode", "OpenCode"))
+        val reviews = FakeReviews(listed = byProject).apply { agentList = offered }
+        val model = model(reviews)
+        assertEquals(emptyList(), model.state.value.agents, "none before the daemon says")
+
+        model.refresh()
+        runCurrent()
+
+        assertEquals(offered, model.state.value.agents)
     }
 
     @Test

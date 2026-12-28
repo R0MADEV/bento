@@ -3,6 +3,7 @@ package dev.bento.mobile.ui.review
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.bento.mobile.domain.ReviewFrame
+import dev.bento.mobile.domain.ReviewGroup
 import dev.bento.mobile.domain.ReviewRun
 import dev.bento.mobile.domain.Reviews
 import dev.bento.mobile.ui.Latest
@@ -17,7 +18,7 @@ import kotlinx.coroutines.launch
 
 /** One review as it is being heard. */
 data class RunView(
-    /** The report so far; the finished document, once it comes, in its place. */
+    /** The daemon's report: its document, once it sends it; empty until then. */
     val text: String = "",
     val stage: ReviewFrame.Batch? = null,
     val synthesis: Boolean = false,
@@ -58,14 +59,14 @@ class RunModel(private val reviews: Reviews, private val id: String) : ViewModel
 
     private suspend fun hear(frame: ReviewFrame) {
         when (frame) {
-            is ReviewFrame.Text -> current.update { it.copy(text = it.text + frame.text) }
             is ReviewFrame.Document -> current.update { it.copy(text = frame.text) }
             is ReviewFrame.Batch -> current.update { it.copy(stage = frame, tool = null) }
             is ReviewFrame.Synthesis -> current.update { it.copy(synthesis = true, tool = null) }
             is ReviewFrame.Tool -> current.update { it.copy(tool = frame.text) }
             is ReviewFrame.Error -> current.update { it.copy(errors = it.errors + frame.text) }
             is ReviewFrame.Done -> ended()
-            is ReviewFrame.Run, is ReviewFrame.Session -> {}
+            // Only the daemon's document is the report: its pieces are not put together here.
+            is ReviewFrame.Run, is ReviewFrame.Session, is ReviewFrame.Text -> {}
         }
     }
 
@@ -74,9 +75,19 @@ class RunModel(private val reviews: Reviews, private val id: String) : ViewModel
         readRun()
     }
 
+    /** Its row as the daemon lists it. The daemon has no single-review read, so the whole
+     *  overview is asked and the row picked out of it. */
     private suspend fun readRun() {
-        val groups = attempt { reviews.groups() }.getOrNull() ?: return
-        val run = groups.flatMap { it.rows }.firstOrNull { it.id == id } ?: return
+        val overview = attempt { reviews.overview() }.getOrNull() ?: return
+        val run = rowOf(overview.groups) ?: return
         current.update { it.copy(run = run) }
+    }
+
+    private fun rowOf(groups: List<ReviewGroup>): ReviewRun? {
+        for (group in groups) {
+            val row = group.rows.firstOrNull { it.id == id }
+            if (row != null) return row
+        }
+        return null
     }
 }

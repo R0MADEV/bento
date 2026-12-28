@@ -37,17 +37,24 @@ fn answer_of(line: &str) -> Option<Result<Value, String>> {
     Some(Ok(value.get("data").cloned().unwrap_or(Value::Null)))
 }
 
-/// The reviews by project a `review.runs` event carries.
-fn groups_of(line: &str) -> Option<Value> {
+/// What a `review.runs` event carries for the list: the reviews by project
+/// and the daemon's summary of them (null from a daemon that sends none).
+fn overview_of(line: &str) -> Option<Value> {
     let value: Value = serde_json::from_str(line).ok()?;
     if value.get("event").and_then(Value::as_str) != Some("review.runs") {
         return None;
     }
-    value.get("groups").cloned()
+    let groups = value.get("groups")?.clone();
+    let summary = value.get("summary").cloned().unwrap_or(Value::Null);
+    Some(json!({ "groups": groups, "summary": summary }))
 }
 
-fn groups_request() -> Value {
-    json!({ "id": "1", "cmd": "review.groups" })
+fn overview_request() -> Value {
+    json!({ "id": "1", "cmd": "review.overview" })
+}
+
+fn subscribe_request() -> Value {
+    json!({ "id": "1", "cmd": "review.runs_subscribe" })
 }
 
 /// Launches a review, or gives the same one already running: `{run_id,
@@ -67,10 +74,11 @@ fn start_request(cwd: &str, base: &str, branch: Option<&str>, agents: &[String],
     })
 }
 
-/// Every review by project, as Tasks lists the tasks: the daemon groups them.
+/// Every review by project, as Tasks lists the tasks, and how many are
+/// finished and under way: `{groups, summary}`, all of it the daemon's.
 #[tauri::command]
-pub async fn review_groups() -> Result<Value, String> {
-    call(groups_request()).await
+pub async fn review_overview() -> Result<Value, String> {
+    call(overview_request()).await
 }
 
 /// Stops the review itself, on the daemon: its agents, not just this window.
@@ -101,7 +109,7 @@ pub async fn review_forget_report(id: String) -> Result<(), String> {
     call(forget_report_request(&id)).await.map(|_| ())
 }
 
-/// Emits `review://groups` with every review by project each time they
+/// Emits `review://overview` (`{groups, summary}`) each time the reviews
 /// change, for as long as the app lives. Once: the panels opened later share it.
 #[tauri::command]
 pub async fn review_runs_watch(app: AppHandle) {
@@ -122,14 +130,14 @@ pub async fn review_runs_watch(app: AppHandle) {
 async fn listen(app: &AppHandle) -> Result<(), String> {
     let stream = bento_core::wire::connect(bento_core::daemon_process::addr()).await.map_err(|e| e.to_string())?;
     let (read_half, mut write_half) = stream.into_split();
-    write_half.write_all(b"{\"id\":\"1\",\"cmd\":\"review.runs_subscribe\"}\n").await.map_err(|e| e.to_string())?;
-    if let Ok(groups) = call(groups_request()).await {
-        let _ = app.emit("review://groups", groups);
+    write_half.write_all(format!("{}\n", subscribe_request()).as_bytes()).await.map_err(|e| e.to_string())?;
+    if let Ok(overview) = call(overview_request()).await {
+        let _ = app.emit("review://overview", overview);
     }
     let mut lines = BufReader::new(read_half).lines();
     while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
-        if let Some(groups) = groups_of(&line) {
-            let _ = app.emit("review://groups", groups);
+        if let Some(overview) = overview_of(&line) {
+            let _ = app.emit("review://overview", overview);
         }
     }
     Ok(())
@@ -155,12 +163,21 @@ mod tests {
     }
 
     #[test]
-    fn only_the_list_event_carries_the_groups() {
-        let event = r#"{"event":"review.runs","runs":[{"id":"1"}],"groups":[{"project":"/r","name":"r","rows":[{"id":"1"}]}]}"#;
-        assert_eq!(groups_of(event), Some(json!([{ "project": "/r", "name": "r", "rows": [{ "id": "1" }] }])));
-        assert_eq!(groups_of(r#"{"event":"review.runs","runs":[]}"#), None, "an older daemon says no groups");
-        assert_eq!(groups_of(r#"{"event":"terminal.activity"}"#), None);
-        assert_eq!(groups_of("roto"), None);
+    fn only_the_list_event_carries_the_overview() {
+        let event = r#"{"event":"review.runs","runs":[{"id":"1"}],"groups":[{"project":"/r","name":"r","rows":[{"id":"1"}]}],"summary":{"done":0,"total":1,"live":1}}"#;
+        assert_eq!(
+            overview_of(event),
+            Some(json!({ "groups": [{ "project": "/r", "name": "r", "rows": [{ "id": "1" }] }], "summary": { "done": 0, "total": 1, "live": 1 } }))
+        );
+        assert_eq!(overview_of(r#"{"event":"review.runs","runs":[]}"#), None, "an older daemon says no groups");
+        assert_eq!(overview_of(r#"{"event":"terminal.activity"}"#), None);
+        assert_eq!(overview_of("roto"), None);
+    }
+
+    #[test]
+    fn a_daemon_without_a_summary_still_lists_its_groups() {
+        let event = r#"{"event":"review.runs","runs":[],"groups":[]}"#;
+        assert_eq!(overview_of(event), Some(json!({ "groups": [], "summary": null })));
     }
 
     /// Deleting a review's report deletes it everywhere: the daemon does it.
@@ -172,7 +189,12 @@ mod tests {
     }
 
     #[test]
-    fn the_reviews_are_asked_for_by_project() {
-        assert_eq!(groups_request()["cmd"], json!("review.groups"));
+    fn the_reviews_are_asked_for_by_project_with_their_summary() {
+        assert_eq!(overview_request()["cmd"], json!("review.overview"));
+    }
+
+    #[test]
+    fn the_list_is_listened_to_by_subscribing() {
+        assert_eq!(subscribe_request()["cmd"], json!("review.runs_subscribe"));
     }
 }

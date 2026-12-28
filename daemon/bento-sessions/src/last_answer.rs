@@ -66,6 +66,10 @@ pub fn codex_last_text(rollout: &str) -> Option<String> {
     last
 }
 
+fn is_rollout_of(path: &Path, session_id: &str) -> bool {
+    path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.contains(session_id))
+}
+
 /// A Codex rollout by its session id, a few folders deep under `dir`.
 fn codex_rollout(dir: &Path, session_id: &str, depth: usize) -> Option<PathBuf> {
     if depth > 4 {
@@ -73,15 +77,12 @@ fn codex_rollout(dir: &Path, session_id: &str, depth: usize) -> Option<PathBuf> 
     }
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let path = entry.path();
-        if path.is_dir() {
-            if let Some(found) = codex_rollout(&path, session_id, depth + 1) {
-                return Some(found);
-            }
-            continue;
-        }
-        let is_it = path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.contains(session_id));
-        if is_it {
-            return Some(path);
+        let found = match path.is_dir() {
+            true => codex_rollout(&path, session_id, depth + 1),
+            false => is_rollout_of(&path, session_id).then_some(path),
+        };
+        if found.is_some() {
+            return found;
         }
     }
     None

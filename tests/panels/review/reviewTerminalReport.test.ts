@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeLocalStorage } from '../../helpers/localStorage'
 import { createTerminalReport } from '../../../src/panels/review/reviewTerminalReport'
 
+const noForget = async (_id: string): Promise<void> => {}
+
 beforeEach(() => {
   vi.stubGlobal('localStorage', makeLocalStorage())
   localStorage.setItem('bento.locale', 'es')
@@ -10,14 +12,14 @@ beforeEach(() => {
 
 describe('the report above a review terminal', () => {
   it('is hidden until a review in a terminal is shown', () => {
-    const report = createTerminalReport()
+    const report = createTerminalReport(noForget)
     expect(report.element.classList.contains('hidden')).toBe(true)
     report.show(null)
     expect(report.element.classList.contains('hidden')).toBe(true)
   })
 
   it('says the review is being done in the terminal, then shows the report once written', () => {
-    const report = createTerminalReport()
+    const report = createTerminalReport(noForget)
     report.show({ status: 'El agente hace la review en su terminal', meta: 'feat/x' })
     expect(report.element.classList.contains('hidden')).toBe(false)
     expect(report.element.textContent).toContain('El agente hace la review en su terminal')
@@ -28,11 +30,11 @@ describe('the report above a review terminal', () => {
   })
 
   it('folds and remembers it was folded', () => {
-    const report = createTerminalReport()
+    const report = createTerminalReport(noForget)
     report.show({ content: 'texto', meta: 'feat/x' })
     report.element.querySelector<HTMLButtonElement>('.review-terminal-report-toggle')!.click()
     expect(report.element.classList.contains('folded')).toBe(true)
-    const again = createTerminalReport()
+    const again = createTerminalReport(noForget)
     again.show({ content: 'texto', meta: 'feat/x' })
     expect(again.element.classList.contains('folded')).toBe(true)
   })
@@ -46,6 +48,15 @@ describe('the report above a review terminal', () => {
     await vi.waitFor(() => expect(forget).toHaveBeenCalledWith('r-7'))
     await vi.waitFor(() => expect(report.element.querySelector('h1')).toBeNull())
     expect(report.element.textContent).toContain('Sin informe')
+  })
+
+  it('says why the report could not be deleted, and keeps it', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    const report = createTerminalReport(async () => { throw new Error('la review sigue en marcha') })
+    report.show({ content: '# Informe', meta: 'feat/x', runId: 'r-7' })
+    report.element.querySelector<HTMLButtonElement>('.review-terminal-report-delete')!.click()
+    await vi.waitFor(() => expect(report.element.querySelector('.review-error')?.textContent).toContain('la review sigue en marcha'))
+    expect(report.element.querySelector('h1')?.textContent).toBe('Informe')
   })
 
   it('keeps the report when the deletion is not confirmed', () => {

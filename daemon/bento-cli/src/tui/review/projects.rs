@@ -2,8 +2,10 @@
 //! with the app (`bento_core::task_repos`), the last one picked remembered.
 //! Any other folder is still reachable, browsing the disk from the last row.
 
+use crossterm::event::KeyCode;
+
 use super::{Focus, ReviewState, SidebarTab};
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::tui::sidebar::{ItemStatus, SidebarItem};
 
 /// Where the pick is remembered, beside the other tabs' (`remembered`).
@@ -96,6 +98,80 @@ impl ReviewState {
             self.base = bento_review::branches::review_base(&project);
             (self.cwd, self.branch) = (project, None);
         }
+    }
+}
+
+impl ReviewState {
+    /// A key on the projects' rail: the projects shared with the app, or the
+    /// folders on disk while browsing them.
+    pub(super) fn projects_key(&mut self, code: KeyCode) {
+        if self.browsing_folders {
+            self.folders_key(code);
+            return;
+        }
+        match code {
+            KeyCode::Up => self.projects_selected = self.projects_selected.saturating_sub(1),
+            KeyCode::Down => {
+                if self.projects_selected < self.projects.len() {
+                    self.projects_selected += 1;
+                }
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => self.pick_project(),
+            _ => {}
+        }
+    }
+
+    /// Enter goes into the folder; space keeps the one you're looking at.
+    /// Same gesture as the phone's browser.
+    fn folders_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Up => self.projects_selected = self.projects_selected.saturating_sub(1),
+            KeyCode::Down => {
+                if self.projects_selected + 1 < self.browse_dirs.len() {
+                    self.projects_selected += 1;
+                }
+            }
+            KeyCode::Enter => self.enter_folder(),
+            KeyCode::Char(' ') => self.choose_folder(),
+            _ => {}
+        }
+    }
+
+    fn enter_folder(&mut self) {
+        let Some(name) = self.browse_dirs.get(self.projects_selected).cloned() else { return };
+        self.browse_path = match name.as_str() {
+            ".." => self.browse_path.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| self.browse_path.clone()),
+            name => self.browse_path.join(name),
+        };
+        self.refresh_browse();
+    }
+
+    /// Space picks the marked folder, which is what a picker does: going
+    /// into it to then pick it was an extra step, and not one you'd guess.
+    fn choose_folder(&mut self) {
+        let chosen = match self.browse_dirs.get(self.projects_selected).map(String::as_str) {
+            Some("..") => self.browse_path.parent().map(std::path::Path::to_path_buf),
+            Some(name) => Some(self.browse_path.join(name)),
+            None => Some(self.browse_path.clone()),
+        };
+        let Some(chosen) = chosen else { return };
+        // Without a repository there's nothing to review, and git would
+        // answer with its own error pasted into the panel.
+        if !bento_review::branches::has_git_folder(&chosen) {
+            self.status = tf("{folder} no es un repositorio git", &[("folder", &chosen.display())]);
+            return;
+        }
+        self.open_project(chosen.display().to_string());
+    }
+
+    /// Switches to the repo at `cwd` and loads it whole, with its own base:
+    /// `enter` only loads once, so the old project's files and rail stayed.
+    pub(super) fn open_project(&mut self, cwd: String) {
+        self.base = bento_review::branches::review_base(&cwd);
+        (self.cwd, self.branch, self.entered) = (cwd, None, true);
+        self.files.clear();
+        self.request_files();
+        self.request_sidebar_tab(SidebarTab::Branches);
     }
 }
 

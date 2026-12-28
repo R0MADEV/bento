@@ -35,8 +35,13 @@ export function saveRegionZoom(key: string, zoom: number): void {
   localStorage.setItem(KEY_PREFIX + key, String(clamp(zoom)))
 }
 
-/** The zooms of the whole app and of whole panels are gone: each region starts at its own. */
+/** Set once the old zooms were forgotten, so later starts skip it. */
+const FORGOTTEN_KEY = 'bento.zoom.legacyForgotten'
+
+/** The zooms of the whole app and of whole panels are gone: each region starts at its own. Once. */
 export function forgetGlobalZoom(): void {
+  if (localStorage.getItem(FORGOTTEN_KEY) === '1') return
+  localStorage.setItem(FORGOTTEN_KEY, '1')
   localStorage.removeItem(GLOBAL_KEY)
   const stale: string[] = []
   for (let i = 0; i < localStorage.length; i++) {

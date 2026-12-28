@@ -20,7 +20,7 @@ pub(super) fn pty_id(run: &str, index: usize) -> String {
 }
 
 /// The agents asked for, or Claude alone.
-fn agents_of(raw: &str) -> Vec<String> {
+pub(super) fn agents_of(raw: &str) -> Vec<String> {
     let agents = bento_review::engine::parse_agents(raw);
     if agents.is_empty() {
         return vec!["claude".to_string()];
@@ -44,20 +44,37 @@ pub(super) fn open(id: &str, spec: &Spec, manager: &PtyManager) -> Result<(Strin
     let (task, prompt) = prepare(spec)?;
     let mut terminals = Vec::new();
     for (index, agent) in agents_of(&spec.agents).iter().enumerate() {
-        review_task::write_brief(&task, id, index, &prompt)?;
-        let options = OpenOptions {
-            id: Some(pty_id(id, index)),
-            title: Some(format!("Review · {agent}")),
-            cwd: Some(task.clone()),
-            scope: Some(task_scope(&task)),
-            ..OpenOptions::default()
-        };
-        let (pty, _) = manager.open(options)?;
-        let line = review_task::opening_line(agent, &review_task::brief_file(id, index));
-        tokio::spawn(crate::agents::type_when_ready(manager.clone(), pty.clone(), line));
-        terminals.push(pty);
+        match open_agent(id, &task, &prompt, index, agent, manager) {
+            Ok(pty) => terminals.push(pty),
+            Err(reason) => {
+                close_all(manager, &terminals);
+                return Err(reason);
+            }
+        }
     }
     Ok((task, terminals))
+}
+
+/// Agent `index`'s brief and terminal, its agent typed in once the shell is up.
+fn open_agent(id: &str, task: &str, prompt: &str, index: usize, agent: &str, manager: &PtyManager) -> Result<String, String> {
+    review_task::write_brief(task, id, index, prompt)?;
+    let options = OpenOptions {
+        id: Some(pty_id(id, index)),
+        title: Some(format!("Review · {agent}")),
+        cwd: Some(task.to_string()),
+        scope: Some(task_scope(task)),
+        ..OpenOptions::default()
+    };
+    let (pty, _) = manager.open(options)?;
+    let line = review_task::opening_line(agent, id, index);
+    tokio::spawn(crate::agents::type_when_ready(manager.clone(), pty.clone(), line));
+    Ok(pty)
+}
+
+fn close_all(manager: &PtyManager, terminals: &[String]) {
+    for terminal in terminals {
+        let _ = manager.close(terminal);
+    }
 }
 
 /// Whether the agent of a terminal is done with its turn: waiting on the
@@ -66,29 +83,24 @@ pub(super) fn has_stopped(activity: Option<bento_core::activity::Activity>) -> b
     matches!(activity, Some(bento_core::activity::Activity::Waiting | bento_core::activity::Activity::Idle))
 }
 
-/// Whether `answer` is a review's report, as the prompt asks it to start.
-pub(super) fn is_report(answer: &str) -> bool {
-    answer.contains("Veredicto")
-}
-
 /// Saves for agent `index` the report it said but did not save: once its
 /// agent has stopped, its last answer, read from its session, is
 /// the report if it reads like one. Agents told to save it sometimes only
 /// wrote it in the chat, and the review then never ended.
-fn rescue_report(info: &RunInfo, task: &str, index: usize, manager: &PtyManager) {
-    let Some(terminal) = info.terminals.get(index) else { return };
+fn rescue_report(info: &RunInfo, task: &str, index: usize, manager: &PtyManager) -> bool {
+    let Some(terminal) = info.terminals.get(index) else { return false };
     let activity = manager.activity(terminal).map(|(activity, _)| activity);
     if !has_stopped(activity) {
-        return;
+        return false;
     }
-    let Some(record) = crate::agents::of(terminal) else { return };
-    let Some(session) = record.session_id.as_deref() else { return };
-    let Some(answer) = bento_sessions::last_answer(&record.agent, session, record.config_dir.as_deref()) else { return };
-    if !is_report(&answer) {
-        return;
+    let Some(record) = crate::agents::of(terminal) else { return false };
+    let Some(session) = record.session_id.as_deref() else { return false };
+    let Some(answer) = bento_sessions::last_answer(&record.agent, session, record.config_dir.as_deref()) else { return false };
+    if !review_task::is_report(&answer) {
+        return false;
     }
     let path = std::path::Path::new(task).join(review_task::report_file(&info.id, index));
-    let _ = std::fs::write(path, answer);
+    std::fs::write(path, answer).is_ok()
 }
 
 /// What the reports say so far: each agent's, in order, None until written.
@@ -177,49 +189,60 @@ fn any_open(manager: &PtyManager, terminals: &[String]) -> bool {
 }
 
 /// Watches review `id` until its reports are written, its terminals are
-/// closed without them, or it is stopped, which closes its terminals.
+/// closed without them, or it is stopped, which closes its terminals. Each
+/// look reads files and sessions, so it is done off the async workers.
 pub(super) async fn watch(id: String, manager: PtyManager) {
     loop {
         tokio::time::sleep(LOOK_EVERY).await;
-        let Some(info) = super::info(&id) else { return };
-        if info.state != RunState::Running {
+        let (id, manager) = (id.clone(), manager.clone());
+        let keeps_going = tokio::task::spawn_blocking(move || look_once(&id, &manager)).await;
+        if !matches!(keeps_going, Ok(true)) {
             return;
-        }
-        let Some(task) = info.task.clone() else { return };
-        if super::is_cancelled(&id) {
-            for terminal in &info.terminals {
-                let _ = manager.close(terminal);
-            }
-            super::end(&id, RunState::Cancelled, None);
-            return;
-        }
-        let mut reports = reports_of(&info, &task);
-        let mut rescued = false;
-        for (index, (_, report)) in reports.iter().enumerate() {
-            if report.is_none() {
-                rescue_report(&info, &task, index, &manager);
-                rescued = true;
-            }
-        }
-        if rescued {
-            reports = reports_of(&info, &task);
-        }
-        match look(&reports, any_open(&manager, &info.terminals)) {
-            Look::Going { written, total } => super::reported(&id, written, total),
-            Look::Written => {
-                let document = document_of(&info, &task, &reports);
-                file(&info, &document);
-                super::end(&id, RunState::Done, Some(document));
-                return;
-            }
-            Look::Abandoned => {
-                let document = document_of(&info, &task, &reports);
-                file(&info, &document);
-                super::end(&id, RunState::Failed, Some(document));
-                return;
-            }
         }
     }
+}
+
+/// One look at review `id`: whether to look again.
+fn look_once(id: &str, manager: &PtyManager) -> bool {
+    let Some(info) = super::info(id) else { return false };
+    if info.state != RunState::Running {
+        return false;
+    }
+    let Some(task) = info.task.clone() else { return false };
+    if super::is_cancelled(id) {
+        close_all(manager, &info.terminals);
+        super::end(id, RunState::Cancelled, None);
+        return false;
+    }
+    let reports = reports_with_rescued(&info, &task, manager);
+    let ended = match look(&reports, any_open(manager, &info.terminals)) {
+        Look::Going { written, total } => {
+            super::reported(id, written, total);
+            return true;
+        }
+        Look::Written => RunState::Done,
+        Look::Abandoned => RunState::Failed,
+    };
+    let document = document_of(&info, &task, &reports);
+    file(&info, &document);
+    super::end(id, ended, Some(document));
+    false
+}
+
+/// The reports, with those said in the chat but not saved taken from there.
+fn reports_with_rescued(info: &RunInfo, task: &str, manager: &PtyManager) -> Vec<(String, Option<String>)> {
+    let reports = reports_of(info, task);
+    let mut rescued = false;
+    for (index, (_, report)) in reports.iter().enumerate() {
+        if report.is_some() {
+            continue;
+        }
+        rescued |= rescue_report(info, task, index, manager);
+    }
+    if !rescued {
+        return reports;
+    }
+    reports_of(info, task)
 }
 
 #[cfg(test)]
@@ -260,12 +283,6 @@ mod tests {
         assert!(has_stopped(Some(Activity::Idle)));
         assert!(!has_stopped(Some(Activity::Working)));
         assert!(!has_stopped(None), "a terminal that is gone says nothing");
-    }
-
-    #[test]
-    fn only_an_answer_that_reads_as_the_report_is_taken_for_it() {
-        assert!(is_report("**Veredicto:** listo para merge\n\n## Hallazgos"));
-        assert!(!is_report("¿Quieres que guarde el informe?"));
     }
 
     #[test]

@@ -79,6 +79,7 @@ describe('the phone terminal list', () => {
     document.body.insertAdjacentHTML('beforeend', '<div id="view"></div><div id="tabbar"></div><div id="page-terminals" style="display:none"></div><button id="newbtn"></button>')
     const switchTab = vi.fn()
     vi.stubGlobal('switchTab', switchTab)
+    vi.stubGlobal('leaveReviewReport', vi.fn())
     client.backToReview = true
     client.goBack()
     expect(switchTab).toHaveBeenCalledWith('review')

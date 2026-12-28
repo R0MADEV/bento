@@ -1,32 +1,34 @@
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import { buildReviewRunsList } from './ReviewRunsList'
 import { reviewT } from './i18n'
-import { filterReviewGroups, listReviewGroups, watchReviewGroups, type ReviewGroup } from './reviewGroups'
 import {
-  cancelReviewRun,
-  dismissReviewRun,
-  relaunchReviewRun,
-  terminalOf,
-  type ReviewRunInfo,
-  type ShownRun,
-} from './reviewRuns'
+  filterReviewGroups,
+  readReviewOverview,
+  watchReviewOverview,
+  type ReviewGroup,
+  type ReviewGroupRow,
+  type ReviewOverview,
+  type ReviewSummary,
+} from './reviewGroups'
+import { cancelReviewRun, dismissReviewRun, relaunchReviewRun, type ShownRun } from './reviewRuns'
 
 // Keeps the sidebar's reviews as the daemon has them — every project's, by
 // project, as Tasks lists the tasks — and turns a pick into the review
-// shown: its project opened, its report in the drawer, its terminal docked.
+// shown: its project opened, then its terminal docked or its report in the
+// drawer, as the daemon says the row opens.
 
 const COLLAPSED_KEY = 'bento.review.collapsedProjects'
 
 export interface ReviewRunsControllerState {
   getRepoPath: () => string
-  /** Shows a review in the drawer, following it if it still runs. */
+  /** Shows a review's report (above its terminal or in the drawer), following it if it still runs. */
   showRun: (run: ShownRun) => void
   /** Shows the terminal a review is done in, in its task's dock. */
   showTerminal?: (task: string, ptyId: string | null) => void
   /** Opens another project in Review: the one of the review picked. */
   openProject?: (project: string) => void
-  /** The groups as they came, for what sums them up (the bars at the foot). */
-  onGroups?: (groups: ReviewGroup[]) => void
+  /** The daemon's summary of them, for the bars at the foot. */
+  onSummary?: (summary: ReviewSummary | null) => void
 }
 
 export interface ReviewRunsController {
@@ -49,6 +51,7 @@ function savedCollapsed(): Set<string> {
 
 export function buildReviewRunsController(state: ReviewRunsControllerState): ReviewRunsController {
   let groups: ReviewGroup[] = []
+  let summary: ReviewSummary | null = null
   let selectedId: string | null = null
   let filterText = ''
   const collapsed = savedCollapsed()
@@ -61,18 +64,31 @@ export function buildReviewRunsController(state: ReviewRunsControllerState): Rev
 
   const paint = (): void => {
     list.render(filterReviewGroups(groups, filterText), { selectedId, collapsed })
-    state.onGroups?.(groups)
+    state.onSummary?.(summary)
   }
 
-  const allRuns = (): ReviewRunInfo[] => groups.flatMap(group => group.rows)
+  const take = (overview: ReviewOverview): void => {
+    groups = overview.groups
+    summary = overview.summary
+    paint()
+  }
 
-  const pick = (run: ReviewRunInfo): void => {
+  const allRuns = (): ReviewGroupRow[] => groups.flatMap(group => group.rows)
+
+  const openTerminal = (run: ReviewGroupRow): void => {
+    if (!run.task) return
+    state.showTerminal?.(run.task, run.focus_terminal)
+  }
+
+  const pick = (run: ReviewGroupRow): void => {
     selectedId = run.id
     paint()
     if (run.cwd !== state.getRepoPath()) state.openProject?.(run.cwd)
-    state.showRun(run)
-    const place = terminalOf(run)
-    if (place) state.showTerminal?.(place.task, place.ptyId)
+    // Its report follows where the daemon says it opens: above its
+    // terminal, or in the drawer once that terminal is gone.
+    const inTerminal = run.opens === 'terminal'
+    if (inTerminal) openTerminal(run)
+    state.showRun({ ...run, in_terminal: inTerminal })
   }
 
   const toggleProject = (project: string): void => {
@@ -83,10 +99,8 @@ export function buildReviewRunsController(state: ReviewRunsControllerState): Rev
   }
 
   const refresh = async (): Promise<void> => {
-    const listed = await listReviewGroups().catch(() => groups)
-    // An older daemon has no such command and answers nothing usable.
-    groups = Array.isArray(listed) ? listed : []
-    paint()
+    const overview = await readReviewOverview().catch(() => ({ groups, summary }))
+    take(overview)
   }
 
   const relaunch = async (id: string): Promise<void> => {
@@ -102,15 +116,12 @@ export function buildReviewRunsController(state: ReviewRunsControllerState): Rev
     onStop: id => { void cancelReviewRun(id).catch(() => {}) },
     onRelaunch: id => { void relaunch(id) },
     onDismiss: id => { void dismissReviewRun(id).catch(() => {}) },
-    onOpenTerminal: run => {
-      const place = terminalOf(run)
-      if (place) state.showTerminal?.(place.task, place.ptyId)
-    },
+    onOpenTerminal: openTerminal,
     onToggleProject: toggleProject,
   })
   element.append(filter, list.element)
 
-  void watchReviewGroups(listed => { groups = Array.isArray(listed) ? listed : []; paint() }).then(stop => {
+  void watchReviewOverview(take).then(stop => {
     if (disposed) { stop(); return }
     unlisten = stop
   })

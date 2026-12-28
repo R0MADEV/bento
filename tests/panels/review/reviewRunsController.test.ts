@@ -16,13 +16,11 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 import { buildReviewRunsController } from '../../../src/panels/review/reviewRunsController'
 import type { ReviewGroup, ReviewGroupRow } from '../../../src/panels/review/reviewGroups'
+import { reviewRow } from '../../helpers/reviewRow'
 
-function run(id: string, overrides: Partial<ReviewGroupRow> = {}): ReviewGroupRow {
-  return {
-    id, cwd: '/r', base: 'main', branch: `feat/${id}`, agents: 'claude', state: 'running',
-    stage: null, synthesis: false, error: null, started_at: 1, ended_at: null, activity: null, ...overrides,
-  }
-}
+const run = (id: string, overrides: Partial<ReviewGroupRow> = {}): ReviewGroupRow => reviewRow(id, { cwd: '/r', ...overrides })
+const SUMMARY = { done: 0, total: 2, live: 1 }
+const overviewOf = (rows: ReviewGroupRow[]) => ({ groups: groupsOf(rows), summary: SUMMARY })
 
 function groupsOf(rows: ReviewGroupRow[]): ReviewGroup[] {
   const groups: ReviewGroup[] = []
@@ -40,10 +38,10 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', makeLocalStorage())
   localStorage.setItem('bento.locale', 'es')
   mocks.listeners.clear()
-  runs = [run('a'), run('b', { state: 'failed' })]
+  runs = [run('a'), run('b', { state: 'failed', live: false, actions: ['relaunch', 'dismiss'] })]
   mocks.invoke.mockReset()
   mocks.invoke.mockImplementation(async (cmd: string) => {
-    if (cmd === 'review_groups') return groupsOf(runs)
+    if (cmd === 'review_overview') return overviewOf(runs)
     if (cmd === 'review_relaunch') return { run_id: 'c', fresh: true }
     return undefined
   })
@@ -55,9 +53,10 @@ async function mounted(repo = '/r') {
   const showRun = vi.fn()
   const showTerminal = vi.fn()
   const openProject = vi.fn()
-  const controller = buildReviewRunsController({ getRepoPath: () => repo, showRun, showTerminal, openProject })
+  const onSummary = vi.fn()
+  const controller = buildReviewRunsController({ getRepoPath: () => repo, showRun, showTerminal, openProject, onSummary })
   await vi.waitFor(() => expect(rows(controller.element).length).toBeGreaterThan(0))
-  return { controller, showRun, showTerminal, openProject }
+  return { controller, showRun, showTerminal, openProject, onSummary }
 }
 
 describe('the reviews of every project', () => {
@@ -65,10 +64,10 @@ describe('the reviews of every project', () => {
     runs = [run('a'), run('z', { cwd: '/otro' })]
     const { controller } = await mounted()
     expect(mocks.invoke).toHaveBeenCalledWith('review_runs_watch')
-    expect(mocks.invoke).toHaveBeenCalledWith('review_groups')
+    expect(mocks.invoke).toHaveBeenCalledWith('review_overview')
     expect(rows(controller.element)).toHaveLength(2)
     expect(controller.element.querySelectorAll('.tasks-project')).toHaveLength(2)
-    mocks.listeners.get('review://groups')!({ payload: groupsOf([run('a', { state: 'done' })]) })
+    mocks.listeners.get('review://overview')!({ payload: overviewOf([run('a', { state: 'done' })]) })
     expect(rows(controller.element)).toHaveLength(1)
     expect(controller.element.textContent).toContain('Terminada')
   })
@@ -144,16 +143,27 @@ describe('the reviews of every project', () => {
   it('stops listening once the panel closes', async () => {
     const { controller } = await mounted()
     controller.dispose()
-    expect(mocks.listeners.has('review://groups')).toBe(false)
+    expect(mocks.listeners.has('review://overview')).toBe(false)
   })
 
-  it('shows the terminal of a review done in one when it is picked', async () => {
-    runs = [run('t', { in_terminal: true, task: '/r-t', terminals: ['pty-review-t-0'] }), run('b')]
+  it('opens the terminal the daemon names when the row opens in one, else the report in the drawer', async () => {
+    runs = [
+      run('t', { in_terminal: true, task: '/r-t', terminals: ['pty-review-t-0'], opens: 'terminal', focus_terminal: 'pty-review-t-0' }),
+      run('b', { in_terminal: true, task: '/r-b', terminals: ['pty-b'], opens: 'report' }),
+    ]
     const { controller, showRun, showTerminal } = await mounted()
     rows(controller.element)[0].click()
     expect(showTerminal).toHaveBeenCalledWith('/r-t', 'pty-review-t-0')
-    expect(showRun).toHaveBeenCalled()
+    expect(showRun).toHaveBeenLastCalledWith(expect.objectContaining({ id: 't', in_terminal: true }))
     rows(controller.element)[1].click()
+    expect(showRun).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b', in_terminal: false }))
     expect(showTerminal).toHaveBeenCalledTimes(1)
+  })
+
+  it('hands on the daemon\'s summary, as it comes', async () => {
+    const { onSummary } = await mounted()
+    expect(onSummary).toHaveBeenLastCalledWith(SUMMARY)
+    mocks.listeners.get('review://overview')!({ payload: { groups: groupsOf(runs), summary: { done: 2, total: 2, live: 0 } } })
+    expect(onSummary).toHaveBeenLastCalledWith({ done: 2, total: 2, live: 0 })
   })
 })

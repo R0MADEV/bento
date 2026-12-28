@@ -1,7 +1,7 @@
 [
   {"project":"/Users/me/bento","name":"bento","rows":[
-    {"id":"1798420459448","cwd":"/Users/me/bento","base":"main","branch":"feat/login","agents":"claude,codex","state":"running","stage":{"index":1,"total":2,"agent":"claude,codex"},"synthesis":false,"error":null,"started_at":1798420459448,"ended_at":null,"in_terminal":true,"task":"/Users/me/bento-login","terminals":["pty-review-1798420459448-0","pty-review-1798420459448-1"],"activity":"working"},
-    {"id":"1798420000000","cwd":"/Users/me/bento","base":"main","branch":null,"agents":"claude","state":"failed","stage":null,"synthesis":false,"error":"sin cuota","started_at":1798420000000,"ended_at":1798420090000,"in_terminal":false,"task":null,"terminals":[],"activity":null}
+    {"id":"1798420459448","cwd":"/Users/me/bento","base":"main","branch":"feat/login","agents":"claude,codex","state":"running","stage":{"index":1,"total":2,"agent":"claude,codex"},"synthesis":false,"error":null,"started_at":1798420459448,"ended_at":null,"in_terminal":true,"task":"/Users/me/bento-login","terminals":["pty-review-1798420459448-0","pty-review-1798420459448-1"],"activity":"working","live":true,"actions":["stop"],"opens":"terminal","focus_terminal":"pty-review-1798420459448-0","folder":"bento-login","agent_list":["claude","codex"]},
+    {"id":"1798420000000","cwd":"/Users/me/bento","base":"main","branch":null,"agents":"claude","state":"failed","stage":null,"synthesis":false,"error":"sin cuota","started_at":1798420000000,"ended_at":1798420090000,"in_terminal":false,"task":null,"terminals":[],"activity":null,"live":false,"actions":["relaunch","dismiss"],"opens":"report","focus_terminal":null,"folder":null,"agent_list":["claude"]}
   ]},
   {"project":"/Users/me/deitu","name":"deitu","rows":[]}
 ]

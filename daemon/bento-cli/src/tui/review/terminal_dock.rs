@@ -2,13 +2,14 @@
 //! top of the right column, foldable, and under it the agent's terminal, the
 //! same dock as a task's (`tui::dock`), gone into with `t` and left with F12.
 
+use crossterm::event::{Event, KeyEventKind};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Wrap};
-use serde_json::json;
 
-use super::ReviewState;
+use super::runs::{self, ReviewTerminal};
+use super::{ReviewState, ReviewUpdate};
 use crate::i18n::t;
 
 /// The report's share of the column, in tenths, while it is unfolded.
@@ -26,39 +27,36 @@ pub(super) fn split_right(area: Rect, folded: bool) -> (Rect, Rect) {
 }
 
 /// The report's title: folded or not, and what it reviewed.
-pub(super) fn report_title(branch: Option<&str>, commit: Option<&str>, folded: bool) -> String {
+pub(super) fn report_title(branch: Option<&str>, folded: bool) -> String {
     let arrow = match folded {
         true => "▸",
         false => "▾",
     };
-    let mut title = format!("{arrow} {} · {}", t("Informe"), branch.unwrap_or(t("cambios sin commitear")));
-    if let Some(commit) = commit {
-        title.push_str(&format!(" · {commit}"));
-    }
-    title
-}
-
-/// The review a terminal belongs to, from the name the daemon gives it
-/// (`pty-review-<run>-<agent>`).
-pub(super) fn run_of_terminal(pty: &str) -> Option<&str> {
-    let rest = pty.strip_prefix("pty-review-")?;
-    let (run, _agent) = rest.rsplit_once('-')?;
-    Some(run)
+    format!("{arrow} {} · {}", t("Informe"), branch.unwrap_or(t("cambios sin commitear")))
 }
 
 impl ReviewState {
-    /// Shows review `task`/`pty` on the right: its report above (followed
+    /// Shows a review's terminal on the right: its report above (followed
     /// from its first line), its agent's terminal below, gone into.
-    pub(in crate::tui) async fn show_terminal(&mut self, task: &str, pty: &str) {
-        self.dock.wanted = Some(pty.to_string());
-        self.dock.show(task).await;
-        self.shown_terminal = Some((task.to_string(), pty.to_string()));
-        let is_followed = run_of_terminal(pty).is_some_and(|run| self.run_id.as_deref() == Some(run));
-        if let (Some(run), false) = (run_of_terminal(pty), is_followed) {
+    pub(in crate::tui) async fn show_terminal(&mut self, wanted: ReviewTerminal) {
+        self.dock.wanted = Some(wanted.terminal.clone());
+        self.dock.show(&wanted.task).await;
+        self.shown_terminal = Some((wanted.task.clone(), wanted.terminal.clone()));
+        if let Some(run) = self.run_to_follow(&wanted) {
             let filed = (self.base.clone(), self.branch.clone());
             self.follow_run(run, filed);
         }
         self.open_drawer();
+    }
+
+    /// The review to start following for its terminal: none when it is
+    /// already the one followed.
+    pub(super) fn run_to_follow<'a>(&self, wanted: &'a ReviewTerminal) -> Option<&'a str> {
+        let is_followed = self.run_id.as_deref() == Some(wanted.run.as_str());
+        if is_followed {
+            return None;
+        }
+        Some(&wanted.run)
     }
 
     /// Back to the report drawer: another review, not in a terminal, is shown.
@@ -72,11 +70,35 @@ impl ReviewState {
         self.shown_terminal.is_some() && self.dock.focused
     }
 
+    /// An event while in the review's terminal: every key is the agent's
+    /// but F12, which comes back, as in a task's dock.
+    pub(in crate::tui) fn terminal_event(&mut self, event: &Event) {
+        match event {
+            Event::Key(key) if crate::tui::terminals::is_detach_key(*key) => self.dock.focused = false,
+            Event::Key(key) if key.kind == KeyEventKind::Press => self.terminal_key(*key),
+            Event::Paste(text) => self.dock.paste(text),
+            _ => {}
+        }
+    }
+
     /// A key for the review's terminal, which is fitted to the dock first.
-    pub(in crate::tui) fn terminal_key(&mut self, key: crossterm::event::KeyEvent) {
+    fn terminal_key(&mut self, key: crossterm::event::KeyEvent) {
         let (rows, cols) = self.dock_size.get();
         self.dock.fit(rows, cols);
         self.dock.key(key);
+    }
+
+    /// What arrived while the panel waited. A review opened in a terminal
+    /// is then shown as the desktop shows it: its report above its agent.
+    pub(in crate::tui) async fn apply_update(&mut self, update: ReviewUpdate) {
+        match update {
+            ReviewUpdate::Stream(event) => self.handle_stream_event(event),
+            ReviewUpdate::Work(fetched) => self.apply_fetched(fetched),
+            ReviewUpdate::Terminal => {}
+        }
+        if let Some(wanted) = self.take_terminal_wanted() {
+            self.show_terminal(wanted).await;
+        }
     }
 
     pub(super) fn fold_report(&mut self) {
@@ -99,16 +121,14 @@ impl ReviewState {
         }
         self.output.clear();
         self.has_document = false;
-        tokio::spawn(async move {
-            let _ = crate::request_data(json!({ "id": "1", "cmd": "review.forget_report", "run_id": id })).await;
-        });
+        runs::send("review.forget_report", id);
     }
 
     /// The right column of a review in a terminal.
     pub(super) fn draw_right(&self, frame: &mut ratatui::Frame, area: Rect) {
         let (report, dock) = split_right(area, self.report_folded);
-        let (branch, commit) = self.filed_branch_and_commit();
-        let title = report_title(branch.as_deref(), commit.as_deref(), self.report_folded);
+        let branch = self.filed.as_ref().and_then(|(_, branch)| branch.as_deref());
+        let title = report_title(branch, self.report_folded);
         let title_line = Line::from(Span::styled(title, Style::new().add_modifier(Modifier::BOLD)));
         match self.report_folded {
             true => frame.render_widget(Paragraph::new(title_line), report),
@@ -125,12 +145,6 @@ impl ReviewState {
         let inner = self.dock.inner(dock);
         self.dock_size.set((inner.height, inner.width));
         self.dock.draw(frame, dock);
-    }
-
-    /// What the shown review compared, as filed.
-    fn filed_branch_and_commit(&self) -> (Option<String>, Option<String>) {
-        let branch = self.filed.as_ref().and_then(|(_, branch)| branch.clone());
-        (branch, None)
     }
 }
 
@@ -156,15 +170,17 @@ mod tests {
     }
 
     #[test]
-    fn a_review_s_terminal_says_which_review_it_is() {
-        assert_eq!(run_of_terminal("pty-review-1798446175548-0"), Some("1798446175548"));
-        assert_eq!(run_of_terminal("pty-review-17-3-1"), Some("17-3"), "ids with a suffix keep it");
-        assert_eq!(run_of_terminal("pty-agent-x"), None);
+    fn a_review_s_terminal_follows_its_review_unless_it_is_already_followed() {
+        let mut state = ReviewState::new("/r".to_string());
+        let wanted = ReviewTerminal { run: "17".into(), task: "/r-a".into(), terminal: "pty-x".into() };
+        assert_eq!(state.run_to_follow(&wanted), Some("17"));
+        state.run_id = Some("17".into());
+        assert_eq!(state.run_to_follow(&wanted), None);
     }
 
     #[test]
     fn the_report_s_title_says_what_it_reviewed() {
-        assert_eq!(report_title(Some("feat/a"), Some("abc1234"), false), "▾ Informe · feat/a · abc1234");
-        assert_eq!(report_title(None, None, true), "▸ Informe · cambios sin commitear");
+        assert_eq!(report_title(Some("feat/a"), false), "▾ Informe · feat/a");
+        assert_eq!(report_title(None, true), "▸ Informe · cambios sin commitear");
     }
 }

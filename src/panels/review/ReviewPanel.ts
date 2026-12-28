@@ -16,7 +16,7 @@ import { buildReviewDiffView } from './ReviewDiffView'
 import { buildReviewDataLoader } from './reviewDataLoader'
 import { buildReviewAiRun } from './reviewAiRun'
 import { buildReviewRunsController } from './reviewRunsController'
-import { buildReviewProjectSelect } from './reviewProject'
+import { buildReviewProjectSelect, REPO_KEY } from './reviewProject'
 import { createReviewTerminalDock } from './reviewTerminalDock'
 import { buildReviewDrawerActions } from './reviewDrawerActions'
 import { markZoomRegion } from '../../ui/helpers/zoomRegions'
@@ -33,7 +33,6 @@ export {
   filterReviewPrs,
 }
 
-const REPO_KEY = 'bento.review.repo'
 const BASE_KEY = 'bento.review.base'
 
 export function createReviewPanel(sessionPath?: string): { element: HTMLElement; dispose?: () => void; onVisibilityChange?: (visible: boolean) => void } {
@@ -141,7 +140,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     showRun: run => aiRun.showRun(run),
     showTerminal: (task, ptyId) => { void terminalDock.show(task, ptyId) },
     openProject: project => { void openRepo(project) },
-    onGroups: groups => { foot.progress.replaceChildren(...renderReviewSummary(groups)) },
+    onSummary: summary => { foot.progress.replaceChildren(...renderReviewSummary(summary)) },
   })
   cs.list.append(settings.panel, runsController.element)
 
@@ -246,7 +245,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   }
   const buildCommentBubble = (c: GhComment): HTMLElement => buildReviewCommentBubble(c, commentActions)
 
-  const { renderBranchList, renderPrList, loadPrList } = buildReviewTargetPicker(
+  const { refreshSuggestions, loadPrList } = buildReviewTargetPicker(
     { targetInput: foot.targetInput, suggestions: foot.suggestions, branchInput, branchDropdown },
     {
       repoPath: () => repoPath,
@@ -330,8 +329,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
       setCurrentPrState: v => { currentPrState = v },
       getViewedFiles,
       loadViewedFiles,
-      renderBranchList,
-      renderPrList,
+      refreshSuggestions,
       loadPrList,
       renderFiles,
       injectExistingComments,

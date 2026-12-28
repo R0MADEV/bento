@@ -3,6 +3,7 @@
 //! Review tab for running AI code reviews without leaving the terminal.
 
 mod add_project;
+mod attached_turn;
 mod browse;
 mod changes;
 mod ci_notice;
@@ -20,6 +21,7 @@ mod new_task;
 mod pane;
 mod panels;
 mod review;
+mod review_turn;
 mod rail;
 mod screen;
 mod settle;
@@ -35,7 +37,7 @@ mod terminal_session;
 mod test_screen;
 
 use nav::{Routed, Tab};
-use switch::{enter, open_and_attach};
+use switch::enter;
 use rail::{toggle_sidebar, RailMouse};
 use crossterm::{execute, event::{
     DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture, Event, EventStream, KeyCode, KeyEventKind,
@@ -336,253 +338,36 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                     }
                 }
             }
-            // The terminal is drawn inside the right column: the emulator in
-            // `screen` turns the pty's escape sequences into a grid, so its
-            // "clear the screen" can no longer wipe the rail. No alt-screen
-            // juggling either — the panel never gives up the screen now.
             Mode::Attached(attached) => {
-                let Attached { session, screen } = &mut **attached;
-                if draw_now {
-                    terminal.draw(|f| {
-                        nav::draw(f, f.area(), Tab::Terminals);
-                        terminals::draw_attached(
-                            f, nav::panel_area(f.area()), &items, selected, sidebar_width, &status, screen, searching.as_deref(),
-                        )
-                    })?;
-                }
-
-                // The pty must wrap to the box it is painted in, and that box
-                // changes whenever the window or the rail does.
-                let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
-                if session.own_size() != (area.height, area.width) {
-                    session.resize(area.height, area.width);
-                }
-                // Drawn at the size the terminal really has, which is another
-                // client's while that one is the one in use.
-                let (rows, cols) = session.grid();
-                screen.resize(rows, cols);
-
-                tokio::select! {
-                    _ = ci_notice::changed() => {}
-                    maybe_event = events.next() => {
-                        let Some(Ok(event)) = maybe_event else { continue };
-                        let event = match nav::route(event, terminal.size()?.width) {
-                            Routed::Panel(event) => event,
-                            Routed::Switch(tab) => { mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await; continue }
-                            Routed::Ignored => continue,
-                        };
-                        // A bare move is still handed to a program that asked
-                        // for the mouse, but draws nothing: what it changes
-                        // arrives as its output.
-                        if rail::is_bare_move(&event) {
-                            redraw = false;
-                        }
-                        match event {
-                            // With the search open the keys are its own.
-                            Event::Key(key) if searching.is_some() => {
-                                let term = searching.take().unwrap_or_default();
-                                let (left, aviso) = screen::search_key(screen, term, key.code);
-                                searching = left;
-                                status = aviso;
-                            }
-                            Event::Key(key) if terminals::is_search_key(key) => {
-                                searching = Some(searching.take().unwrap_or_default());
-                            }
-                            Event::Key(key) if terminals::is_detach_key(key) => {
-                                mode = Mode::List;
-                                terminals::reload(&mut items, &mut selected).await;
-                            }
-                            // Reserved before the pty sees it, so a new agent
-                            // can be opened without first going back.
-                            Event::Key(key) if terminals::is_new_agent_key(key) => {
-                                let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
-                                let shell = profile.map(|index| profiles[index].shell.as_str());
-                                match open_and_attach(&terminals::cwd_for_new(&items, selected, &cwd), shell, area, &mut items, &mut selected).await {
-                                    Ok(Some(next)) => mode = next,
-                                    Ok(None) => {}
-                                    Err(message) => { status = message; mode = Mode::List; }
-                                }
-                            }
-                            // Look at what already scrolled out, as on the desktop and
-                            // the phone. It isn't sent to the program: it's this
-                            // panel's view that moves.
-                            Event::Key(key) if terminals::scrollback_keys(key).is_some() => {
-                                if let Some(lines) = terminals::scrollback_keys(key) {
-                                    screen.scroll_back(lines);
-                                }
-                            }
-                            Event::Key(key) => session.send_key(key), Event::Paste(text) => session.paste(&text, screen.wants_bracketed_paste()),
-                            // Handed to the remote program while it has asked
-                            // for the mouse: vim and htop are unusable without
-                            // it. Only on its own screen: the rail keeps its
-                            // clicks, so another terminal can still be chosen.
-                            Event::Mouse(mouse) if terminals::is_for_program(
-                                (screen.wants_mouse(), dragging_divider),
-                                mouse,
-                                terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status),
-                            ) => {
-                                let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
-                                if let Some(bytes) = screen::encode_mouse(mouse.kind, mouse.column - area.x, mouse.row - area.y) {
-                                    session.write(bytes);
-                                }
-                            }
-                            // Without a program asking for the mouse, the wheel is
-                            // the same as ⇧PgUp: look at what already scrolled out. The
-                            // scrollback counts the other way, backwards.
-                            Event::Mouse(mouse) if rail::is_wheel(mouse) && !screen.wants_mouse() => {
-                                let (burst, _) = rail::drain_wheel(&mut events, mouse).await;
-                                screen.scroll_back(-i32::from(burst * rail::LINES_PER_EVENT));
-                            }
-                            // The rail is still on screen while attached, so
-                            // it still folds, resizes and — clicking another
-                            // row — switches to that terminal.
-                            // A click on the rail does the same here as
-                            // in the list: picking a row opens that terminal, the
-                            // button opens a new one and enters it.
-                            Event::Mouse(mouse) => {
-                                // The area is computed first: the rail borrows
-                                // the width for the duration of the click.
-                                let area = terminals::terminal_area(nav::panel_size(terminal)?, sidebar_width, &status);
-                                let shell = profile.map(|index| profiles[index].shell.as_str());
-                                let rail = RailMouse::over(terminal, (&mut sidebar_width, &mut restored_width, &mut dragging_divider), items.len())?;
-                                match terminals::rail_click(rail, mouse, &mut items, &mut selected, area, (&cwd, shell)).await {
-                                    Some(Ok(next)) => { status.clear(); mode = next; }
-                                    Some(Err(message)) => { status = message; mode = Mode::List; }
-                                    None => {}
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    Some(event) = session.events_rx.recv() => session.apply_waiting(event, screen),
-                    _ = &mut session.exit_rx => {
-                        mode = Mode::List;
-                        terminals::reload(&mut items, &mut selected).await;
-                    }
+                let tab = attached_turn::AttachedTurn {
+                    items: &mut items,
+                    selected: &mut selected,
+                    status: &mut status,
+                    searching: &mut searching,
+                    rail: panels::Rail { width: &mut sidebar_width, restored: &mut restored_width, dragging: &mut dragging_divider },
+                    shell: profile.map(|index| profiles[index].shell.as_str()),
+                    cwd: &cwd,
+                    redraw: &mut redraw,
+                };
+                match attached_turn::turn(attached, tab, terminal, &mut events, draw_now).await? {
+                    attached_turn::Next::Stay => {}
+                    attached_turn::Next::Switch(tab) => mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await,
+                    attached_turn::Next::To(next) => mode = next,
                 }
             }
             Mode::Review => {
-                // Reread on its own when due, without waiting for a key: while
-                // you work on the branch, files change by themselves.
-                if review.due_for_refresh() {
-                    review.request_refresh();
-                }
-                if draw_now {
-                    terminal.draw(|f| {
-                        nav::draw(f, f.area(), Tab::Review);
-                        review::draw(f, nav::panel_area(f.area()), &review, sidebar_width, resizing)
-                    })?;
-                }
-                tokio::select! {
-                    _ = ci_notice::changed() => {}
-                    maybe_event = events.next() => {
-                        let Some(Ok(event)) = maybe_event else { continue };
-                        let event = match nav::route(event, terminal.size()?.width) {
-                            Routed::Panel(event) => event,
-                            Routed::Switch(tab) => { mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await; continue }
-                            Routed::Ignored => continue,
-                        };
-                        // All of the review's mouse handling in one place: the rail is
-                        // the same component here, so collapsing and dragging
-                        // can't depend on which panel you're looking at.
-                        // The wheel burst, summed before redrawing.
-                        if let Event::Mouse(mouse) = event {
-                            if rail::is_wheel(mouse) {
-                                let (burst, _) = rail::drain_wheel(&mut events, mouse).await;
-                                let total = nav::panel_size(terminal)?.width;
-                                let step = if mouse.column < sidebar_width { wheel.add(burst) } else { Some(burst * rail::LINES_PER_EVENT) };
-                                if let Some(step) = step {
-                                    review.scroll_wheel(mouse.column, sidebar_width, total, step);
-                                }
-                                continue;
-                            }
-                            let hover_before = review.hover_tip();
-                            review::ReviewMouse {
-                                width: &mut sidebar_width,
-                                restored: &mut restored_width,
-                                dragging_rail: &mut dragging_divider,
-                                dragging_drawer: &mut dragging_drawer,
-                                total: nav::panel_size(terminal)?.width,
-                                height: nav::panel_size(terminal)?.height,
-                            }
-                            .handle(&mut review, mouse)
-                            .await;
-                            // The pointer moving draws again only when the
-                            // tooltip under it changed.
-                            let is_quiet_move = mouse.kind == crossterm::event::MouseEventKind::Moved && review.hover_tip() == hover_before;
-                            if is_quiet_move {
-                                redraw = false;
-                            }
-                            continue;
-                        }
-                        // In the review's terminal every key is the agent's
-                        // but F12, which comes back, as in a task's dock.
-                        if review.in_terminal() {
-                            match &event {
-                                Event::Key(key) if terminals::is_detach_key(*key) => review.dock.focused = false,
-                                Event::Key(key) if key.kind == KeyEventKind::Press => review.terminal_key(*key),
-                                Event::Paste(text) => review.dock.paste(text),
-                                _ => {}
-                            }
-                            continue;
-                        }
-                        // The same size mode as in the list: here there are two
-                        // edges to move, the rail's and the report's. Not with a
-                        // text box open, since there an "s" is an "s".
-                        let typing = review.is_typing();
-                        if let Event::Key(key) = event {
-                          // Quit, before anything else: in raw mode Ctrl+C
-                          // sends no signal, and here there was no other
-                          // key that closed the app.
-                          if rail::quits(key, typing) {
-                              return Ok(());
-                          }
-                          if !typing {
-                            let total = nav::panel_size(terminal)?.width;
-                            match rail::resize_key(key, resizing) {
-                                Some(rail::Resize::Toggle) => { resizing = !resizing; continue }
-                                Some(rail::Resize::Exit) => { resizing = false; continue }
-                                Some(rail::Resize::Rail(delta)) => {
-                                    sidebar_width = sidebar::width_after_nudge(sidebar_width, delta, total);
-                                    continue;
-                                }
-                                Some(rail::Resize::Drawer(delta)) => { review.nudge_drawer(delta, total); continue }
-                                None => {}
-                            }
-                          }
-                        }
-                        // Painted before the call, because the call itself
-                        // blocks this loop: without a frame in between, a slow
-                        // daemon looks like a hang. The header's own count
-                        // follows the flag, so the rows stay where the click
-                        // handler expects them.
-                        if let (Event::Key(key), false) = (&event, typing) {
-                            if let Some(by) = nav::cycle(*key) {
-                                mode = enter(Tab::Review.step(by), &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await;
-                                continue;
-                            }
-                        }
-                        if review.handle_event(event).await {
-                            mode = Mode::List;
-                        }
-                    }
-                    // Requests run off this loop now, so a slow daemon no
-                    // longer stops the redraw or the keys.
-                    // A heartbeat while auto is on: without it, the
-                    // loop sleeps until the next key and never rereads.
-                    _ = tokio::time::sleep(std::time::Duration::from_millis(500)), if review.auto_refresh() => {}
-                    Some(update) = review.next_update() => {
-                        match update {
-                            review::ReviewUpdate::Stream(event) => review.handle_stream_event(event),
-                            review::ReviewUpdate::Work(fetched) => review.apply_fetched(fetched),
-                            review::ReviewUpdate::Terminal => {}
-                        }
-                        // A review opened in a terminal is shown as the
-                        // desktop shows it: its report above its agent.
-                        if let Some((task, pty)) = review.take_terminal_wanted() {
-                            review.show_terminal(&task, &pty).await;
-                        }
-                    }
+                let tab = review_turn::ReviewTurn {
+                    review: &mut review,
+                    rail: panels::Rail { width: &mut sidebar_width, restored: &mut restored_width, dragging: &mut dragging_divider },
+                    dragging_drawer: &mut dragging_drawer,
+                    resizing: &mut resizing,
+                    wheel: &mut wheel,
+                    redraw: &mut redraw,
+                };
+                match review_turn::turn(tab, terminal, &mut events, draw_now).await? {
+                    panels::Step::Stay => {}
+                    panels::Step::Quit => return Ok(()),
+                    panels::Step::Switch(tab) => mode = enter(tab, &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await,
                 }
             }
             Mode::Panel(panel) => {

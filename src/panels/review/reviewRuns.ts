@@ -34,10 +34,6 @@ export type ShownRun = Pick<ReviewRunInfo, 'id' | 'branch' | 'base' | 'agents'> 
 
 export type ReviewRunAction = 'stop' | 'relaunch' | 'dismiss'
 
-export function isLive(run: ReviewRunInfo): boolean {
-  return run.state === 'queued' || run.state === 'running'
-}
-
 export function runTitle(run: Pick<ReviewRunInfo, 'branch'>): string {
   return run.branch ?? reviewT('runWorkingTree')
 }
@@ -58,13 +54,6 @@ export function runProgress(run: ReviewRunInfo): string {
   return `${run.stage.index}/${run.stage.total} · ${run.stage.agent}`
 }
 
-/** What can be done to it from its row. */
-export function runActions(run: ReviewRunInfo): ReviewRunAction[] {
-  if (isLive(run)) return ['stop']
-  if (run.state === 'done') return ['dismiss']
-  return ['relaunch', 'dismiss']
-}
-
 export interface StartedRun {
   run_id: string
   fresh: boolean
@@ -74,10 +63,32 @@ export interface StartedRun {
   error?: string | null
 }
 
-/** The task and the first terminal a review is done in, if it is in one. */
-export function terminalOf(run: Pick<ReviewRunInfo, 'task' | 'terminals'>): { task: string; ptyId: string | null } | null {
-  if (!run.task) return null
-  return { task: run.task, ptyId: run.terminals?.[0] ?? null }
+export interface ReviewRunRequest {
+  cwd: string
+  base: string
+  /** Null for the uncommitted changes. */
+  branch: string | null
+  agents: string[]
+  /** The PR and the author's note, the only way they reach the prompt. */
+  context: string
+}
+
+/** Launches a review in terminals of the branch's task, where the agent stays to be talked to. */
+export const startReviewRun = (request: ReviewRunRequest): Promise<StartedRun> =>
+  invoke<StartedRun>('review_start', { ...request, inTerminal: true })
+
+// The reports deleted from this window, so their review says so instead of
+// "left no report". Only this window's: the daemon keeps no such mark.
+const deletedReports = new Set<string>()
+
+/** Deletes review `id`'s report everywhere (the daemon refuses it for a live one). */
+export async function forgetReviewReport(id: string): Promise<void> {
+  await invoke<void>('review_forget_report', { id })
+  deletedReports.add(id)
+}
+
+export function reportWasDeleted(id: string): boolean {
+  return deletedReports.has(id)
 }
 
 export const cancelReviewRun = (id: string): Promise<void> => invoke<void>('review_cancel', { id })

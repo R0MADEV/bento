@@ -2,8 +2,8 @@ import { icon } from '../../ui/helpers/icons'
 import { showContextMenu, type MenuItem } from '../../ui/contextMenu'
 import { iconBtn } from '../tasks/tasksPanelHelpers'
 import { reviewT } from './i18n'
-import { runActivity, runFolder, type ReviewGroup, type ReviewGroupRow } from './reviewGroups'
-import { isLive, runActions, runProgress, runTitle, terminalOf, type ReviewRunAction, type ReviewRunInfo } from './reviewRuns'
+import { runActivity, type ReviewGroup, type ReviewGroupRow } from './reviewGroups'
+import { runProgress, runTitle, type ReviewRunAction } from './reviewRuns'
 
 // The reviews in the sidebar as Tasks lists the tasks: a folding group per
 // project with how many it has, and a row per review — what it reviews, the
@@ -12,12 +12,12 @@ import { isLive, runActions, runProgress, runTitle, terminalOf, type ReviewRunAc
 // paints: what each one is and what can be done to it is the daemon's.
 
 export interface ReviewRunsListActions {
-  onSelect: (run: ReviewRunInfo) => void
+  onSelect: (run: ReviewGroupRow) => void
   onStop: (id: string) => void
   onRelaunch: (id: string) => void
   onDismiss: (id: string) => void
   /** Shows the terminal a review is done in, in its task's dock. */
-  onOpenTerminal: (run: ReviewRunInfo) => void
+  onOpenTerminal: (run: ReviewGroupRow) => void
   onToggleProject: (project: string) => void
 }
 
@@ -38,7 +38,6 @@ const LABEL: Record<ReviewRunAction, () => string> = {
   dismiss: () => reviewT('runDismiss'),
 }
 
-
 function span(className: string, textContent: string): HTMLSpanElement {
   return Object.assign(document.createElement('span'), { className, textContent })
 }
@@ -53,10 +52,10 @@ export function buildReviewRunsList(actions: ReviewRunsListActions): ReviewRunsL
   }
 
   // What can be done to a review, in its ⋮ menu as a task's actions are.
-  const menuItems = (run: ReviewRunInfo): MenuItem[] => {
+  const menuItems = (run: ReviewGroupRow): MenuItem[] => {
     const items: MenuItem[] = []
-    if (terminalOf(run)) items.push({ label: reviewT('runOpenTerminal'), testId: 'review-run-terminal', onClick: () => actions.onOpenTerminal(run) })
-    for (const action of runActions(run)) items.push({ label: LABEL[action](), testId: `review-run-${action}`, onClick: () => act[action](run.id) })
+    if (run.focus_terminal) items.push({ label: reviewT('runOpenTerminal'), testId: 'review-run-terminal', onClick: () => actions.onOpenTerminal(run) })
+    for (const action of run.actions) items.push({ label: LABEL[action](), testId: `review-run-${action}`, onClick: () => act[action](run.id) })
     return items
   }
 
@@ -72,14 +71,13 @@ export function buildReviewRunsList(actions: ReviewRunsListActions): ReviewRunsL
   const row = (run: ReviewGroupRow, selectedId: string | null): HTMLElement => {
     const item = Object.assign(document.createElement('div'), { className: 'tasks-row review-run-row' })
     item.classList.toggle('review-run-row--active', run.id === selectedId)
-    item.classList.toggle('review-run-row--live', isLive(run))
+    item.classList.toggle('review-run-row--live', run.live)
     item.dataset.state = run.state
     item.title = run.error ?? runTitle(run)
-    const dot = span(`tasks-run-dot ${isLive(run) ? 'docker-up' : ''}`, '')
+    const dot = span(`tasks-run-dot ${run.live ? 'docker-up' : ''}`, '')
     const left = Object.assign(document.createElement('div'), { className: 'tasks-row-left' })
     left.append(span('tasks-branch', runTitle(run)))
-    const folder = runFolder(run)
-    if (folder) left.append(Object.assign(span('tasks-path', folder), { title: run.task ?? '' }))
+    if (run.folder) left.append(Object.assign(span('tasks-path', run.folder), { title: run.task ?? '' }))
     left.append(badges(run))
     // Acting on a row is not showing it: the menu button keeps its click.
     const menuBtn = iconBtn('more', reviewT('runActions'), () => {

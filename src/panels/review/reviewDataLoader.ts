@@ -8,6 +8,7 @@ import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import type { ReviewChangeFile, GhComment, GhPr, FileTypeFilter } from './reviewFormat'
 import { renderReviewPrStateBadge, describeReviewNoBranchChanges, relativeTime } from './reviewFormat'
 import { prCheckReport } from './prChecks'
+import { REPO_KEY } from './reviewProject'
 import type { CiChecks } from './reviewCiPopover'
 import type { DiscussionEntry } from '../../generated/bindings/DiscussionEntry'
 
@@ -63,8 +64,8 @@ export interface ReviewDataLoaderState {
   setCurrentPrState: (v: string | null) => void
   getViewedFiles: () => Set<string>
   loadViewedFiles: () => Promise<void>
-  renderBranchList: () => void
-  renderPrList: () => void
+  /** The branches or the PRs changed: the suggestions follow. */
+  refreshSuggestions: () => void
   loadPrList: () => Promise<void>
   renderFiles: () => void
   injectExistingComments: () => void
@@ -119,7 +120,6 @@ interface BranchPr {
 // branches asked GitHub again each time.
 const PR_KEPT_MS = 10_000
 
-const REPO_KEY = 'bento.review.repo'
 const BASE_KEY = 'bento.review.base'
 
 export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDataLoaderState): ReviewDataLoader {
@@ -321,7 +321,7 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
         commentBar.classList.remove('hidden')
         await comments
         // The PR picked is marked among the suggestions, if they are open.
-        state.renderPrList()
+        state.refreshSuggestions()
       }
     } catch { state.setCurrentPrState(null) }
   }
@@ -334,7 +334,7 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
   // ── Select branch ─────────────────────────────────────────────────────────
   const selectBranch = async (branch: string): Promise<void> => {
     state.setSelectedBranch(branch); state.setLoadingBranch(branch)
-    state.renderBranchList()
+    state.refreshSuggestions()
     await Promise.all([loadDiff(), loadPrInfo()])
     if (state.getLoadingBranch() === branch) state.injectExistingComments()
   }
@@ -383,7 +383,7 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
       branchInput.value = baseBranch
       localStorage.setItem(BASE_KEY, baseBranch)
     }
-    state.renderBranchList()
+    state.refreshSuggestions()
     state.loadPrList()
     if (!state.getSelectedBranch() && currentBranch && currentBranch !== defaultBranch) {
       void selectBranch(currentBranch)

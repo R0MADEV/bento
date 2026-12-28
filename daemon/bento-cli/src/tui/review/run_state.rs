@@ -1,5 +1,5 @@
 //! Running a review: starting it, following the daemon's stream, stopping it,
-//! and filing what it produced. Split out of `mod.rs`, which had grown past
+//! and filing what it produced. Split out of `mod.rs`.
 
 use serde_json::{json, Value};
 
@@ -49,10 +49,7 @@ impl ReviewState {
     }
 
     pub(super) fn begin_stream(&mut self, body: Value, is_run: bool) {
-        self.begin_with(review_stream::spawn_review_stream(body), is_run);
-    }
-
-    fn begin_with(&mut self, (rx, task): (tokio::sync::mpsc::UnboundedReceiver<ReviewEvent>, tokio::task::JoinHandle<()>), is_run: bool) {
+        let (rx, task) = review_stream::spawn_review_stream(body);
         // Only the following ends: the review is the daemon's, and goes on.
         if let Some(previous) = self.stream_task.take() {
             previous.abort();
@@ -154,9 +151,7 @@ impl ReviewState {
     pub(super) fn cancel_run(&mut self) {
         let shown_run = self.run_id.clone().filter(|_| self.is_run_stream);
         if let Some(id) = shown_run {
-            tokio::spawn(async move {
-                let _ = crate::request_data(json!({ "id": "1", "cmd": "review.cancel", "run_id": id })).await;
-            });
+            super::runs::send("review.cancel", id);
             self.last_progress = t("parando…").into();
             return;
         }

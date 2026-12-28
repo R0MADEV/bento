@@ -10,7 +10,10 @@ mod draw;
 mod file_diff;
 mod filter_memo;
 mod drawer_state;
+mod fetched;
+pub(in crate::tui) use fetched::{Fetched, ReviewUpdate};
 mod format;
+mod init;
 mod input;
 mod mouse;
 pub(in crate::tui) use mouse::ReviewMouse;
@@ -18,6 +21,7 @@ mod pr_acted;
 mod pr_actions;
 mod pr_review;
 mod rail_header;
+mod rail_items;
 mod rail_lists;
 mod rows;
 mod saved_reviews;
@@ -38,19 +42,9 @@ use serde_json::{json, Value};
 
 use crate::review_stream::ReviewEvent;
 
-/// `select!` needs a future to poll even with no review running;
-/// `pending()` never resolves, so that arm simply stays disabled.
-async fn recv_optional<T>(rx: &mut Option<tokio::sync::mpsc::UnboundedReceiver<T>>) -> Option<T> {
-    match rx {
-        Some(r) => r.recv().await,
-        None => std::future::pending().await,
-    }
-}
-
 /// The agents the TUI offers. The list lives in `bento_review::agents`:
 /// having it here again was asking for them to drift apart.
 use bento_review::agents::AGENTS;
-use crate::i18n::t;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum SidebarTab {
@@ -92,56 +86,6 @@ enum InputPurpose {
     Search,
     /// Filtering the right side: the files and the diff lines.
     FileSearch,
-}
-
-/// What a background request came back with. Requests used to be awaited on
-/// the event loop, which stopped the redraw and the keys for as long as the
-/// daemon took — and `review.prs` shells out to `gh`, which can take a while.
-/// Deciding what to ask is synchronous; asking happens off the loop and lands
-/// back here.
-/// Something the panel has to react to that did not come from the keyboard.
-pub(super) enum ReviewUpdate {
-    Stream(ReviewEvent),
-    Work(Fetched),
-    /// The review's terminal wrote something: only a redraw.
-    Terminal,
-}
-
-pub(super) enum Fetched {
-    Files { files: Vec<Value>, viewed: Vec<String> },
-    /// What was last said about a branch before reviewing it.
-    Context { of: context::ContextOf, text: String },
-    Branches(Vec<String>),
-    Prs(Vec<Value>),
-    Checkpoints(Vec<Value>),
-    /// The daemon's reviews, each time they change. Not a request: it does
-    /// not count towards what is loading.
-    Runs(Vec<Value>),
-    /// Where a review was opened in terminals (its task, its terminal), or why not.
-    Launched(Result<(String, String), String>),
-    /// What a PR brings besides its diff, fetched off the loop (three `gh` calls).
-    PrDetail {
-        pr: u64,
-        checks: String,
-        /// How CI goes in a word, from the core's report of the checks.
-        ci: String,
-        inline: String,
-        comments: String,
-        raw: Vec<Value>,
-        threads: Value,
-    },
-    /// The PR's saved review and whether its branch moved on, if it has one.
-    PrReview { pr: u64, found: Option<(Value, bool)> },
-    /// What a PR action came back with, and what it changed, read back.
-    PrActed { pr: u64, status: String, comments: Option<Vec<Value>>, threads: Option<Value>, detail: bool },
-    /// A review from the history, opened, with whether its branch moved on.
-    SavedReview { opened: Option<(Value, bool)> },
-    /// A review deleted from the history, or not.
-    SavedReviewGone { base: String, run: Option<String>, gone: bool },
-    /// A file's diff, for the comparison it was asked in.
-    FileDiff { path: String, of: file_diff::DiffOf, diff: String },
-    /// The daemon said no: shown, not drawn as an empty list ("there is nothing").
-    Failed(String),
 }
 
 /// What was cached and what it was built from: if the fingerprint changes, it must be redone.
@@ -234,6 +178,7 @@ pub(super) struct ReviewState {
     /// The daemon's reviews, as last heard, and the row picked among the
     /// project's. Listened to from the first time the rail shows them.
     runs: Vec<run_groups::ProjectRuns>,
+    runs_summary: run_groups::RunsSummary,
     runs_folded: std::collections::HashSet<String>,
     runs_selected: usize,
     runs_task: Option<tokio::task::JoinHandle<()>>,
@@ -241,8 +186,8 @@ pub(super) struct ReviewState {
     /// rail browses the disk instead for another folder.
     projects: Vec<String>,
     browsing_folders: bool,
-    /// A review's terminal to go to: its task's and the terminal's.
-    terminal_wanted: Option<(String, String)>,
+    /// A review's terminal to go to.
+    terminal_wanted: Option<runs::ReviewTerminal>,
     /// The review in a terminal on the right (its task and terminal): its
     /// report above, its agent's terminal below (`terminal_dock`).
     pub(in crate::tui) shown_terminal: Option<(String, String)>,
@@ -349,170 +294,6 @@ pub(super) struct ReviewState {
 }
 
 impl ReviewState {
-    pub(super) fn new(cwd: String) -> Self {
-        let base = bento_review::branches::review_base(&cwd);
-        let browse_path = std::path::PathBuf::from(&cwd);
-        let (work_tx, work_rx) = tokio::sync::mpsc::unbounded_channel();
-        Self {
-            cwd,
-            base,
-            branch: None,
-            agent: AGENTS[0].id.to_string(),
-            secondary: None,
-            tertiary: None,
-            compare: false,
-            context: String::new(),
-            context_of: None,
-            context_known: false,
-            context_kept: String::new(),
-            focus: Focus::Files,
-            sidebar_tab: SidebarTab::Branches,
-            files: Vec::new(),
-            files_selected: 0,
-            parsed: std::cell::RefCell::new(ParsedDiffs::default()),
-            filter_memo: std::cell::RefCell::new(filter_memo::FilterMemo::default()),
-            files_offset: std::cell::Cell::new(0),
-            expanded: std::collections::HashMap::new(),
-            split: false,
-            tree: false,
-            auto_refresh: false,
-            last_refresh: None,
-            file_filter: FileFilter::All,
-            reviewed: std::collections::HashSet::new(),
-            output: String::new(),
-            drawer_max: std::cell::Cell::new(0),
-            hover: None,
-            help: false,
-            filed: None,
-            scroll: 0,
-            running: false,
-            shows_review: false,
-            last_progress: String::new(),
-            stream_rx: None,
-            stream_task: None,
-            runs: Vec::new(),
-            runs_folded: std::collections::HashSet::new(),
-            runs_selected: 0,
-            runs_task: None,
-            projects: Vec::new(),
-            browsing_folders: false,
-            terminal_wanted: None,
-            shown_terminal: None,
-            dock: crate::tui::dock::Dock::new(),
-            report_folded: false,
-            dock_size: std::cell::Cell::new((0, 0)),
-            settings_open: false,
-            pending_forget: None,
-            input_purpose: None,
-            input: String::new(),
-            is_run_stream: false,
-            session_id: None,
-            session_agent: None,
-            work_tx,
-            work_rx,
-            in_flight: 0,
-            showing_history: false,
-            run_id: None,
-            drawer_open: false,
-            drawer_width: crate::tui::drawer::DEFAULT_WIDTH,
-            restored_drawer_width: crate::tui::drawer::DEFAULT_WIDTH,
-            loading: false,
-            status: String::new(),
-            browse_path,
-            browse_dirs: Vec::new(),
-            projects_selected: 0,
-            search: String::new(),
-            file_search: String::new(),
-            branches: Vec::new(),
-            branches_selected: 0,
-            prs: Vec::new(),
-            prs_selected: 0,
-            current_pr: None,
-            pr_detail: String::new(),
-            pr_summary: String::new(),
-            inline_comments: Vec::new(),
-            entered: false,
-            threads: Value::Null,
-            drag_anchor: None,
-            pr_status: String::new(),
-            checkpoints: Vec::new(),
-            checkpoints_selected: 0,
-            has_document: false,
-            current_file: None,
-        }
-    }
-
-    /// Whatever arrives first: a chunk of a running review, or the result of
-    /// a request made off the event loop. One method rather than two
-    /// receivers, because `select!` in the panel's loop cannot borrow the
-    /// state twice while it also has to draw it.
-    pub(super) async fn next_update(&mut self) -> Option<ReviewUpdate> {
-        let Self { stream_rx, work_rx, dock, .. } = self;
-        tokio::select! {
-            event = recv_optional(stream_rx) => event.map(ReviewUpdate::Stream),
-            fetched = work_rx.recv() => fetched.map(ReviewUpdate::Work),
-            _ = dock.changed() => Some(ReviewUpdate::Terminal),
-        }
-    }
-
-
-    /// Records that a request went out. The indicator counts them, so two
-    /// overlapping requests do not have the first one to land clear it.
-    pub(super) fn begin_request(&mut self) {
-        self.in_flight += 1;
-        self.loading = true;
-    }
-
-    /// Applies a result that came back from off the loop.
-    pub(super) fn apply_fetched(&mut self, fetched: Fetched) {
-        let is_answer = !matches!(fetched, Fetched::Runs(_) | Fetched::Launched(_));
-        if is_answer {
-            self.in_flight = self.in_flight.saturating_sub(1);
-            self.loading = self.in_flight > 0;
-        }
-        match fetched {
-            Fetched::Runs(list) => self.apply_runs(list),
-            Fetched::Launched(launched) => self.launched(launched),
-            Fetched::Files { files, viewed } => {
-                self.files = files;
-                self.files_selected = 0;
-                self.reviewed = viewed.into_iter().collect();
-                self.status.clear();
-            }
-            Fetched::Context { of, text } => self.apply_context(of, text),
-            Fetched::Branches(branches) => { self.branches = branches; self.branches_selected = 0; self.status.clear() }
-            Fetched::Prs(prs) => { self.prs = prs; self.prs_selected = 0; self.status.clear() }
-            Fetched::Checkpoints(checkpoints) => {
-                self.checkpoints = checkpoints;
-                self.checkpoints_selected = 0;
-                self.status.clear()
-            }
-            Fetched::PrDetail { pr, checks, ci, inline, comments, raw, threads } => {
-                self.threads = threads;
-                // What just happened is only cleared when opening another PR:
-                // approving refreshes when done, and when the response arrived the
-                // error cleared itself, so it looked like it did nothing.
-                let same = self.current_pr == Some(pr);
-                let header = self.pr_header(pr);
-                self.pr_detail = format!("{header}{checks}{inline}\n## {}\n\n{comments}", t("Comentarios"));
-                self.pr_summary = self.pr_strip(pr, &ci);
-                self.inline_comments = raw;
-                self.current_pr = Some(pr);
-                self.scroll = 0;
-                if !same {
-                    self.pr_status.clear();
-                    self.look_for_pr_review(pr);
-                }
-            }
-            Fetched::PrReview { pr, found } => self.pr_review_arrived(pr, found),
-            Fetched::PrActed { pr, status, comments, threads, detail } => self.pr_acted(pr, status, (comments, threads), detail),
-            Fetched::FileDiff { path, of, diff } => self.diff_arrived(path, of, diff),
-            Fetched::SavedReview { opened } => self.saved_review_arrived(opened),
-            Fetched::SavedReviewGone { base, run, gone } => self.saved_review_gone(&base, run.as_deref(), gone),
-            Fetched::Failed(message) => self.status = format!("error: {message}"),
-        }
-    }
-
     /// Asks for the changed files off the loop. Two requests, one result:
     /// the list and the per-file "reviewed" marks are always shown together,
     /// so applying them separately would flash a list with no marks.

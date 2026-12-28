@@ -35,9 +35,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.bento.mobile.domain.ReviewAction
 import dev.bento.mobile.domain.ReviewDestination
 import dev.bento.mobile.domain.ReviewGroup
 import dev.bento.mobile.domain.ReviewRun
+import dev.bento.mobile.domain.ReviewSummary
 import dev.bento.mobile.resources.Res
 import dev.bento.mobile.resources.review_empty
 import dev.bento.mobile.resources.review_new
@@ -45,6 +47,7 @@ import dev.bento.mobile.resources.review_no_projects
 import dev.bento.mobile.resources.review_relaunch
 import dev.bento.mobile.resources.review_remove
 import dev.bento.mobile.resources.review_stop
+import dev.bento.mobile.resources.review_summary
 import dev.bento.mobile.resources.review_terminal
 import dev.bento.mobile.resources.review_title
 import dev.bento.mobile.resources.terminals_refresh
@@ -59,8 +62,8 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Every project's reviews, as Tasks lists the tasks: under each project, running, waiting
  *  or finished, with what each one allows. Tapping one opens it where the daemon says it is
- *  ([ReviewRun.destination]): a live one in terminals in its agent's terminal, any other in
- *  its report. The chips pick the project a new review goes to. */
+ *  ([ReviewRun.destination]): its agent's terminal or its report. Under the list, its sums as
+ *  the daemon counts them. The chips pick the project a new review goes to. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewScreen(model: ReviewModel, bar: @Composable () -> Unit, onOpen: (ReviewDestination) -> Unit, onUnpair: () -> Unit) {
@@ -105,7 +108,7 @@ fun ReviewScreen(model: ReviewModel, bar: @Composable () -> Unit, onOpen: (Revie
                 }
                 state.problem?.let { ProblemText(it) }
                 state.refused?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                     val empty = if (project == null) stringResource(Res.string.review_no_projects) else stringResource(Res.string.review_empty)
                     ListBody(state.groups, empty, onRetry = model::refresh, onUnpair = onUnpair) { groups ->
                         LazyColumn(Modifier.fillMaxSize()) {
@@ -119,12 +122,14 @@ fun ReviewScreen(model: ReviewModel, bar: @Composable () -> Unit, onOpen: (Revie
                         }
                     }
                 }
+                state.summary?.let { SummaryText(it) }
             }
         }
     }
     if (launching) {
         NewReviewDialog(
             branches = state.branches,
+            agents = state.agents,
             onLaunch = { branch, agent ->
                 launching = false
                 model.start(branch, agent, onOpen)
@@ -157,9 +162,6 @@ private fun Heading(group: ReviewGroup, isFolded: Boolean, onFold: () -> Unit) {
     }
 }
 
-/** The folder it is done in, by its name, as Tasks shows a task's. */
-private fun folderOf(run: ReviewRun): String? = run.task?.trimEnd('/')?.substringAfterLast('/')
-
 @Composable
 private fun RunRow(run: ReviewRun, open: (ReviewDestination) -> Unit, onStop: () -> Unit, onRelaunch: () -> Unit, onRemove: () -> Unit) {
     ListItem(
@@ -169,7 +171,7 @@ private fun RunRow(run: ReviewRun, open: (ReviewDestination) -> Unit, onStop: ()
             Column {
                 Text("${progressText(run.progress)} · ${agentsText(run)}", style = MaterialTheme.typography.bodySmall)
                 run.activity?.let { ActivityText(null, it) }
-                folderOf(run)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                run.folder?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 run.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 TerminalButtons(run, open)
             }
@@ -182,7 +184,7 @@ private fun RunRow(run: ReviewRun, open: (ReviewDestination) -> Unit, onStop: ()
  *  already opens the only one. */
 @Composable
 private fun TerminalButtons(run: ReviewRun, open: (ReviewDestination) -> Unit) {
-    val isTheRowsOwn = run.isLive && run.terminals.size == 1
+    val isTheRowsOwn = run.destination is ReviewDestination.Terminal && run.terminals.size == 1
     if (run.terminals.isEmpty() || isTheRowsOwn) return
     Row {
         run.terminals.forEachIndexed { index, terminal ->
@@ -191,16 +193,27 @@ private fun TerminalButtons(run: ReviewRun, open: (ReviewDestination) -> Unit) {
     }
 }
 
-/** What the daemon lets be done with it now: stop a live one, launch again one that did not
- *  finish, take a finished one off the list. */
+/** What the daemon lets be done with it now, in its order: this only paints it. */
 @Composable
 private fun RunActions(run: ReviewRun, onStop: () -> Unit, onRelaunch: () -> Unit, onRemove: () -> Unit) {
     Row {
-        if (run.isLive) {
-            TextButton(onClick = onStop) { Text(stringResource(Res.string.review_stop)) }
-            return@Row
+        for (action in run.rowActions) {
+            when (action) {
+                ReviewAction.Stop -> TextButton(onClick = onStop) { Text(stringResource(Res.string.review_stop)) }
+                ReviewAction.Relaunch -> TextButton(onClick = onRelaunch) { Text(stringResource(Res.string.review_relaunch)) }
+                ReviewAction.Dismiss -> TextButton(onClick = onRemove) { Text(stringResource(Res.string.review_remove)) }
+            }
         }
-        if (run.canRelaunch) TextButton(onClick = onRelaunch) { Text(stringResource(Res.string.review_relaunch)) }
-        TextButton(onClick = onRemove) { Text(stringResource(Res.string.review_remove)) }
     }
+}
+
+/** The list's sums at its foot, as the daemon counts them. */
+@Composable
+private fun SummaryText(summary: ReviewSummary) {
+    Text(
+        stringResource(Res.string.review_summary, summary.done, summary.total, summary.live),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }

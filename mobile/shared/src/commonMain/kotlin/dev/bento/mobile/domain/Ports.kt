@@ -58,8 +58,11 @@ interface Jira {
 /** The daemon's AI reviews: it runs them on everyone's behalf, so leaving one only stops
  *  following it. */
 interface Reviews {
-    /** Every project's reviews, by project, as Tasks lists the tasks. */
-    suspend fun groups(): List<ReviewGroup>
+    /** Every project's reviews, by project, as Tasks lists the tasks, and their sums. */
+    suspend fun overview(): ReviewOverview
+
+    /** The agents a review can be launched with, in the order the daemon offers them. */
+    suspend fun agents(): List<ReviewAgent>
 
     suspend fun branches(cwd: String): List<String>
 

@@ -48,6 +48,31 @@ describe('every panel with the shared sidebar zooms column by column', () => {
     expect(zoomOf(root)).toBe(1)
   })
 
+  it('marks a sidebar put in the page long after it was made', async () => {
+    const root = document.createElement('div')
+    markZoomRegion(root, 'notes')
+    const row = root.appendChild(document.createElement('div'))
+    const cs = createCollapsibleSidebar({ storageKey: 'bento.notes.sidebar', title: 'Notes', container: row })
+    const content = document.createElement('div')
+    row.append(cs.element, cs.resizer, content)
+    await frames(5)
+    expect(cs.element.dataset.zoomRegion).toBeUndefined()
+    document.body.appendChild(root)
+    await frames()
+    expect(content.dataset.zoomRegion).toBe('notes.content')
+  })
+
+  it('does not watch the page frame after frame for it', async () => {
+    const raf = vi.spyOn(globalThis, 'requestAnimationFrame')
+    const cs = createCollapsibleSidebar({ storageKey: 'bento.x.sidebar', title: 'X', container: document.createElement('div') })
+    void cs
+    await frames(5)
+    const callsWhileWaiting = raf.mock.calls.length
+    raf.mockRestore()
+    // The 5 frames this test waited for, and at most one of its own.
+    expect(callsWhileWaiting).toBeLessThanOrEqual(6)
+  })
+
   it('leaves alone a column the panel already named itself', async () => {
     const root = document.createElement('div')
     markZoomRegion(root, 'tasks')

@@ -2,8 +2,6 @@ package dev.bento.mobile.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class ReviewTest {
     private fun run(state: String, stage: ReviewStage? = null, synthesis: Boolean = false) =
@@ -39,11 +37,10 @@ class ReviewTest {
     }
 
     @Test
-    fun onlyALiveRunStopsAndOnlyOneThatDidNotFinishIsLaunchedAgain() {
-        assertTrue(run("queued").isLive && run("running").isLive)
-        assertFalse(run("done").isLive)
-        assertTrue(run("failed").canRelaunch && run("interrupted").canRelaunch && run("cancelled").canRelaunch)
-        assertFalse(run("done").canRelaunch || run("running").canRelaunch)
+    fun theActionsARowOffersAreTheDaemonsInItsOrderAndOnesItDoesNotKnowAreSkipped() {
+        val row = run("failed").copy(actions = listOf("relaunch", "later", "dismiss"))
+        assertEquals(listOf(ReviewAction.Relaunch, ReviewAction.Dismiss), row.rowActions)
+        assertEquals(emptyList(), run("running").rowActions, "none said, none offered")
     }
 
     @Test
@@ -55,10 +52,11 @@ class ReviewTest {
     }
 
     @Test
-    fun aLiveReviewInTerminalsIsOpenedInItsTerminalAndAFinishedOneInItsReport() {
-        val live = run("running").copy(inTerminal = true, terminals = listOf("pty-review-1-0"))
-        assertEquals(ReviewDestination.Terminal("pty-review-1-0"), live.destination)
-        assertEquals(ReviewDestination.Report("1"), live.copy(state = "done").destination)
-        assertEquals(ReviewDestination.Report("1"), run("running").destination)
+    fun aRowOpensWhereTheDaemonSaysNotWhereItsStateSuggests() {
+        val atItsTerminal = run("done").copy(opens = "terminal", focusTerminal = "pty-review-1-1", terminals = listOf("pty-review-1-0", "pty-review-1-1"))
+        assertEquals(ReviewDestination.Terminal("pty-review-1-1"), atItsTerminal.destination)
+        val live = run("running").copy(live = true, opens = "report", terminals = listOf("pty-review-1-0"))
+        assertEquals(ReviewDestination.Report("1"), live.destination)
+        assertEquals(ReviewDestination.Report("1"), run("running").copy(opens = "terminal").destination, "no terminal named: its report")
     }
 }

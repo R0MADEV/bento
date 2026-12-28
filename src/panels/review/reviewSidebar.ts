@@ -1,6 +1,7 @@
 import { icon } from '../../ui/helpers/icons'
 import { iconBtn } from '../tasks/tasksPanelHelpers'
 import { reviewT } from './i18n'
+import { projectName } from './reviewProject'
 
 // The Review sidebar laid out as the Tasks one: its settings behind the gear
 // of the header, and at the foot the project (its folder, then the list of
@@ -43,7 +44,7 @@ export interface ReviewFoot {
 
 function folderName(repo: string): string {
   if (!repo) return reviewT('openRepo')
-  return repo.replace(/\/$/, '').split('/').pop() ?? repo
+  return projectName(repo)
 }
 
 export function buildReviewFoot(deps: ReviewFootDeps): ReviewFoot {

@@ -1,9 +1,10 @@
 //! The reviews' rail as Tasks lists the tasks: every project's reviews, each
-//! project a heading that folds. The daemon groups them (`review.groups`);
-//! this paints the groups and keeps the cursor where it was.
+//! project a heading that folds. The daemon groups and counts them
+//! (`review.overview`); this paints that and keeps the cursor where it was.
 
 use std::collections::HashSet;
 
+use crossterm::event::KeyCode;
 use serde_json::Value;
 
 use super::runs::{rows_of, run_item, RunRow};
@@ -37,21 +38,19 @@ pub(super) fn groups_of(list: &[Value]) -> Vec<ProjectRuns> {
     groups
 }
 
-/// How the reviews go: finished, all of them, and those on their way.
-pub(super) fn summary(groups: &[ProjectRuns]) -> (usize, usize, usize) {
-    let (mut done, mut total, mut live) = (0, 0, 0);
-    for group in groups {
-        for run in &group.runs {
-            total += 1;
-            if run.is_done() {
-                done += 1;
-            }
-            if run.is_live() {
-                live += 1;
-            }
-        }
-    }
-    (done, total, live)
+/// How the reviews go, as the daemon counts them: finished, all of them,
+/// and those on their way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct RunsSummary {
+    pub(super) done: u64,
+    pub(super) total: u64,
+    pub(super) live: u64,
+}
+
+/// The daemon's summary; nothing counted when it says none.
+fn summary_of(value: &Value) -> RunsSummary {
+    let count = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
+    RunsSummary { done: count("done"), total: count("total"), live: count("live") }
 }
 
 /// The rail's rows in order: each project's heading, then its reviews
@@ -114,10 +113,13 @@ impl ReviewState {
         rail_rows(&self.runs, &self.runs_folded)
     }
 
-    /// The groups arrived or changed. The cursor stays on the row it was on.
-    pub(super) fn apply_runs(&mut self, list: Vec<Value>) {
+    /// The overview (`groups` and `summary`) arrived or changed. The cursor
+    /// stays on the row it was on.
+    pub(super) fn apply_runs(&mut self, view: Value) {
         let was_on = self.run_rows().get(self.runs_selected).map(key_of);
-        self.runs = groups_of(&list);
+        let groups = view.get("groups").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        self.runs = groups_of(groups);
+        self.runs_summary = view.get("summary").map(summary_of).unwrap_or_default();
         self.runs_selected = 0;
         for (index, row) in self.run_rows().iter().enumerate() {
             if Some(key_of(row)) == was_on {
@@ -131,6 +133,26 @@ impl ReviewState {
         match self.run_rows().get(self.runs_selected) {
             Some(RailRow::Run(run)) => Some((**run).clone()),
             _ => None,
+        }
+    }
+
+    /// A key on the reviews' rail: the arrows move along it, the rest is
+    /// the row's (`runs_key`).
+    pub(super) fn runs_rail_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Up => self.runs_selected = self.runs_selected.saturating_sub(1),
+            KeyCode::Down => {
+                if self.runs_selected + 1 < self.run_rows().len() {
+                    self.runs_selected += 1;
+                }
+            }
+            KeyCode::Enter => {
+                self.runs_key('\n');
+            }
+            KeyCode::Char('d') => {
+                self.runs_key('d');
+            }
+            _ => {}
         }
     }
 
@@ -160,6 +182,11 @@ mod tests {
         ]
     }
 
+    /// The daemon's overview of those groups.
+    fn overview(groups: Vec<Value>) -> Value {
+        json!({ "groups": groups, "summary": { "done": 1, "total": 2, "live": 1 } })
+    }
+
     #[test]
     fn every_project_is_a_heading_with_its_reviews_under_it() {
         let groups = groups_of(&groups());
@@ -180,25 +207,34 @@ mod tests {
     #[test]
     fn the_cursor_stays_on_its_review_when_the_list_changes() {
         let mut state = ReviewState::new("/r/deitu".to_string());
-        state.apply_runs(groups());
+        state.apply_runs(overview(groups()));
         state.runs_selected = 2;
         assert_eq!(state.selected_run().map(|run| run.id), Some("1".to_string()));
 
         let mut newer = groups();
         newer[0]["rows"] = json!([run("3", "/r/deitu", "queued"), run("2", "/r/deitu", "running"), run("1", "/r/deitu", "done")]);
-        state.apply_runs(newer);
+        state.apply_runs(overview(newer));
         assert_eq!(state.selected_run().map(|run| run.id), Some("1".to_string()));
     }
 
     #[test]
     fn enter_on_a_heading_folds_and_unfolds_its_project() {
         let mut state = ReviewState::new("/r/deitu".to_string());
-        state.apply_runs(groups());
+        state.apply_runs(overview(groups()));
         assert!(state.fold_selected_project());
         assert_eq!(state.run_rows().len(), 2, "deitu folded, aps listed");
         assert!(state.fold_selected_project());
         assert_eq!(state.run_rows().len(), 4);
         state.runs_selected = 1;
         assert!(!state.fold_selected_project(), "a review is not folded");
+    }
+
+    #[test]
+    fn the_summary_painted_is_the_daemon_s() {
+        let mut state = ReviewState::new("/r/deitu".to_string());
+        state.apply_runs(json!({ "groups": groups(), "summary": { "done": 7, "total": 9, "live": 3 } }));
+        assert_eq!(state.runs_summary, RunsSummary { done: 7, total: 9, live: 3 }, "not counted from the rows");
+        state.apply_runs(json!({ "groups": groups() }));
+        assert_eq!(state.runs_summary, RunsSummary::default(), "none said, none painted");
     }
 }

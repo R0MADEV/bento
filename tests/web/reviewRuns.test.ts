@@ -22,6 +22,13 @@ interface Run {
   task?: string | null
   terminals?: string[]
   activity?: string | null
+  // What the daemon decides for each row; the page only paints it.
+  live: boolean
+  actions: string[]
+  opens: 'terminal' | 'report'
+  focus_terminal: string | null
+  folder: string | null
+  agent_list: string[]
 }
 
 interface Group {
@@ -30,12 +37,13 @@ interface Group {
   rows: Run[]
 }
 
+interface Summary { done: number, total: number, live: number }
+
 interface RunsClient {
   runStateLabel: (run: Run) => string
-  runActions: (run: Run) => string[]
   runTitle: (run: Run) => string
   renderRuns: () => void
-  showGroups: (groups: Group[]) => void
+  showGroups: (groups: Group[], summary?: Summary) => void
   toggleRunGroup: (project: string) => void
   startReview: () => Promise<void>
   stopReview: () => Promise<void>
@@ -43,17 +51,21 @@ interface RunsClient {
   pollRuns: () => Promise<void>
   openReviewTerminal: (id: string) => void
   tapRun: (id: string) => void
+  cancelRun: (id: string) => Promise<void>
+  relaunchRun: (id: string) => Promise<void>
   backToReview: boolean
   reviewRuns: Run[]
   selectedRunId: string | null
   reviewRunId: string | null
-  reviewSessionId: string | null
-  reviewSessionAgent: string | null
   reviewSse: unknown
 }
 
 function run(fields: Partial<Run> = {}): Run {
-  return { id: 'r1', cwd: '/repo', base: 'main', branch: 'feat/a', agents: 'claude', state: 'running', stage: null, synthesis: false, error: null, started_at: Date.now(), ended_at: null, ...fields }
+  return {
+    id: 'r1', cwd: '/repo', base: 'main', branch: 'feat/a', agents: 'claude', state: 'running', stage: null, synthesis: false, error: null, started_at: Date.now(), ended_at: null,
+    live: true, actions: ['stop'], opens: 'report', focus_terminal: null, folder: null, agent_list: ['claude'],
+    ...fields,
+  }
 }
 
 const attached: Array<[string, string]> = []
@@ -66,11 +78,9 @@ const sources: Array<{ url: string, closed: boolean, onmessage: (e: { data: stri
 function load(): RunsClient {
   const client = globalThis as unknown as RunsClient & { q: string }
   client.q = '?token=t'
-  // review.js owns these on the page: what is followed and its session.
+  // review.js owns these on the page: what is followed and its run.
   client.reviewSse = null
   client.reviewRunId = null
-  client.reviewSessionId = null
-  client.reviewSessionAgent = null
   document.body.innerHTML = `
     <section id="page-review" style="display:flex"></section>
     <input id="rv-base" value="main"><input id="rv-branch" value="feat/a"><textarea id="rv-context"></textarea>
@@ -110,12 +120,14 @@ function group(project: string, rows: Run[]): Group {
   return { project, name: project.split('/').pop() ?? project, rows }
 }
 
-// `answer` for the command asked; the list, as the daemon gives it, for the rest.
-function fetchSpy(answer: unknown = {}, list: unknown[] = []) {
+const NO_SUMMARY: Summary = { done: 0, total: 0, live: 0 }
+
+// `answer` for the command asked; the overview, as the daemon gives it, for the list.
+function fetchSpy(answer: unknown = {}, groups: Group[] = [], summary: Summary = NO_SUMMARY, ok = true) {
   const spy = vi.fn((url: string, _init?: RequestInit) => {
-    const isTheList = url.startsWith('/api/review/runs/groups?')
-    const body = isTheList ? list : answer
-    return Promise.resolve({ ok: true, json: () => Promise.resolve(body) } as Response)
+    const isTheList = url.startsWith('/api/review/runs/overview?')
+    const body = isTheList ? { groups, summary } : answer
+    return Promise.resolve({ ok: isTheList || ok, status: ok ? 200 : 500, json: () => Promise.resolve(body) } as Response)
   })
   vi.stubGlobal('fetch', spy)
   return spy
@@ -142,14 +154,31 @@ describe("the daemon's reviews on the phone", () => {
     expect(client.runStateLabel(run({ state: 'interrupted' }))).toBe('interrumpida')
   })
 
-  it('offers what each review can still do', () => {
+  it('offers exactly the actions the daemon gives each row, in its order', () => {
     const client = load()
-    expect(client.runActions(run({ state: 'running' }))).toEqual(['stop'])
-    expect(client.runActions(run({ state: 'queued' }))).toEqual(['stop'])
-    expect(client.runActions(run({ state: 'done' }))).toEqual(['dismiss'])
-    for (const state of ['failed', 'cancelled', 'interrupted']) {
-      expect(client.runActions(run({ state }))).toEqual(['relaunch', 'dismiss'])
-    }
+    client.showGroups([group('/repo', [
+      run({ id: 'a', state: 'done', live: false, actions: ['relaunch'] }),
+      run({ id: 'b', state: 'failed', live: false, actions: ['dismiss', 'relaunch'] }),
+    ])])
+    const rows = [...document.querySelectorAll<HTMLElement>('#rv-runs .rv-run')]
+    const labels = (row: HTMLElement) => [...row.querySelectorAll('.rv-run-act')].map(button => button.textContent)
+    expect(labels(rows[0])).toEqual(['Relanzar'])
+    expect(labels(rows[1])).toEqual(['Quitar', 'Relanzar'])
+  })
+
+  it("names each row's agents from the daemon's list", () => {
+    const client = load()
+    client.showGroups([group('/repo', [run({ agents: '', agent_list: ['claude', 'codex'] })])])
+    expect(document.querySelector('#rv-runs .rv-run-meta')?.textContent).toBe('Claude + codex')
+  })
+
+  it('offers Stop for the followed review while the daemon says it is live', () => {
+    const client = load()
+    client.selectedRunId = 'r1'
+    client.showGroups([group('/repo', [run({ id: 'r1', state: 'done', live: true })])])
+    expect(document.getElementById('rv-stop')?.style.display).toBe('block')
+    client.showGroups([group('/repo', [run({ id: 'r1', state: 'running', live: false })])])
+    expect(document.getElementById('rv-stop')?.style.display).toBe('none')
   })
 
   it('names a review by its branch, or the uncommitted changes without one', () => {
@@ -197,20 +226,22 @@ describe("the daemon's reviews on the phone", () => {
     it('says whether its agent is at work or waiting, and in which folder', () => {
       const client = load()
       client.showGroups([group('/r/ivoz', [
-        run({ id: 'a', activity: 'working', task: '/r/ivoz-PROVIDER-1' }),
-        run({ id: 'b', activity: 'waiting', task: '/r/ivoz-PROVIDER-2' }),
+        run({ id: 'a', activity: 'working', task: '/r/elsewhere', folder: 'ivoz-PROVIDER-1' }),
+        run({ id: 'b', activity: 'waiting', task: '/r/ivoz-PROVIDER-2', folder: null }),
       ])])
       const rows = [...document.querySelectorAll<HTMLElement>('#rv-runs .rv-run')]
       expect(rows[0].textContent).toContain('trabajando')
       expect(rows[0].textContent).toContain('ivoz-PROVIDER-1')
+      expect(rows[0].textContent).not.toContain('elsewhere')
       expect(rows[1].textContent).toContain('esperándote')
+      expect(rows[1].querySelector('.rv-run-folder')).toBeNull()
     })
 
     it('asks for every project at once, whichever is open', async () => {
       const client = load()
       const fetched = fetchSpy({}, [group('/r/deitu', [run({ id: 'd1' })])])
       await client.pollRuns()
-      expect(urls(fetched)[0]).toBe('/api/review/runs/groups?token=t')
+      expect(urls(fetched)[0]).toBe('/api/review/runs/overview?token=t')
       expect(client.reviewRuns.map(r => r.id)).toEqual(['d1'])
     })
   })
@@ -239,18 +270,26 @@ describe("the daemon's reviews on the phone", () => {
     expect(sources[1].url).toContain('run_id=r2')
   })
 
-  it('keeps the run and session the daemon names and paints its document', () => {
+  it('keeps the run it follows and paints its document', () => {
     const client = load()
     client.followRun('r1')
-    send({ kind: 'run', value: 'r1' })
-    send({ kind: 'session', value: { agent: 'claude', id: 's-1' } })
     send({ kind: 'batch', value: { index: 1, total: 1, agent: 'claude', label: 'todo' } })
     send({ kind: 'text', value: 'parcial' })
     send({ kind: 'document', value: '# Informe' })
     expect(client.reviewRunId).toBe('r1')
-    expect(client.reviewSessionAgent).toBe('claude')
-    expect(client.reviewSessionId).toBe('s-1')
     expect(document.getElementById('rv-output')?.innerHTML).toBe('<p># Informe</p>')
+  })
+
+  // The report is the daemon's document: a batch's text is not made into one.
+  it('a review that ended without a document says it left no report', () => {
+    const client = load()
+    client.followRun('r1')
+    send({ kind: 'batch', value: { index: 1, total: 1, agent: 'claude', label: 'todo' } })
+    send({ kind: 'text', value: 'texto de un agente' })
+    send({ kind: 'done' })
+    const out = document.getElementById('rv-output')
+    expect(out?.textContent).toBe('Esta review no dejó informe.')
+    expect(out?.textContent).not.toContain('texto de un agente')
   })
 
   it("closes the stream at the review's end, so the browser does not hear it again", () => {
@@ -292,7 +331,7 @@ describe("the daemon's reviews on the phone", () => {
     const client = load()
     const fetched = fetchSpy({}, [group('/repo', [run()])])
     await client.pollRuns()
-    expect(urls(fetched)[0]).toBe('/api/review/runs/groups?token=t')
+    expect(urls(fetched)[0]).toBe('/api/review/runs/overview?token=t')
     expect(client.reviewRuns).toHaveLength(1)
 
     ;(document.getElementById('page-review') as HTMLElement).style.display = 'none'
@@ -301,10 +340,32 @@ describe("the daemon's reviews on the phone", () => {
     expect(hidden).not.toHaveBeenCalled()
   })
 
-  it('sums up the reviews as the desktop does: finished of all, and running', () => {
+  it("paints the daemon's summary, not one counted here", async () => {
     const client = load()
-    client.showGroups([group('/repo', [run({ id: 'a', state: 'done' }), run({ id: 'b', state: 'failed' }), run({ id: 'c' })])])
-    expect(document.getElementById('rv-summary')?.textContent).toBe('Terminadas 1/3 · En curso 1')
+    fetchSpy({}, [group('/repo', [run({ id: 'a', state: 'done' })])], { done: 7, total: 9, live: 2 })
+    await client.pollRuns()
+    expect(document.getElementById('rv-summary')?.textContent).toBe('Terminadas 7/9 · En curso 2')
+  })
+
+  it('says why a relaunch was refused', async () => {
+    const client = load()
+    fetchSpy({}, [], NO_SUMMARY, false)
+    await client.relaunchRun('r1')
+    expect(document.getElementById('rv-output')?.textContent).toContain('No se pudo relanzar')
+  })
+
+  it('says a command could not reach the daemon', async () => {
+    const client = load()
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+    await client.cancelRun('r1')
+    expect(document.getElementById('rv-output')?.textContent).toContain('No se pudo')
+  })
+
+  it('says a command the daemon refused', async () => {
+    const client = load()
+    fetchSpy({}, [], NO_SUMMARY, false)
+    await client.cancelRun('r1')
+    expect(document.getElementById('rv-output')?.textContent).toContain('No se pudo')
   })
 
   // A review is done by agents in terminals of the branch's task: launching
@@ -328,16 +389,16 @@ describe("the daemon's reviews on the phone", () => {
       expect(document.getElementById('rv-output')?.textContent).toContain('la rama feat/x no existe')
     })
 
-    it('a live one opens its terminal when tapped; a finished one shows its report', () => {
+    it('tapped, a row opens what the daemon says: its terminal, or its report', () => {
       const client = load()
       client.showGroups([group('/repo', [
-        run({ id: 'r1', in_terminal: true, terminals: ['pty-review-r1-0'] }),
-        run({ id: 'r2', state: 'done', in_terminal: true, terminals: ['pty-review-r2-0'] }),
+        run({ id: 'r1', state: 'done', live: false, in_terminal: true, terminals: ['pty-review-r1-0', 'pty-review-r1-1'], opens: 'terminal', focus_terminal: 'pty-review-r1-1' }),
+        run({ id: 'r2', state: 'running', in_terminal: true, terminals: ['pty-review-r2-0'], opens: 'report' }),
       ])])
       const rows = document.querySelectorAll<HTMLElement>('#rv-runs .rv-run')
       expect(rows[0].getAttribute('onclick')).toBe('tapRun("r1")')
       client.tapRun('r1')
-      expect(attached[0][0]).toBe('pty-review-r1-0')
+      expect(attached[0][0]).toBe('pty-review-r1-1')
       client.tapRun('r2')
       expect(attached).toHaveLength(1)
       expect(client.selectedRunId).toBe('r2')
@@ -353,7 +414,7 @@ describe("the daemon's reviews on the phone", () => {
 
     it('a finished one whose agent is still in its terminal opens there, its report on top', () => {
       const client = load()
-      client.showGroups([group('/repo', [run({ id: 'r3', state: 'done', in_terminal: true, terminals: ['pty-review-r3-0'], activity: 'waiting' })])])
+      client.showGroups([group('/repo', [run({ id: 'r3', state: 'done', live: false, in_terminal: true, terminals: ['pty-review-r3-0'], activity: 'waiting', opens: 'terminal', focus_terminal: 'pty-review-r3-0' })])])
       client.tapRun('r3')
       expect(attached[0][0]).toBe('pty-review-r3-0')
       expect(shownReports).toEqual(['r3'])

@@ -138,14 +138,24 @@ fn quoted(text: &str) -> String {
 /// Typed rather than run, so it goes through the person's own shell: their
 /// aliases and their agent's configuration, lexis included. It says where
 /// the report goes too: the first thing the agent reads.
-pub fn opening_line(agent: &str, brief: &str) -> String {
-    let report = brief.strip_suffix("-brief.md").map(|stem| format!("{stem}.md")).unwrap_or_default();
+pub fn opening_line(agent: &str, run_id: &str, index: usize) -> String {
+    let brief = brief_file(run_id, index);
+    let report = report_file(run_id, index);
     let message = quoted(&format!("Lee {brief} y haz la review que pide. Al terminar guarda el informe completo en {report}."));
     match agent {
         "codex" => format!("codex {message}"),
         "opencode" => format!("opencode --prompt {message}"),
         _ => format!("claude {message}"),
     }
+}
+
+/// What every report starts with, as the review's prompt asks for it.
+pub const VERDICT: &str = "Veredicto";
+
+/// Whether an agent's answer is its review's report, not a question or a
+/// remark: an agent that only said it in the chat is taken at its word.
+pub fn is_report(answer: &str) -> bool {
+    answer.contains(VERDICT)
 }
 
 #[cfg(test)]
@@ -247,9 +257,15 @@ mod tests {
 
     #[test]
     fn each_agent_starts_on_its_brief_as_its_own_cli_takes_a_prompt() {
-        assert_eq!(opening_line("claude", ".bento-review/7-0-brief.md"), "claude 'Lee .bento-review/7-0-brief.md y haz la review que pide. Al terminar guarda el informe completo en .bento-review/7-0.md.'");
-        assert!(opening_line("codex", "b.md").starts_with("codex '"));
-        assert!(opening_line("opencode", "b.md").starts_with("opencode --prompt '"));
+        assert_eq!(opening_line("claude", "7", 0), "claude 'Lee .bento-review/7-0-brief.md y haz la review que pide. Al terminar guarda el informe completo en .bento-review/7-0.md.'");
+        assert!(opening_line("codex", "7", 1).starts_with("codex 'Lee .bento-review/7-1-brief.md"));
+        assert!(opening_line("opencode", "7", 0).starts_with("opencode --prompt '"));
+    }
+
+    #[test]
+    fn only_an_answer_that_reads_as_the_report_is_taken_for_it() {
+        assert!(is_report("**Veredicto:** listo para merge\n\n## Hallazgos"));
+        assert!(!is_report("¿Quieres que guarde el informe?"));
     }
 
     #[test]

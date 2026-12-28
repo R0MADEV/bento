@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeLocalStorage } from '../../helpers/localStorage'
-import { markZoomRegion, trackZoomRegions, ZOOM_CHANGE } from '../../../src/ui/helpers/zoomRegions'
+import { markPanelZoomRegion, markZoomRegion, trackZoomRegions, ZOOM_CHANGE } from '../../../src/ui/helpers/zoomRegions'
 import { zoomOf } from '../../../src/ui/helpers/zoom'
 
 const press = (key: string, target: EventTarget = document): KeyboardEvent => {
@@ -99,6 +99,30 @@ describe('each region of a view zooms on its own', () => {
     press('=')
     document.removeEventListener(ZOOM_CHANGE, heard)
     expect(heard).toHaveBeenCalledTimes(1)
+  })
+
+  it('a panel with columns does not start at a zoom it kept as a whole', () => {
+    localStorage.setItem('bento.zoom.region.review', '1.3')
+    const panel = document.createElement('div')
+    markZoomRegion(panel.appendChild(document.createElement('div')), 'review.sidebar')
+    markPanelZoomRegion(panel, 'review')
+    expect(panel.dataset.zoomRegion).toBe('review')
+    expect(zoomOf(panel)).toBe(1)
+  })
+
+  it('a panel built on the shared sidebar has columns too, marked later', () => {
+    localStorage.setItem('bento.zoom.region.docker', '1.3')
+    const panel = document.createElement('div')
+    panel.appendChild(Object.assign(document.createElement('div'), { className: 'cs-sidebar' }))
+    markPanelZoomRegion(panel, 'docker')
+    expect(zoomOf(panel)).toBe(1)
+  })
+
+  it('a panel without columns starts at the zoom it kept', () => {
+    localStorage.setItem('bento.zoom.region.agents', '1.3')
+    const panel = document.createElement('div')
+    markPanelZoomRegion(panel, 'agents')
+    expect(zoomOf(panel)).toBeCloseTo(1.3)
   })
 
   it('ignores keys outside any region and without Cmd', () => {

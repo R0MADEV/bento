@@ -3,7 +3,9 @@ package dev.bento.mobile.data
 import dev.bento.mobile.domain.DaemonError
 import dev.bento.mobile.domain.JiraBoard
 import dev.bento.mobile.domain.Pairing
+import dev.bento.mobile.domain.ReviewAgent
 import dev.bento.mobile.domain.ReviewFrame
+import dev.bento.mobile.domain.ReviewSummary
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
@@ -233,14 +235,25 @@ class DaemonClientTest {
     }
 
     @Test
-    fun everyProjectsReviewsAreAskedForAtOnce() = runTest {
-        val groups = client {
-            json("""[{"project":"/u/bento","name":"bento","rows":[{"id":"7","cwd":"/u/bento","base":"main","branch":"feat/a","agents":"claude","state":"running","stage":{"index":1,"total":2,"agent":"claude"},"synthesis":false,"error":null,"started_at":1,"ended_at":null,"activity":"waiting"}]}]""")
-        }.groups()
+    fun everyProjectsReviewsAreAskedForAtOnceWithTheirSums() = runTest {
+        val overview = client {
+            json("""{"groups":[{"project":"/u/bento","name":"bento","rows":[{"id":"7","cwd":"/u/bento","base":"main","branch":"feat/a","agents":"claude","state":"running","stage":{"index":1,"total":2,"agent":"claude"},"synthesis":false,"error":null,"started_at":1,"ended_at":null,"activity":"waiting","live":true,"actions":["stop"],"opens":"terminal","focus_terminal":"pty-review-7-0","folder":"bento-a","agent_list":["claude"]}]}],"summary":{"done":0,"total":1,"live":1}}""")
+        }.overview()
 
-        assertEquals(listOf("7"), groups.single().rows.map { it.id })
-        assertEquals("waiting", groups.single().rows.single().activity)
-        assertEquals("/api/review/runs/groups", requests.single().url.encodedPath)
+        val row = overview.groups.single().rows.single()
+        assertEquals("7", row.id)
+        assertEquals("waiting", row.activity)
+        assertEquals(listOf("stop"), row.actions)
+        assertEquals(ReviewSummary(done = 0, total = 1, live = 1), overview.summary)
+        assertEquals("/api/review/runs/overview", requests.single().url.encodedPath)
+    }
+
+    @Test
+    fun theAgentsAReviewCanBeLaunchedWithAreTheDaemons() = runTest {
+        val agents = client { json("""[{"id":"claude","label":"Claude"},{"id":"codex","label":"Codex"}]""") }.agents()
+
+        assertEquals(listOf(ReviewAgent("claude", "Claude"), ReviewAgent("codex", "Codex")), agents)
+        assertEquals("/api/review/agents", requests.single().url.encodedPath)
     }
 
     @Test

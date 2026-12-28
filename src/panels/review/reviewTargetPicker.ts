@@ -38,10 +38,8 @@ export interface ReviewTargetState {
 }
 
 export interface ReviewTargetPicker {
-  /** The branches changed: the suggestions follow while they are open. */
-  renderBranchList: () => void
-  /** The PRs changed: the same. */
-  renderPrList: () => void
+  /** The branches or the PRs changed: the suggestions follow while they are open. */
+  refreshSuggestions: () => void
   loadPrList: () => Promise<void>
   renderBaseDropdown: () => void
 }
@@ -109,14 +107,14 @@ export function buildReviewTargetPicker(refs: ReviewTargetRefs, state: ReviewTar
     suggestions.classList.remove('hidden')
   }
 
-  const follow = (): void => { if (isOpen) render() }
+  const refreshSuggestions = (): void => { if (isOpen) render() }
 
   const loadPrList = async (): Promise<void> => {
     if (!state.repoPath()) return
     try {
       state.setOpenPrs(await invoke<GhPr[]>('gh_pr_list_open', { path: state.repoPath() }))
     } catch { state.setOpenPrs([]) }
-    follow()
+    refreshSuggestions()
   }
 
   // ── Base dropdown ─────────────────────────────────────────────────────────
@@ -160,5 +158,5 @@ export function buildReviewTargetPicker(refs: ReviewTargetRefs, state: ReviewTar
     if (state.selectedBranch()) state.loadDiff()
   })
 
-  return { renderBranchList: follow, renderPrList: follow, loadPrList, renderBaseDropdown }
+  return { refreshSuggestions, loadPrList, renderBaseDropdown }
 }

@@ -12,7 +12,6 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use bento_review::vcs::is_safe_branch;
 use serde::Deserialize;
-use tokio::sync::broadcast;
 
 use super::super::{authorized, Auth, RemoteState};
 use super::{sse, ReviewQuery};
@@ -52,12 +51,7 @@ pub async fn start_handler(State(state): State<Arc<RemoteState>>, Query(query): 
         Ok(spec) => spec,
         Err(why) => return refused(StatusCode::BAD_REQUEST, why),
     };
-    // One in terminals reads git and opens them before answering.
-    let launched = tokio::task::spawn_blocking(move || crate::ipc::review_runs_answer(&review_runs::start(spec))).await;
-    match launched {
-        Ok(answer) => Json(answer).into_response(),
-        Err(_) => refused(StatusCode::INTERNAL_SERVER_ERROR, "the review could not start"),
-    }
+    Json(crate::ipc::review_runs_answer(&review_runs::start(spec))).into_response()
 }
 
 pub async fn list_handler(State(state): State<Arc<RemoteState>>, Query(query): Query<RunQuery>) -> Response {
@@ -75,6 +69,27 @@ pub async fn groups_handler(State(state): State<Arc<RemoteState>>, Query(query):
     // The shared projects are read from disk.
     match tokio::task::spawn_blocking(review_runs::groups).await {
         Ok(groups) => Json(groups).into_response(),
+        Err(_) => refused(StatusCode::INTERNAL_SERVER_ERROR, "the reviews could not be listed"),
+    }
+}
+
+/// The agents a review can be done with, as JSON: the same list the web
+/// reads from `/agents.js`, for clients that are not a page.
+pub async fn agents_handler(State(state): State<Arc<RemoteState>>, Query(query): Query<RunQuery>) -> Response {
+    if !authorized(&state, &Auth { token: query.token }) {
+        return refused(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    Json(&bento_review::agents::AGENTS).into_response()
+}
+
+/// The reviews by project with their sums: what every screen paints.
+pub async fn overview_handler(State(state): State<Arc<RemoteState>>, Query(query): Query<RunQuery>) -> Response {
+    if !authorized(&state, &Auth { token: query.token }) {
+        return refused(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    // The shared projects are read from disk.
+    match tokio::task::spawn_blocking(review_runs::overview).await {
+        Ok(overview) => Json(overview).into_response(),
         Err(_) => refused(StatusCode::INTERNAL_SERVER_ERROR, "the reviews could not be listed"),
     }
 }
@@ -135,28 +150,10 @@ const END_FRAME: &str = "data: {\"kind\":\"done\"}\n\n";
 fn frames(follow: Follow) -> tokio::sync::mpsc::Receiver<String> {
     let (tx, rx) = tokio::sync::mpsc::channel::<String>(256);
     tokio::spawn(async move {
-        for line in &follow.replay {
-            let is_end = line == bento_review::stream::DONE;
-            if is_end {
-                continue;
-            }
-            if tx.send(sse::review_frame(line)).await.is_err() {
+        let mut lines = review_runs::Lines::of(follow);
+        while let Some(line) = lines.next().await {
+            if tx.send(sse::review_frame(&line)).await.is_err() {
                 return;
-            }
-        }
-        if let Some(mut live) = follow.live {
-            loop {
-                let line = match live.recv().await {
-                    Ok(line) => line,
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                    Err(broadcast::error::RecvError::Closed) => break,
-                };
-                if line == bento_review::stream::DONE {
-                    continue;
-                }
-                if tx.send(sse::review_frame(&line)).await.is_err() {
-                    return;
-                }
             }
         }
         let _ = tx.send(END_FRAME.to_string()).await;

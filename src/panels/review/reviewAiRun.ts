@@ -1,18 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
-import { icon } from '../../ui/helpers/icons'
 import { reviewT } from './i18n'
 import { t as i18nT } from '../../i18n'
-import { agentLabel, type AgentType } from '../../core/ai/config'
-import type { MultiAgentReviewRun } from '../../core/ai/techReview'
-import { buildReviewDocument, buildReviewOverview, resolveReviewFollowUpSession, type FollowUpSession } from './reviewDocument'
-import { followReviewOnEngine } from './reviewEngineRun'
-import { terminalOf, type ShownRun, type StartedRun } from './reviewRuns'
+import type { AgentType } from '../../core/ai/config'
+import { buildReviewOverview } from './reviewDocument'
+import { createReviewFollower } from './reviewAiFollow'
+import { startReviewRun, type ShownRun, type StartedRun } from './reviewRuns'
 import type { TerminalReport } from './reviewTerminalReport'
-import { askAboutReview } from '../../ui/askAi'
-import { techReviewConversationKey } from '../../core/ai/chatHistory'
-import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import type { ReviewChangeFile } from './reviewFormat'
-import { createTailPainter } from '../../ui/helpers/tailPainter'
 
 export interface ReviewAiRunDom {
   aiReviewBtn: HTMLButtonElement
@@ -52,6 +46,7 @@ export interface ReviewAiRun {
 
 export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): ReviewAiRun {
   const { aiReviewBtn, reviewCompareAgentsToggle, reviewDrawer, reviewDrawerMeta, reviewDrawerBody, diffView } = dom
+  const follow = createReviewFollower(dom, state)
 
   // Optional author context typed before a review (what the branch does / what to
   // focus on), injected into the review prompt. The daemon keeps it per branch
@@ -103,9 +98,9 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
     const repoPath = state.getRepoPath()
     const selectedBranch = state.getSelectedBranch()
     const lastFiles = state.getLastFiles()
-    if (!repoPath) { showReviewError('Open a repository first'); return }
-    if (!selectedBranch) { showReviewError('Select a branch first'); return }
-    if (!lastFiles.length) { showReviewError('There are no changes to review'); return }
+    if (!repoPath) { showReviewError(reviewT('openRepoFirst')); return }
+    if (!selectedBranch) { showReviewError(reviewT('selectBranchFirst')); return }
+    if (!lastFiles.length) { showReviewError(reviewT('noChangesToReview')); return }
     const reviewAgents = state.selectedReviewAgents()
     if (reviewCompareAgentsToggle.checked && reviewAgents.length < 2) {
       showReviewError(i18nT('common.reviewSelectAnotherAgent'))
@@ -133,7 +128,7 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
     const reviewedBranch = reviewBranch === reviewBaseBranch ? null : reviewBranch
     let started: StartedRun
     try {
-      started = await invoke<StartedRun>('review_start', {
+      started = await startReviewRun({
         cwd: reviewRepoPath,
         base: reviewBaseBranch,
         branch: reviewedBranch,
@@ -142,9 +137,6 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
         // note — the engine only sees the diff, so this is the only way
         // any of it reaches the prompt.
         context: reviewOverview,
-        // In terminals of the branch's task: the agent stays there to be
-        // talked to, and asked to fix what it found.
-        inTerminal: true,
       })
     } catch (error) {
       reviewDrawerBody.replaceChildren(); state.showReviewDrawer(); showReviewError(String(error))
@@ -155,227 +147,21 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
       return
     }
     state.onStarted?.(started.run_id)
-    const place = terminalOf(started)
-    if (place) state.showTerminal?.(place.task, place.ptyId)
     // In a terminal when the daemon opened one for it, as it says.
-    showRun({ id: started.run_id, branch: reviewedBranch, base: reviewBaseBranch, agents: reviewAgents.join(','), in_terminal: place !== null })
+    const task = started.task ?? null
+    if (task) state.showTerminal?.(task, started.terminals?.[0] ?? null)
+    showRun({ id: started.run_id, branch: reviewedBranch, base: reviewBaseBranch, agents: reviewAgents.join(','), in_terminal: task !== null })
   }
 
   // The review shown, and how to leave it: picking another or closing the
   // panel only stops following it, the daemon carries on with it.
   let shown: { leave: () => void } | null = null
 
-  const showFollowError = (message: string, inTerminal = false): void => {
-    console.error('[AI Review]', message)
-    if (inTerminal) {
-      state.showTerminalReport?.({ status: message })
-      return
-    }
-    const error = Object.assign(document.createElement('div'), { className: 'review-error', textContent: message })
-    reviewDrawerBody.replaceChildren(error)
-    state.showReviewDrawer()
-  }
-
   const showRun = (run: ShownRun): void => {
     shown?.leave()
     const mine = { leave: (): void => {} }
     shown = mine
     void follow(run, () => shown === mine, leave => { mine.leave = leave })
-  }
-
-  const follow = async (run: ShownRun, isShown: () => boolean, onLeave: (leave: () => void) => void): Promise<void> => {
-    const reviewRepoPath = state.getRepoPath()
-    const reviewBaseBranch = run.base
-    const reviewBranch = run.branch ?? run.base
-    const named = run.agents.split(',').filter(Boolean) as AgentType[]
-    const reviewAgents = named.length ? named : state.selectedReviewAgents()
-    const reviewAgent = reviewAgents.at(-1) ?? reviewAgents[0]
-    const reviewConversationKey = techReviewConversationKey(reviewRepoPath, reviewBranch)
-    const reviewProjectName = reviewRepoPath.replace(/\\/g, '/').replace(/\/$/, '').split('/').pop() ?? reviewRepoPath
-
-    // Progress box visible from the start
-    const progressBox = document.createElement('div')
-    progressBox.className = 'review-ai-progress'
-    const progressHeader = document.createElement('div')
-    progressHeader.className = 'review-ai-progress-header'
-    const progressStatus = Object.assign(document.createElement('span'), { className: 'review-ai-progress-status', textContent: reviewT('preparingReview') })
-    const progressMeta = Object.assign(document.createElement('span'), { className: 'review-ai-progress-meta' })
-    const stopReviewBtn = Object.assign(document.createElement('button'), {
-      className: 'review-ai-stop-btn',
-      textContent: reviewT('stop'),
-      disabled: true,
-    })
-    const progressStream = Object.assign(document.createElement('pre'), { className: 'review-ai-progress-stream' })
-    const appendProgress = createTailPainter(progressStream, 40_000)
-    const progressToggleBtn = state.mkIconBtn('review-ai-toggle-btn', 'Ocultar/mostrar la salida del agente', 'chevron-up')
-    progressToggleBtn.addEventListener('click', () => {
-      const collapsed = progressStream.classList.toggle('collapsed')
-      progressToggleBtn.innerHTML = icon(collapsed ? 'chevron-down' : 'chevron-up')
-    })
-    progressHeader.append(progressStatus, progressMeta, progressToggleBtn, stopReviewBtn)
-    progressBox.append(progressHeader, progressStream)
-    // One done in a terminal reports above that terminal: the center keeps
-    // the files under review, and the conversation is in the terminal.
-    const inTerminal = run.in_terminal === true
-    if (inTerminal) {
-      state.showTerminalReport?.({ status: reviewT('reviewingInTerminal'), meta: reviewBranch })
-    } else {
-      state.showTerminalReport?.(null)
-      reviewDrawerMeta.textContent = ''
-      reviewDrawerBody.replaceChildren(progressBox)
-      state.showReviewDrawer()
-    }
-
-    const startedAt = Date.now()
-    const timer = setInterval(() => {
-      const secs = Math.floor((Date.now() - startedAt) / 1000)
-      const chars = progressStream.textContent?.length ?? 0
-      progressMeta.textContent = chars ? reviewT('progressMeta', { chars, seconds: secs }) : `${secs}s`
-    }, 500)
-    let reviewStopped = false
-    // Set while it is followed so Stop can reach the agents in the daemon.
-    let cancelEngineRun: (() => void) | null = null
-    stopReviewBtn.addEventListener('click', () => {
-      if (reviewStopped || !cancelEngineRun) return
-      reviewStopped = true
-      stopReviewBtn.disabled = true
-      progressStatus.textContent = reviewT('stoppingReview')
-      // Reaches the agents in the daemon, not just this listener: they are
-      // minutes long and billable.
-      cancelEngineRun()
-    })
-
-    // The daemon names the run and files its document; the follow-up chat
-    // asks about that one.
-    let reviewRunId: string | undefined = run.id
-    const showResult = (content: string, reviewCommit: string, followUpSession: FollowUpSession): void => {
-      // The session's agent comes as text from Rust; here it only counts if it's
-      // one the UI knows how to paint.
-      const sessionAgent = followUpSession.sessionAgent as AgentType | null
-      const meta = `${reviewBranch} · ${reviewCommit.slice(0, 7)}`
-      if (inTerminal) {
-        state.showTerminalReport?.({ content, meta, runId: run.id })
-        return
-      }
-      reviewDrawerMeta.textContent = meta
-      reviewDrawerBody.replaceChildren(Object.assign(document.createElement('div'), {
-        className: 'review-drawer-result',
-        innerHTML: renderMarkdown(content),
-      }))
-      state.showReviewDrawer()
-      askAboutReview({
-        content,
-        repoPath: reviewRepoPath,
-        agent: sessionAgent ?? reviewAgent,
-        key: reviewConversationKey,
-        title: `${reviewProjectName} · ${reviewBranch}`,
-        branch: reviewBranch,
-        runId: reviewRunId,
-      }, { open: false })
-    }
-    let reviewCommit = ''
-    // Declared outside the try so the catch can salvage whatever completed.
-    const reviewRuns: MultiAgentReviewRun[] = []
-    // In-flight batches of the current agent, used to salvage a crash that
-    // happens before any consolidated run lands in reviewRuns.
-    let lastBatchRuns: MultiAgentReviewRun[] = []
-    const reviewMeta = () => ({
-      branch: reviewBranch,
-      base: reviewBaseBranch,
-      commit: reviewCommit,
-      compareAgents: reviewAgents.length > 1,
-      fallbackAgentLabel: agentLabel(reviewAgent),
-    })
-    const outputRuns = (): MultiAgentReviewRun[] => (reviewRuns.length ? reviewRuns : lastBatchRuns)
-    // The document the engine built and the daemon filed: the one every client
-    // reopens. Built here only when the engine sent none.
-    let engineDocument: string | null = null
-    const documentOf = async (runs: MultiAgentReviewRun[]): Promise<string> =>
-      engineDocument ?? await buildReviewDocument(reviewMeta(), runs)
-    try {
-      // Only the sha, for the drawer's heading and a document built here.
-      reviewCommit = await invoke<string>('git_rev_parse', {
-        path: reviewRepoPath,
-        reference: reviewBranch,
-      }).catch(() => '')
-      // Another was picked while this one asked: following it now would
-      // leave a stream nobody can leave.
-      if (!isShown()) return
-      // One done in terminals is there, with the person: the drawer only
-      // waits for its report, and says so.
-      progressStatus.textContent = run.in_terminal
-        ? reviewT('reviewingInTerminal')
-        : reviewT('reviewingWithAgents', { count: reviewAgents.length })
-      const engineRun = followReviewOnEngine(
-        { runId: run.id, agents: reviewAgents },
-        {
-          // Kept per stage, so a failure halfway still shows what was in.
-          onRun: (_run, runs) => { lastBatchRuns = runs },
-          onRunId: runId => { reviewRunId = runId },
-          onDocument: document => { engineDocument = document },
-          onStatus: text => { progressStatus.textContent = text },
-          // What the agent is looking at, as the progress line.
-          onTool: tool => { progressStatus.textContent = tool.slice(0, 1_000) },
-          onChunk: appendProgress,
-        },
-      )
-      onLeave(engineRun.leave)
-      // Stop now reaches the agents themselves, not just this listener.
-      cancelEngineRun = engineRun.cancel
-      stopReviewBtn.disabled = false
-      try {
-        reviewRuns.push(...(await engineRun.done))
-      } finally {
-        cancelEngineRun = null
-        stopReviewBtn.disabled = true
-      }
-      lastBatchRuns = reviewRuns
-      // Another review was picked meanwhile: the drawer is that one's.
-      if (!isShown()) return
-
-      if (reviewStopped) throw new Error('Review stopped')
-      const successfulRuns = reviewRuns.filter(run => run.report)
-      // A finished review replays its document alone: that is the report.
-      if (!successfulRuns.length && engineDocument === null) {
-        // The daemon names why each agent failed — not installed, timed out,
-        // answered nothing. Dropping those left "no valid responses", which is
-        // the one thing the reader could already see.
-        const errors: string[] = []
-        for (const run of reviewRuns) {
-          if (!run.error) continue
-          errors.push(run.error)
-        }
-        const reasons = errors.join(' · ')
-        throw new Error(reasons || reviewT('runNoReport'))
-      }
-
-      const [content, followUpSession] = await Promise.all([
-        documentOf(reviewRuns),
-        resolveReviewFollowUpSession(reviewRuns, reviewRuns.length),
-      ])
-      showResult(content, reviewCommit, followUpSession)
-    } catch (error) {
-      if (!isShown()) return
-      // Never discard completed findings on failure/stop: render what we have
-      // and show the error as a note, instead of wiping the drawer.
-      const salvaged = outputRuns().filter(run => run.report)
-      if (salvaged.length || engineDocument !== null) {
-        const [content, followUpSession] = await Promise.all([
-          documentOf(salvaged),
-          resolveReviewFollowUpSession(salvaged, salvaged.length),
-        ])
-        showResult(content, reviewCommit, followUpSession)
-        if (inTerminal) return
-        const note = Object.assign(document.createElement('div'), { className: 'review-error', textContent: reviewT('incompleteReview', { error: String(error) }) })
-        reviewDrawerBody.prepend(note)
-        note.scrollIntoView({ block: 'start', behavior: 'smooth' })
-      } else {
-        showFollowError(String(error), inTerminal)
-      }
-    } finally {
-      clearInterval(timer)
-      if (isShown() && !reviewStopped) reviewDrawerMeta.textContent = reviewDrawerMeta.textContent || reviewT('title')
-    }
   }
 
   const dispose = (): void => {

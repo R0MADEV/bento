@@ -1,14 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
-import { toLayoutPixels, zoomOf } from '../../../src/ui/helpers/zoom'
+import { ZOOM_REGION, zoomOf } from '../../../src/ui/helpers/zoom'
 
-describe('toLayoutPixels', () => {
-  it('converts viewport coordinates to coordinates inside a zoomed region', () => {
-    expect(toLayoutPixels(300, 1.5)).toBe(200)
-  })
-
-  it('leaves coordinates unchanged at the default zoom', () => {
-    expect(toLayoutPixels(300, 1)).toBe(300)
+describe('ZOOM_REGION', () => {
+  it('selects what was marked a zoom region', () => {
+    const region = document.createElement('div')
+    region.dataset.zoomRegion = 'review.sidebar'
+    expect(region.matches(ZOOM_REGION)).toBe(true)
+    expect(document.createElement('div').matches(ZOOM_REGION)).toBe(false)
   })
 })
 

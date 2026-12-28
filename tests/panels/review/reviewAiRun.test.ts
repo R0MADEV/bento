@@ -17,6 +17,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 vi.mock('../../../src/ui/askAi', () => ({ askAboutReview: mocks.askAboutReview }))
 
 import { buildReviewAiRun, type ReviewAiRunState } from '../../../src/panels/review/reviewAiRun'
+import { forgetReviewReport } from '../../../src/panels/review/reviewRuns'
 import type { ReviewChangeFile } from '../../../src/panels/review/reviewFormat'
 import type { AgentType } from '../../../src/core/ai/config'
 import { techReviewCheckpointKey } from '../../../src/core/ai/chatHistory'
@@ -203,6 +204,14 @@ describe('handleAiReviewClick guards', () => {
     const loader = makeLoader(h)
     await loader.handleAiReviewClick()
     expect(h.dom.diffView.querySelector('.review-error')?.textContent).toContain('no changes')
+  })
+
+  it('says it in the language of the app', async () => {
+    setup()
+    localStorage.setItem('bento.locale', 'es')
+    const h = makeHarness({ repoPath: '' })
+    await makeLoader(h).handleAiReviewClick()
+    expect(h.dom.diffView.querySelector('.review-error')?.textContent).toBe('Abre un repositorio primero')
   })
 
   it('requires at least two agents when compare mode is on', async () => {
@@ -560,6 +569,26 @@ describe('reviews the daemon runs', () => {
     emitReview('r-8', 'done', {})
     await vi.waitFor(() => expect(h.dom.reviewDrawerBody.querySelector('.review-drawer-result')?.textContent).toContain('Ya terminada'))
     expect(h.dom.reviewDrawerBody.querySelector('.review-error')).toBeFalsy()
+  })
+
+  it('names the button that folds the agent\'s output in the language of the app', async () => {
+    setup()
+    localStorage.setItem('bento.locale', 'es')
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234' })
+    makeLoader(h).showRun({ id: 'r-5', branch: 'feat/z', base: 'main', agents: 'claude' })
+    expect(h.dom.reviewDrawerBody.querySelector<HTMLButtonElement>('.review-ai-toggle-btn')?.title).toBe('Ocultar o mostrar la salida del agente')
+  })
+
+  it('says a report deleted was deleted, not that the review left none', async () => {
+    setup()
+    const h = makeHarness()
+    mockInvoke({ git_rev_parse: 'abc1234', review_forget_report: undefined })
+    await forgetReviewReport('r-6')
+    makeLoader(h).showRun({ id: 'r-6', branch: 'feat/w', base: 'main', agents: 'claude' })
+    await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('review_follow', { id: 'r-6' }))
+    emitReview('r-6', 'done', {})
+    await vi.waitFor(() => expect(h.dom.reviewDrawerBody.querySelector('.review-error')?.textContent).toBe("This review's report was deleted."))
   })
 
   it('picking another leaves the one before running', async () => {

@@ -2,10 +2,12 @@ package dev.bento.mobile.ui.review
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.bento.mobile.domain.ReviewAgent
 import dev.bento.mobile.domain.ReviewDestination
 import dev.bento.mobile.domain.ReviewGroup
 import dev.bento.mobile.domain.ReviewRun
 import dev.bento.mobile.domain.ReviewStarted
+import dev.bento.mobile.domain.ReviewSummary
 import dev.bento.mobile.domain.Reviews
 import dev.bento.mobile.domain.TaskProject
 import dev.bento.mobile.domain.Tasks
@@ -13,7 +15,6 @@ import dev.bento.mobile.ui.Latest
 import dev.bento.mobile.ui.ListState
 import dev.bento.mobile.ui.Problem
 import dev.bento.mobile.ui.attempt
-import dev.bento.mobile.ui.listed
 import dev.bento.mobile.ui.problemOf
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -35,6 +36,10 @@ data class ReviewListState(
     val project: TaskProject? = null,
     /** Every project's reviews, as Tasks lists the tasks. */
     val groups: ListState<ReviewGroup> = ListState.Loading,
+    /** The list's sums, as the daemon counts them; none until it is read. */
+    val summary: ReviewSummary? = null,
+    /** The agents the daemon offers a new review; none until it says, and none while it cannot. */
+    val agents: List<ReviewAgent> = emptyList(),
     /** The project's branches, to launch a review of one. */
     val branches: List<String> = emptyList(),
     /** Why the last thing asked of a review could not be done. */
@@ -56,6 +61,7 @@ class ReviewModel(private val tasks: Tasks, private val reviews: Reviews) : View
     fun refresh() {
         loading.launch {
             readGroups()
+            readAgents()
             val projects = attempt { tasks.projects() }.getOrElse { return@launch }
             val kept = current.value.project?.let { open -> projects.firstOrNull { it.repo == open.repo } }
             val project = kept ?: projects.firstOrNull()
@@ -108,8 +114,20 @@ class ReviewModel(private val tasks: Tasks, private val reviews: Reviews) : View
     }
 
     private suspend fun readGroups() {
-        val groups = listed { reviews.groups() }
-        current.update { it.copy(groups = groups) }
+        val read = attempt { reviews.overview() }
+        val failure = read.exceptionOrNull()
+        if (failure != null) {
+            current.update { it.copy(groups = ListState.Failed(problemOf(failure))) }
+            return
+        }
+        val overview = read.getOrThrow()
+        current.update { it.copy(groups = ListState.Listed(overview.groups), summary = overview.summary) }
+    }
+
+    /** Kept as they were when they cannot be read again. */
+    private suspend fun readAgents() {
+        val agents = attempt { reviews.agents() }.getOrNull() ?: return
+        current.update { it.copy(agents = agents) }
     }
 
     private suspend fun readBranches(project: TaskProject) {

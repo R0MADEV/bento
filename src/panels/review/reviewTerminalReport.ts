@@ -25,7 +25,13 @@ export interface TerminalReportBlock {
 const FOLDED_KEY = 'bento.review.terminalReport.folded'
 
 /** `forget` deletes a review's report everywhere (the daemon's `review.forget_report`). */
-export function createTerminalReport(forget: (runId: string) => Promise<void> = async () => {}): TerminalReportBlock {
+/** The review whose report can be deleted from the block: only a written one it knows the review of. */
+function deletableRun(report: TerminalReport | null): string | null {
+  if (report?.content === undefined) return null
+  return report.runId ?? null
+}
+
+export function createTerminalReport(forget: (runId: string) => Promise<void>): TerminalReportBlock {
   const element = Object.assign(document.createElement('section'), { className: 'review-terminal-report hidden' })
   const header = Object.assign(document.createElement('div'), { className: 'review-terminal-report-header' })
   const toggle = Object.assign(document.createElement('button'), { className: 'review-terminal-report-toggle', type: 'button' })
@@ -47,11 +53,16 @@ export function createTerminalReport(forget: (runId: string) => Promise<void> = 
   remove.addEventListener('click', () => {
     const runId = shownRun
     if (!runId || !confirm(reviewT('deleteReportConfirm'))) return
-    void forget(runId).then(() => {
-      shownRun = null
-      remove.classList.add('hidden')
-      showStatus(reviewT('noReportLeft'))
-    })
+    forget(runId)
+      .then(() => {
+        shownRun = null
+        remove.classList.add('hidden')
+        showStatus(reviewT('noReportLeft'))
+      })
+      // Refused (still running, say): the report stays, and why is said above it.
+      .catch((error: unknown) => {
+        body.prepend(Object.assign(document.createElement('div'), { className: 'review-error', textContent: String(error) }))
+      })
   })
 
   const paintFold = (): void => {
@@ -68,9 +79,8 @@ export function createTerminalReport(forget: (runId: string) => Promise<void> = 
 
   const show = (report: TerminalReport | null): void => {
     element.classList.toggle('hidden', report === null)
-    const deletable = report?.content !== undefined && report.runId !== undefined
-    shownRun = deletable ? report?.runId ?? null : null
-    remove.classList.toggle('hidden', !deletable)
+    shownRun = deletableRun(report)
+    remove.classList.toggle('hidden', shownRun === null)
     if (report === null) return
     meta.textContent = report.meta ?? ''
     if (report.content !== undefined) {

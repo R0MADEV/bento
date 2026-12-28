@@ -35,11 +35,8 @@ object TextScale {
     private const val STEP = 0.1f
 
     fun next(scale: Float, step: TextStep): Float {
-        val delta = when (step) {
-            TextStep.Reset -> return 1f
-            TextStep.Up -> STEP
-            TextStep.Down -> -STEP
-        }
+        if (step == TextStep.Reset) return 1f
+        val delta = if (step == TextStep.Up) STEP else -STEP
         return within(round((scale + delta) * 10f) / 10f)
     }
 

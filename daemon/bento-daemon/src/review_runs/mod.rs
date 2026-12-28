@@ -71,11 +71,22 @@ pub(crate) fn restore(manager: bento_core::PtyManager) {
     }
 }
 
+/// Held while the list is written: two writes at once would share the file
+/// they write beside, and an older list could land after a newer one.
+fn saving() -> MutexGuard<'static, ()> {
+    static SAVING: Mutex<()> = Mutex::new(());
+    SAVING.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Kept on disk and told to every client listening: the list moved.
 fn changed() {
-    let saved = registry().saved();
-    store::save(&saved);
-    let _ = changes().send(json!({ "event": "review.runs", "runs": list(None), "groups": groups() }).to_string());
+    {
+        let _saving = saving();
+        let saved = registry().saved();
+        store::save(&saved);
+    }
+    let overview = overview();
+    let _ = changes().send(json!({ "event": "review.runs", "runs": list(None), "groups": overview.groups, "summary": overview.summary }).to_string());
 }
 
 /// Launches `spec`, or gives the same review already on its way. One in
@@ -89,7 +100,8 @@ pub(crate) fn start(spec: Spec) -> Started {
     }
     changed();
     match in_terminal {
-        true => open_in_terminals(&started.id),
+        // Reads git and writes the briefs: this worker blocks, not the others.
+        true => tokio::task::block_in_place(|| open_in_terminals(&started.id)),
         false => {
             tokio::spawn(drive(started.id.clone()));
         }
@@ -100,21 +112,28 @@ pub(crate) fn start(spec: Spec) -> Started {
 /// Opens review `id` in terminals of its task and watches it. A failure
 /// (no such branch, nothing to review) ends it, saying why.
 fn open_in_terminals(id: &str) {
-    let Some(manager) = manager_cell().get().cloned() else { return };
     let Some(spec) = registry().spec(id) else { return };
-    registry().begin(id);
+    if !registry().begin(id) {
+        return;
+    }
     registry().record(id, bento_review::stream::run_line(id));
+    let Some(manager) = manager_cell().get().cloned() else {
+        fail(id, "el daemon no tiene terminales");
+        return;
+    };
     match terminal::open(id, &spec, &manager) {
         Ok((task, opened)) => {
             registry().placed(id, task, opened);
             changed();
             tokio::spawn(terminal::watch(id.to_string(), manager));
         }
-        Err(reason) => {
-            registry().record(id, format!("[ERROR] {reason}"));
-            end(id, RunState::Failed, None);
-        }
+        Err(reason) => fail(id, &reason),
     }
+}
+
+fn fail(id: &str, reason: &str) {
+    registry().record(id, format!("[ERROR] {reason}"));
+    end(id, RunState::Failed, None);
 }
 
 /// Every review by project, as Tasks lists the tasks (`groups`).
@@ -123,9 +142,16 @@ pub(crate) fn groups() -> Vec<groups::Group> {
     let mut rows = Vec::new();
     for info in list(None) {
         let activity = activity_of(&info);
-        rows.push(groups::Row { info, activity });
+        rows.push(groups::Row::of(info, activity));
     }
     groups::grouped(&projects, rows)
+}
+
+/// The reviews by project and their sums, as every client paints them.
+pub(crate) fn overview() -> groups::Overview {
+    let groups = groups();
+    let summary = groups::summary(&groups);
+    groups::Overview { groups, summary }
 }
 
 /// What its agents' terminals are doing, the first open one's.
@@ -150,7 +176,7 @@ fn is_cancelled(id: &str) -> bool {
 /// Ends review `id`, its document said first to whoever follows it.
 fn end(id: &str, state: RunState, document: Option<String>) {
     if let Some(document) = document {
-        registry().record(id, format!("[DOCUMENT]\n{document}"));
+        registry().record(id, bento_review::stream::document_line(&document));
     }
     registry().finish(id, state, now_ms());
     changed();
@@ -206,9 +232,13 @@ pub(crate) fn follow(id: &str) -> Option<Follow> {
 /// terminal stay: what is left is the conversation with the agent.
 pub(crate) fn forget_report(id: &str) -> bool {
     let Some(info) = info(id) else { return false };
+    // Its agent would only write it again, or have it rescued from its chat.
+    if info.state.is_live() {
+        return false;
+    }
     let _ = bento_review::checkpoints::delete_run(&info.cwd, id);
     if let Some(task) = &info.task {
-        for index in 0..info.terminals.len().max(1) {
+        for index in 0..terminal::agents_of(&info.agents).len() {
             let report = std::path::Path::new(task).join(bento_review::review_task::report_file(id, index));
             let _ = std::fs::remove_file(report);
         }
@@ -227,12 +257,12 @@ fn filed_document(info: &RunInfo) -> Option<String> {
 
 /// `replay`, ending with the filed report when it has none of its own.
 fn with_filed_document(mut replay: Vec<String>, filed: Option<String>) -> Vec<String> {
-    let has_document = replay.iter().any(|line| line.starts_with("[DOCUMENT]"));
+    let has_document = replay.iter().any(|line| bento_review::stream::is_document_line(line));
     if has_document {
         return replay;
     }
     if let Some(document) = filed {
-        replay.push(format!("[DOCUMENT]\n{document}"));
+        replay.push(bento_review::stream::document_line(&document));
     }
     replay
 }
@@ -272,6 +302,38 @@ async fn drive(id: String) {
     let _ = running.await;
     registry().finish(&id, outcome(cancel.is_cancelled(), finished), now_ms());
     changed();
+}
+
+/// Every line a followed review said, then each new one until it ends,
+/// without the end marker: each interface says that its own way.
+pub(crate) struct Lines {
+    replay: std::vec::IntoIter<String>,
+    live: Option<broadcast::Receiver<String>>,
+}
+
+impl Lines {
+    pub(crate) fn of(follow: Follow) -> Lines {
+        Lines { replay: follow.replay.into_iter(), live: follow.live }
+    }
+
+    pub(crate) async fn next(&mut self) -> Option<String> {
+        for line in self.replay.by_ref() {
+            if line != bento_review::stream::DONE {
+                return Some(line);
+            }
+        }
+        let live = self.live.as_mut()?;
+        loop {
+            let line = match live.recv().await {
+                Ok(line) => line,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return None,
+            };
+            if line != bento_review::stream::DONE {
+                return Some(line);
+            }
+        }
+    }
 }
 
 /// Sends `out` the whole list each time it changes, until the client goes.

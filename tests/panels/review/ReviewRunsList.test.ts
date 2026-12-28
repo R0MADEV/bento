@@ -2,18 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeLocalStorage } from '../../helpers/localStorage'
 import { buildReviewRunsList } from '../../../src/panels/review/ReviewRunsList'
-import type { ReviewGroup, ReviewGroupRow } from '../../../src/panels/review/reviewGroups'
+import type { ReviewGroupRow } from '../../../src/panels/review/reviewGroups'
+import { reviewGroup as group, reviewRow as row } from '../../helpers/reviewRow'
 
-function row(id: string, overrides: Partial<ReviewGroupRow> = {}): ReviewGroupRow {
-  return {
-    id, cwd: '/r/deitu', base: 'main', branch: `feat/${id}`, agents: 'claude', state: 'running',
-    stage: null, synthesis: false, error: null, started_at: 1, ended_at: null, activity: null, ...overrides,
-  }
-}
-
-function group(name: string, rows: ReviewGroupRow[]): ReviewGroup {
-  return { project: `/r/${name}`, name, rows }
-}
+const doneRow: Partial<ReviewGroupRow> = { state: 'done', live: false, actions: ['dismiss'] }
+const failedRow: Partial<ReviewGroupRow> = { state: 'failed', live: false, actions: ['relaunch', 'dismiss'] }
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', makeLocalStorage())
@@ -40,12 +33,12 @@ describe('the reviews, as Tasks lists the tasks', () => {
 
   it('has a row per review: its branch, folder, where it is, its agents and what its agent does', () => {
     const { view } = list()
-    const running = row('a', { stage: { index: 1, total: 2, agent: 'claude' }, task: '/w/deitu-a', activity: 'waiting' })
-    view.render([group('deitu', [running, row('b', { state: 'done' })])], shown())
+    const running = row('a', { stage: { index: 1, total: 2, agent: 'claude' }, task: '/w/deitu-a', folder: 'deitu-a', activity: 'waiting' })
+    view.render([group('deitu', [running, row('b', doneRow)])], shown())
     const [first, second] = view.element.querySelectorAll<HTMLElement>('.review-run-row')
     expect(first.classList.contains('tasks-row')).toBe(true)
     expect(first.querySelector('.tasks-branch')!.textContent).toBe('feat/a')
-    expect(first.querySelector('.tasks-path')!.textContent).toBe('w/deitu-a')
+    expect(first.querySelector('.tasks-path')!.textContent).toBe('deitu-a')
     expect(first.textContent).toContain('1/2 · claude')
     expect(first.textContent).toContain('esperándote')
     expect(first.textContent).toContain('claude')
@@ -80,7 +73,7 @@ describe('the reviews, as Tasks lists the tasks', () => {
 
   it('stops, launches again or removes from the row\'s ⋮ menu, without showing it', () => {
     const { view, actions } = list()
-    view.render([group('deitu', [row('a'), row('b', { state: 'failed' })])], shown())
+    view.render([group('deitu', [row('a'), row('b', failedRow)])], shown())
     const [live, failed] = view.element.querySelectorAll<HTMLElement>('.review-run-row')
     menuOf(live).find(item => item.dataset.testid === 'review-run-stop')!.click()
     menuOf(failed).find(item => item.dataset.testid === 'review-run-relaunch')!.click()
@@ -93,11 +86,26 @@ describe('the reviews, as Tasks lists the tasks', () => {
 
   it('opens the terminal of a review done in one, from its menu', () => {
     const { view, actions } = list()
-    view.render([group('deitu', [row('a', { task: '/w/deitu-a', terminals: ['pty-review-a-0'] }), row('b', { state: 'done' })])], shown())
+    view.render([group('deitu', [row('a', { task: '/w/deitu-a', terminals: ['pty-review-a-0'], focus_terminal: 'pty-review-a-0' }), row('b', { ...doneRow, task: '/w/deitu-b' })])], shown())
     const [inTerminal, background] = view.element.querySelectorAll<HTMLElement>('.review-run-row')
     menuOf(inTerminal).find(item => item.dataset.testid === 'review-run-terminal')!.click()
     expect(actions.onOpenTerminal).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }))
     expect(menuOf(background).some(item => item.dataset.testid === 'review-run-terminal')).toBe(false)
+  })
+
+  it('offers exactly what the daemon says the row may offer, in its order', () => {
+    const { view } = list()
+    view.render([group('deitu', [row('a', { state: 'done', live: false, actions: ['relaunch'] })])], shown())
+    const items = menuOf(view.element.querySelector<HTMLElement>('.review-run-row')!).map(item => item.dataset.testid)
+    expect(items).toEqual(['review-run-relaunch'])
+  })
+
+  it('marks a row live as the daemon says, whatever its state', () => {
+    const { view } = list()
+    view.render([group('deitu', [row('a', { state: 'running', live: false }), row('b', { state: 'done', live: true })])], shown())
+    const [first, second] = view.element.querySelectorAll<HTMLElement>('.review-run-row')
+    expect(first.classList.contains('review-run-row--live')).toBe(false)
+    expect(second.classList.contains('review-run-row--live')).toBe(true)
   })
 
   it('opens the same menu on a right click, as a task row does', () => {
