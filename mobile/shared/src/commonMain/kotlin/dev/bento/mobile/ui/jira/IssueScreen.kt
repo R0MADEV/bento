@@ -52,9 +52,11 @@ import dev.bento.mobile.resources.jira_send
 import dev.bento.mobile.resources.jira_sprint
 import dev.bento.mobile.resources.retry
 import dev.bento.mobile.resources.terminals_refresh
-import dev.bento.mobile.ui.markdown
 import dev.bento.mobile.ui.BackButton
 import dev.bento.mobile.ui.ProblemText
+import dev.bento.mobile.ui.ScaledText
+import dev.bento.mobile.ui.TextSizeButtons
+import dev.bento.mobile.ui.markdown
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -71,19 +73,24 @@ fun IssueScreen(model: IssueModel, key: String, onBack: () -> Unit) {
             TopAppBar(
                 navigationIcon = { BackButton(onBack) },
                 title = { Text(key) },
-                actions = { TextButton(onClick = model::refresh) { Text(stringResource(Res.string.terminals_refresh)) } },
+                actions = {
+                    TextSizeButtons("jira.issue")
+                    TextButton(onClick = model::refresh) { Text(stringResource(Res.string.terminals_refresh)) }
+                },
             )
         },
         bottomBar = { if (state is IssueState.Shown) CommentBox(model, isActing) },
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
-            when (val shown = state) {
-                IssueState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                is IssueState.Failed -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ProblemText(shown.problem)
-                    Button(onClick = model::refresh) { Text(stringResource(Res.string.retry)) }
+        ScaledText("jira.issue") {
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                when (val shown = state) {
+                    IssueState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    is IssueState.Failed -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        ProblemText(shown.problem)
+                        Button(onClick = model::refresh) { Text(stringResource(Res.string.retry)) }
+                    }
+                    is IssueState.Shown -> Issue(shown.issue, model, isActing)
                 }
-                is IssueState.Shown -> Issue(shown.issue, model, isActing)
             }
         }
     }

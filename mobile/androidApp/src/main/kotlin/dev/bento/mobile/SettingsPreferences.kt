@@ -13,7 +13,14 @@ class SettingsPreferences(context: Context) : Preferences {
         settings.edit().putInt(FONT_SIZE, fontSize).apply()
     }
 
+    override fun textScale(section: String): Float? = settings.getFloat(TEXT_SCALE + section, 0f).takeIf { it > 0f }
+
+    override fun keepTextScale(section: String, scale: Float) {
+        settings.edit().putFloat(TEXT_SCALE + section, scale).apply()
+    }
+
     private companion object {
         const val FONT_SIZE = "fontSize"
+        const val TEXT_SCALE = "textScale."
     }
 }

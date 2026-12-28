@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { createCollapsibleSidebar } from '../../ui/collapsibleSidebar'
 import { hubForTask, type TaskHub } from '../agents/taskHubs'
 import { reviewT } from './i18n'
@@ -31,7 +32,7 @@ export function createReviewTerminalDock(container: HTMLElement, hubOf: (task: s
     side: 'right',
   })
   cs.list.classList.add('tasks-term-dock')
-  const report = createTerminalReport()
+  const report = createTerminalReport(id => invoke<void>('review_forget_report', { id }))
   cs.list.replaceChildren(report.element)
 
   const show = async (task: string, ptyId: string | null): Promise<void> => {

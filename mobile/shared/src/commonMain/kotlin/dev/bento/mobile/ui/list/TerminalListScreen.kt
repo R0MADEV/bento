@@ -30,6 +30,8 @@ import dev.bento.mobile.resources.terminals_title
 import dev.bento.mobile.resources.terminals_unpair
 import dev.bento.mobile.ui.ActivityText
 import dev.bento.mobile.ui.ListBody
+import dev.bento.mobile.ui.ScaledText
+import dev.bento.mobile.ui.TextSizeButtons
 import org.jetbrains.compose.resources.stringResource
 
 /** The Mac's general terminals, as a section of the app: tap one to go in, or open a new one. */
@@ -41,6 +43,7 @@ fun TerminalListScreen(model: TerminalListModel, bar: @Composable () -> Unit, on
             TopAppBar(
                 title = { Text(stringResource(Res.string.terminals_title)) },
                 actions = {
+                    TextSizeButtons("terminals.list")
                     TextButton(onClick = model::refresh) { Text(stringResource(Res.string.terminals_refresh)) }
                     TextButton(onClick = onUnpair) { Text(stringResource(Res.string.terminals_unpair)) }
                 },
@@ -49,8 +52,10 @@ fun TerminalListScreen(model: TerminalListModel, bar: @Composable () -> Unit, on
         bottomBar = bar,
         floatingActionButton = { NewTerminalButton(model) },
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
-            TerminalList(model, stringResource(Res.string.terminals_empty), onOpen, onUnpair)
+        ScaledText("terminals.list") {
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                TerminalList(model, stringResource(Res.string.terminals_empty), onOpen, onUnpair)
+            }
         }
     }
 }

@@ -64,13 +64,6 @@ html, body, #app {
   -webkit-font-smoothing: antialiased;
 }
 
-#app {
-  width: calc(100% / var(--bento-zoom, 1));
-  height: calc(100vh / var(--bento-zoom, 1));
-  transform: scale(var(--bento-zoom, 1));
-  transform-origin: top left;
-}
-
 /* Base color only — the visible background lives in .session-instance */
 #app {
   background: var(--bg);
@@ -3167,9 +3160,9 @@ select.db-cell-input { appearance: auto; cursor: pointer; }
 .ai-modal {
   display: flex;
   flex-direction: column;
-  width: min(460px, calc(100vw / var(--bento-zoom, 1) - 32px));
-  height: calc(100vh / var(--bento-zoom, 1) - 96px);
-  max-height: calc(100vh / var(--bento-zoom, 1) - 32px);
+  width: min(460px, calc(100vw - 32px));
+  height: calc(100vh - 96px);
+  max-height: calc(100vh - 32px);
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
   border-radius: 16px;
@@ -3197,7 +3190,7 @@ select.db-cell-input { appearance: auto; cursor: pointer; }
 }
 
 .ai-modal.wide {
-  width: min(820px, calc(100vw / var(--bento-zoom, 1) - 32px));
+  width: min(820px, calc(100vw - 32px));
 }
 
 .ai-header {
@@ -3478,7 +3471,7 @@ select.db-cell-input { appearance: auto; cursor: pointer; }
   gap: 4px;
   align-items: center;
   align-content: flex-start;
-  max-height: min(30vh, calc(220px / var(--bento-zoom, 1)));
+  max-height: min(30vh, 220px);
   overflow: auto;
   min-height: 0;
 }
@@ -3705,6 +3698,9 @@ select.db-cell-input { appearance: auto; cursor: pointer; }
 .review-terminal-report-body { overflow: auto; padding: 0 10px 8px; min-height: 0; }
 .review-terminal-report.folded .review-terminal-report-body { display: none; }
 .review-terminal-report-status { color: var(--fg-dim); font-size: 11px; margin: 0; }
+.review-terminal-report-delete { margin-left: auto; background: none; border: none; color: var(--fg-dim); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+.review-terminal-report-delete:hover { color: var(--danger, #e06c75); }
+.review-terminal-report-delete.hidden { display: none; }
 /* Diff layout toggle (unified / split) above the changed files. */
 .tasks-diff-toolbar { display: flex; justify-content: flex-end; padding: 6px 10px 0; flex-shrink: 0; }
 /* In split layout the file header renders to nothing; drop its empty box. */
@@ -4310,3 +4306,11 @@ button.tasks-rebase-drag { border: 0; background: transparent; font: inherit; }
 .phone-warn { font-size: 11px; color: var(--gold); }
 .phone-desc { font-size: 11px; color: var(--fg-dim); line-height: 1.5; }
 .phone-error { font-size: 11px; color: #f7768e; padding: 6px 10px; background: color-mix(in srgb, #f7768e 10%, transparent); border-radius: 6px; border: 1px solid color-mix(in srgb, #f7768e 30%, transparent); }
+
+/* Each region's own zoom (Cmd/Ctrl + / - / 0 where the user is): only its
+   content scales, percentages keep the region's box as it was, and what no
+   longer fits scrolls. Terminals undo it and grow their font instead. */
+[data-zoom-region] > * { zoom: var(--region-zoom, 1); }
+[data-zoom-region] > * .xterm { zoom: var(--region-unzoom, 1); }
+[data-zoom-region] > .xterm { zoom: 1; }
+[data-zoom-region][data-zoomed] { overflow: auto; }

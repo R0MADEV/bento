@@ -1,5 +1,4 @@
 import { clampToViewport } from '../helpers/floatingPosition'
-import { getUiZoom, toLayoutPixels } from '../helpers/zoom'
 
 // Drag the chat's floating window and keep it inside the screen.
 // The position state lives here; the chat only says where it started and when
@@ -23,7 +22,6 @@ export function buildAiChatDrag(deps: DragDeps, initial: { x: number; y: number 
   let dragX = initial.x
   let dragY = initial.y
   const clampPosition = (): void => {
-    const zoom = getUiZoom()
     const collapsed = modal.classList.contains('hidden')
     const clamped = clampToViewport(
       { x: dragX, y: dragY },
@@ -31,7 +29,7 @@ export function buildAiChatDrag(deps: DragDeps, initial: { x: number; y: number 
         width: (collapsed ? toggle.offsetWidth : modal.offsetWidth) || (collapsed ? 44 : 460),
         height: (collapsed ? toggle.offsetHeight : modal.offsetHeight) || (collapsed ? 44 : 320),
       },
-      { width: window.innerWidth / zoom, height: window.innerHeight / zoom },
+      { width: window.innerWidth, height: window.innerHeight },
     )
     dragX = clamped.x
     dragY = clamped.y
@@ -39,7 +37,6 @@ export function buildAiChatDrag(deps: DragDeps, initial: { x: number; y: number 
     root.style.setProperty('--ai-drag-y', `${dragY}px`)
   }
   window.addEventListener('resize', clampPosition)
-  window.addEventListener('bento:zoom-change', clampPosition)
 
   const savePosition = (): void => {
     localStorage.setItem(deps.storageKey, JSON.stringify({ x: dragX, y: dragY }))
@@ -54,9 +51,9 @@ export function buildAiChatDrag(deps: DragDeps, initial: { x: number; y: number 
       const initialY = dragY
       let moved = false
       const onMove = (event: PointerEvent): void => {
-        const zoom = getUiZoom()
-        const dx = toLayoutPixels(event.clientX - startX, zoom)
-        const dy = toLayoutPixels(event.clientY - startY, zoom)
+        // The chat floats over every panel, outside their zoom.
+        const dx = event.clientX - startX
+        const dy = event.clientY - startY
         moved = moved || Math.abs(dx) > 3 || Math.abs(dy) > 3
         if (!moved) return
         dragX = initialX + dx

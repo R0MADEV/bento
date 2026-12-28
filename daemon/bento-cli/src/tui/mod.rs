@@ -515,6 +515,17 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                             }
                             continue;
                         }
+                        // In the review's terminal every key is the agent's
+                        // but F12, which comes back, as in a task's dock.
+                        if review.in_terminal() {
+                            match &event {
+                                Event::Key(key) if terminals::is_detach_key(*key) => review.dock.focused = false,
+                                Event::Key(key) if key.kind == KeyEventKind::Press => review.terminal_key(*key),
+                                Event::Paste(text) => review.dock.paste(text),
+                                _ => {}
+                            }
+                            continue;
+                        }
                         // The same size mode as in the list: here there are two
                         // edges to move, the rail's and the report's. Not with a
                         // text box open, since there an "s" is an "s".
@@ -564,10 +575,12 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                         match update {
                             review::ReviewUpdate::Stream(event) => review.handle_stream_event(event),
                             review::ReviewUpdate::Work(fetched) => review.apply_fetched(fetched),
+                            review::ReviewUpdate::Terminal => {}
                         }
-                        // A review opened in a terminal is followed there, in its task.
+                        // A review opened in a terminal is shown as the
+                        // desktop shows it: its report above its agent.
                         if let Some((task, pty)) = review.take_terminal_wanted() {
-                            mode = switch::to_task_terminal((&task, &pty), &mut review, &cwd, &mut shelf, std::mem::replace(&mut mode, Mode::List)).await;
+                            review.show_terminal(&task, &pty).await;
                         }
                     }
                 }

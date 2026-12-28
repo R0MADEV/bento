@@ -47,6 +47,8 @@ import dev.bento.mobile.resources.terminals_refresh
 import dev.bento.mobile.resources.terminals_unpair
 import dev.bento.mobile.ui.ActivityText
 import dev.bento.mobile.ui.ListBody
+import dev.bento.mobile.ui.ScaledText
+import dev.bento.mobile.ui.TextSizeButtons
 import org.jetbrains.compose.resources.stringResource
 
 private val RUNNING = Color(0xFF4ADE80)
@@ -65,6 +67,7 @@ fun TaskListScreen(model: TaskListModel, bar: @Composable () -> Unit, onOpen: (T
             TopAppBar(
                 title = { Text(stringResource(Res.string.tasks_title)) },
                 actions = {
+                    TextSizeButtons("tasks.list")
                     TextButton(onClick = model::refresh) { Text(stringResource(Res.string.terminals_refresh)) }
                     TextButton(onClick = onUnpair) { Text(stringResource(Res.string.terminals_unpair)) }
                 },
@@ -72,11 +75,13 @@ fun TaskListScreen(model: TaskListModel, bar: @Composable () -> Unit, onOpen: (T
         },
         bottomBar = bar,
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
-            ListBody(state, stringResource(Res.string.tasks_empty), onRetry = model::refresh, onUnpair = onUnpair) { projects ->
-                val noTasks = stringResource(Res.string.tasks_project_empty)
-                LazyColumn(Modifier.fillMaxSize()) {
-                    projects.forEach { project -> project(project, noTasks, onOpen, onAgent) }
+        ScaledText("tasks.list") {
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                ListBody(state, stringResource(Res.string.tasks_empty), onRetry = model::refresh, onUnpair = onUnpair) { projects ->
+                    val noTasks = stringResource(Res.string.tasks_project_empty)
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        projects.forEach { project -> project(project, noTasks, onOpen, onAgent) }
+                    }
                 }
             }
         }

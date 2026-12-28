@@ -37,6 +37,23 @@ pub(super) fn groups_of(list: &[Value]) -> Vec<ProjectRuns> {
     groups
 }
 
+/// How the reviews go: finished, all of them, and those on their way.
+pub(super) fn summary(groups: &[ProjectRuns]) -> (usize, usize, usize) {
+    let (mut done, mut total, mut live) = (0, 0, 0);
+    for group in groups {
+        for run in &group.runs {
+            total += 1;
+            if run.is_done() {
+                done += 1;
+            }
+            if run.is_live() {
+                live += 1;
+            }
+        }
+    }
+    (done, total, live)
+}
+
 /// The rail's rows in order: each project's heading, then its reviews
 /// unless it is folded.
 pub(super) fn rail_rows(groups: &[ProjectRuns], folded: &HashSet<String>) -> Vec<RailRow> {

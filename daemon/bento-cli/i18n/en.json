@@ -527,5 +527,17 @@
   "su terminal si sigue; si no, su informe": "its terminal while it runs; else its report",
   "ir a su terminal, para hablar con el agente": "go to its terminal, to talk to the agent",
   "PROYECTOS": "PROJECTS",
-  "Otra carpeta…": "Another folder…"
+  "Otra carpeta…": "Another folder…",
+  "El agente hace la review en su terminal; aquí aparecerá el informe cuando lo termine.": "The agent is doing the review in its terminal; its report will show here once done.",
+  "Informe": "Report",
+  "¿Borrar el informe de esta review? (y/n)": "Delete this review's report? (y/n)",
+  " · base {base}": " · base {base}",
+  "EN CURSO {live}": "RUNNING {live}",
+  "TERMINADAS {done}/{total}": "DONE {done}/{total}",
+  "ajustes del agente: agente, base y comparar": "agent settings: agent, base and compare",
+  "borrar el informe, tras confirmar": "delete the report, after confirming",
+  "Terminal de la review": "Review terminal",
+  "entrar en la terminal del agente": "go into the agent's terminal",
+  "plegar el informe sobre la terminal": "fold the report above the terminal",
+  "volver de la terminal": "leave the terminal"
 }

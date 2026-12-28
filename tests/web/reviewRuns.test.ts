@@ -58,6 +58,9 @@ function run(fields: Partial<Run> = {}): Run {
 
 const attached: Array<[string, string]> = []
 
+// The reports shown above a review's terminal (`review-report.js`).
+const shownReports: string[] = []
+
 const sources: Array<{ url: string, closed: boolean, onmessage: (e: { data: string }) => void, onerror: () => void }> = []
 
 function load(): RunsClient {
@@ -71,7 +74,7 @@ function load(): RunsClient {
   document.body.innerHTML = `
     <section id="page-review" style="display:flex"></section>
     <input id="rv-base" value="main"><input id="rv-branch" value="feat/a"><textarea id="rv-context"></textarea>
-    <div id="rv-runs"></div>
+    <div id="rv-runs"></div><div id="rv-summary"></div>
     <div id="rv-output"></div><div id="rv-progress"></div><div id="rv-progress-status"></div>
     <div id="rv-progress-meta"></div><div id="rv-progress-stream"></div><div id="rv-progress-toggle"></div>
     <button id="rv-start"></button><button id="rv-stop"></button>`
@@ -85,6 +88,8 @@ function load(): RunsClient {
   vi.stubGlobal('showChat', vi.fn())
   vi.stubGlobal('mdToHtml', (text: string) => `<p>${text}</p>`)
   vi.stubGlobal('paintPinnedSoon', (_el: HTMLElement, render: () => void) => render())
+  shownReports.length = 0
+  vi.stubGlobal('showReviewReport', (id: string) => { shownReports.push(id) })
   attached.length = 0
   vi.stubGlobal('attach', (id: string, title: string) => { attached.push([id, title]) })
   sources.length = 0
@@ -296,6 +301,12 @@ describe("the daemon's reviews on the phone", () => {
     expect(hidden).not.toHaveBeenCalled()
   })
 
+  it('sums up the reviews as the desktop does: finished of all, and running', () => {
+    const client = load()
+    client.showGroups([group('/repo', [run({ id: 'a', state: 'done' }), run({ id: 'b', state: 'failed' }), run({ id: 'c' })])])
+    expect(document.getElementById('rv-summary')?.textContent).toBe('Terminadas 1/3 · En curso 1')
+  })
+
   // A review is done by agents in terminals of the branch's task: launching
   // one opens its terminal, where it can go on as a conversation.
   describe('in terminals', () => {
@@ -333,12 +344,27 @@ describe("the daemon's reviews on the phone", () => {
       expect(sources[sources.length - 1].url).toContain('run_id=r2')
     })
 
+    it('opening its terminal shows its report above it', async () => {
+      const client = load()
+      fetchSpy({ run_id: 'r9', fresh: true, task: '/repo-a', terminals: ['pty-review-r9-0'], error: null })
+      await client.startReview()
+      expect(shownReports).toEqual(['r9'])
+    })
+
+    it('a finished one whose agent is still in its terminal opens there, its report on top', () => {
+      const client = load()
+      client.showGroups([group('/repo', [run({ id: 'r3', state: 'done', in_terminal: true, terminals: ['pty-review-r3-0'], activity: 'waiting' })])])
+      client.tapRun('r3')
+      expect(attached[0][0]).toBe('pty-review-r3-0')
+      expect(shownReports).toEqual(['r3'])
+    })
+
     it('a review with several agents offers each one its terminal', () => {
       const client = load()
       client.showGroups([group('/repo', [run({ id: 'r1', state: 'done', in_terminal: true, terminals: ['pty-review-r1-0', 'pty-review-r1-1'] })])])
       const buttons = [...document.querySelectorAll<HTMLElement>('#rv-runs .rv-run-term')]
       expect(buttons.map(button => button.textContent)).toEqual(['Terminal 1', 'Terminal 2'])
-      expect(buttons[1].getAttribute('onclick')).toContain('openReviewTerminal("pty-review-r1-1")')
+      expect(buttons[1].getAttribute('onclick')).toContain('openReviewTerminal("pty-review-r1-1","r1")')
       client.openReviewTerminal('pty-review-r1-1')
       expect(attached[0][0]).toBe('pty-review-r1-1')
     })

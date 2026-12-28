@@ -268,6 +268,7 @@ fn main() {
             review::runs::review_cancel,
             review::runs::review_relaunch,
             review::runs::review_dismiss,
+            review::runs::review_forget_report,
             review::runs::review_runs_watch,
             vault::vault_exists,
             vault::vault_is_unlocked,

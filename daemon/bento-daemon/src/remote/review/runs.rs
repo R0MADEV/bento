@@ -108,6 +108,13 @@ pub async fn dismiss_handler(State(state): State<Arc<RemoteState>>, Query(query)
     }
 }
 
+pub async fn forget_report_handler(State(state): State<Arc<RemoteState>>, Query(query): Query<RunQuery>) -> Response {
+    match run_of(&state, query) {
+        Ok(id) => done_or_missing(review_runs::forget_report(&id)),
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
 pub async fn relaunch_handler(State(state): State<Arc<RemoteState>>, Query(query): Query<RunQuery>) -> Response {
     let id = match run_of(&state, query) {
         Ok(id) => id,

@@ -12,6 +12,8 @@ export interface TerminalReport {
   content?: string
   /** The branch (and commit) it is about. */
   meta?: string
+  /** The review it is the report of: what deleting it deletes. */
+  runId?: string
 }
 
 export interface TerminalReportBlock {
@@ -22,14 +24,35 @@ export interface TerminalReportBlock {
 
 const FOLDED_KEY = 'bento.review.terminalReport.folded'
 
-export function createTerminalReport(): TerminalReportBlock {
+/** `forget` deletes a review's report everywhere (the daemon's `review.forget_report`). */
+export function createTerminalReport(forget: (runId: string) => Promise<void> = async () => {}): TerminalReportBlock {
   const element = Object.assign(document.createElement('section'), { className: 'review-terminal-report hidden' })
   const header = Object.assign(document.createElement('div'), { className: 'review-terminal-report-header' })
   const toggle = Object.assign(document.createElement('button'), { className: 'review-terminal-report-toggle', type: 'button' })
   const meta = Object.assign(document.createElement('span'), { className: 'review-terminal-report-meta' })
+  const remove = Object.assign(document.createElement('button'), {
+    className: 'review-terminal-report-delete hidden', type: 'button', textContent: '×', title: reviewT('deleteReport'),
+  })
   const body = Object.assign(document.createElement('div'), { className: 'review-terminal-report-body review-drawer-result' })
-  header.append(toggle, meta)
+  header.append(toggle, meta, remove)
   element.append(header, body)
+  let shownRun: string | null = null
+
+  const showStatus = (status: string): void => {
+    body.replaceChildren(Object.assign(document.createElement('p'), { className: 'review-terminal-report-status', textContent: status }))
+  }
+
+  // Deleted everywhere, the history included: what is left is the
+  // conversation with the agent in the terminal below.
+  remove.addEventListener('click', () => {
+    const runId = shownRun
+    if (!runId || !confirm(reviewT('deleteReportConfirm'))) return
+    void forget(runId).then(() => {
+      shownRun = null
+      remove.classList.add('hidden')
+      showStatus(reviewT('noReportLeft'))
+    })
+  })
 
   const paintFold = (): void => {
     const folded = localStorage.getItem(FOLDED_KEY) === '1'
@@ -45,13 +68,16 @@ export function createTerminalReport(): TerminalReportBlock {
 
   const show = (report: TerminalReport | null): void => {
     element.classList.toggle('hidden', report === null)
+    const deletable = report?.content !== undefined && report.runId !== undefined
+    shownRun = deletable ? report?.runId ?? null : null
+    remove.classList.toggle('hidden', !deletable)
     if (report === null) return
     meta.textContent = report.meta ?? ''
     if (report.content !== undefined) {
       body.innerHTML = renderMarkdown(report.content)
       return
     }
-    body.replaceChildren(Object.assign(document.createElement('p'), { className: 'review-terminal-report-status', textContent: report.status ?? '' }))
+    showStatus(report.status ?? '')
   }
 
   return { element, show }

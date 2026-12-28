@@ -558,5 +558,19 @@ describe('the phone two-column diff', () => {
       try { client.onProjectChange() } catch { /* the screen's other parts */ }
       expect(localStorage.getItem('bento.review.project')).toBe('/r/deitu')
     })
+
+    // The bottom bar offers the project's branches and open PRs to review.
+    it("a project picked loads what of it there is to review", () => {
+      const client = load()
+      vi.stubGlobal('loadBranches', vi.fn())
+      const loadTargets = vi.fn()
+      vi.stubGlobal('loadTargets', loadTargets)
+      fetchSpy({ json: () => Promise.resolve('main') })
+      const select = document.getElementById('rv-project') as HTMLSelectElement
+      select.innerHTML = '<option value="/r/deitu">deitu</option>'
+      select.value = '/r/deitu'
+      try { client.onProjectChange() } catch { /* the screen's other parts */ }
+      expect(loadTargets).toHaveBeenCalledWith('/r/deitu')
+    })
   })
 })

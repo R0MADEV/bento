@@ -379,6 +379,29 @@ pub fn reviewed_at(cwd: &str, branch: Option<String>) -> (Option<String>, Option
 /// the old `cwd:base` path was ever removed, so deleting a review from the
 /// history left its file exactly where it was and the entry came back on the
 /// next listing.
+/// Deletes the report filed for review `run_id` of `cwd`, under whatever ref
+/// it was filed. True when there was one.
+pub fn delete_run(cwd: &str, run_id: &str) -> Result<bool, String> {
+    let dir = checkpoints_dir().ok_or_else(|| "bad checkpoint path".to_string())?;
+    delete_run_in(&dir, cwd, run_id)
+}
+
+fn delete_run_in(dir: &std::path::Path, cwd: &str, run_id: &str) -> Result<bool, String> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Ok(false) };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(raw) = std::fs::read_to_string(&path) else { continue };
+        let Ok(cp) = serde_json::from_str::<Checkpoint>(&raw) else { continue };
+        let is_it = cp.cwd == cwd && cp.run_id.as_deref() == Some(run_id);
+        if !is_it {
+            continue;
+        }
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 pub fn delete_checkpoint(cwd: &str, base: &str, run_id: Option<&str>) -> Result<(), String> {
     let key = match run_id {
         Some(run) => format!("{base}:{run}"),
@@ -401,6 +424,24 @@ mod tests {
         assert_eq!(about_of(&cp(Some("feat/x"))), "feat/x");
         assert_eq!(about_of(&cp(None)), "main");
         assert_eq!(about_of(&cp(Some(""))), "main", "an empty branch names nothing");
+    }
+
+    /// "Delete the report" of a review in a terminal: only its own filed
+    /// report goes, whatever ref it was filed under; the others stay.
+    #[test]
+    fn a_review_s_report_is_deleted_by_its_run_and_only_it() {
+        let dir = std::env::temp_dir().join(format!("bento-cp-delete-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cp = |run: &str| serde_json::json!({ "cwd": "/r", "base": "main", "content": "x", "saved_at": "", "run_id": run }).to_string();
+        std::fs::write(dir.join("a.json"), cp("7")).unwrap();
+        std::fs::write(dir.join("b.json"), cp("8")).unwrap();
+
+        assert!(delete_run_in(&dir, "/r", "7").unwrap());
+        assert!(!dir.join("a.json").exists());
+        assert!(dir.join("b.json").exists(), "another review's report stays");
+        assert!(!delete_run_in(&dir, "/r", "7").unwrap(), "nothing left to delete");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

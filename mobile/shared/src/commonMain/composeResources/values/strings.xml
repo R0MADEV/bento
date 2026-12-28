@@ -132,4 +132,7 @@
     <string name="review_cancelled">Cancelada</string>
     <string name="review_interrupted">Interrumpida</string>
     <string name="review_waiting">Esperando al informe…</string>
+    <string name="text_smaller">Letra más pequeña</string>
+    <string name="text_normal">Tamaño de letra normal</string>
+    <string name="text_larger">Letra más grande</string>
 </resources>

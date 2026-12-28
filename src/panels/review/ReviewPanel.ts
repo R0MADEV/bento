@@ -19,6 +19,7 @@ import { buildReviewRunsController } from './reviewRunsController'
 import { buildReviewProjectSelect } from './reviewProject'
 import { createReviewTerminalDock } from './reviewTerminalDock'
 import { buildReviewDrawerActions } from './reviewDrawerActions'
+import { markZoomRegion } from '../../ui/helpers/zoomRegions'
 import type { GhComment, GhPr, FileTypeFilter, ReviewChangeFile } from './reviewFormat'
 import {
   describeReviewPrState,
@@ -174,6 +175,11 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   // The terminals of the task a review is done in, as the Tasks panel docks them.
   const terminalDock = createReviewTerminalDock(body)
   body.append(cs.element, cs.resizer, detail, reviewDrawer, terminalDock.resizer, terminalDock.element)
+  // Each column zooms on its own with Cmd + / - / 0.
+  markZoomRegion(cs.element, 'review.sidebar')
+  markZoomRegion(detail, 'review.center')
+  markZoomRegion(reviewDrawer, 'review.report')
+  markZoomRegion(terminalDock.element, 'review.dock')
   root.append(body)
 
   // ── Helpers ───────────────────────────────────────────────────────────────

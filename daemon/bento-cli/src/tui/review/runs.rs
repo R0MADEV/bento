@@ -42,6 +42,10 @@ impl RunRow {
         matches!(self.state.as_str(), "queued" | "running")
     }
 
+    pub(super) fn is_done(&self) -> bool {
+        self.state == "done"
+    }
+
     fn can_relaunch(&self) -> bool {
         matches!(self.state.as_str(), "failed" | "cancelled" | "interrupted")
     }
@@ -236,7 +240,14 @@ impl ReviewState {
         }
         let Some(run) = self.selected_run() else { return false };
         match action_for(&run, key) {
-            Some(RunAction::Follow(id)) => self.follow_run(&id, (run.base.clone(), run.branch.clone())),
+            Some(RunAction::Follow(id)) => {
+                self.leave_terminal();
+                self.follow_run(&id, (run.base.clone(), run.branch.clone()));
+                // One done in a terminal keeps its conversation under its report.
+                if let Some(RunAction::Terminal(task, terminal)) = terminal_of(&run) {
+                    self.terminal_wanted = Some((task, terminal));
+                }
+            }
             Some(RunAction::Cancel(id)) => send("review.cancel", id),
             Some(RunAction::Dismiss(id)) => send("review.dismiss", id),
             Some(RunAction::Relaunch(id)) => self.launch(json!({ "id": "1", "cmd": "review.relaunch", "run_id": id })),

@@ -89,6 +89,18 @@ pub async fn review_dismiss(id: String) -> Result<(), String> {
     call(json!({ "id": "1", "cmd": "review.dismiss", "run_id": id })).await.map(|_| ())
 }
 
+/// What deleting review `id`'s report asks the daemon.
+fn forget_report_request(id: &str) -> Value {
+    json!({ "id": "1", "cmd": "review.forget_report", "run_id": id })
+}
+
+/// Deletes the report of review `id` everywhere it is (history, its task's
+/// `.bento-review/`, what it replays): its terminal stays.
+#[tauri::command]
+pub async fn review_forget_report(id: String) -> Result<(), String> {
+    call(forget_report_request(&id)).await.map(|_| ())
+}
+
 /// Emits `review://groups` with every review by project each time they
 /// change, for as long as the app lives. Once: the panels opened later share it.
 #[tauri::command]
@@ -149,6 +161,14 @@ mod tests {
         assert_eq!(groups_of(r#"{"event":"review.runs","runs":[]}"#), None, "an older daemon says no groups");
         assert_eq!(groups_of(r#"{"event":"terminal.activity"}"#), None);
         assert_eq!(groups_of("roto"), None);
+    }
+
+    /// Deleting a review's report deletes it everywhere: the daemon does it.
+    #[test]
+    fn a_report_is_deleted_by_its_review() {
+        let request = forget_report_request("7");
+        assert_eq!(request["cmd"], json!("review.forget_report"));
+        assert_eq!(request["run_id"], json!("7"));
     }
 
     #[test]

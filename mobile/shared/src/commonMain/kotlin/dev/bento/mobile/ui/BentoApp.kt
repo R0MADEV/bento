@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,98 +95,102 @@ fun BentoApp(store: PairingStore, preferences: Preferences) {
     val enterTerminal = { terminal: Terminal -> navigation.navigate(TerminalRoute(terminal.id, terminal.title)) }
     val sections = Sections(navigation)
 
+    val textScales = remember(preferences) { TextScales(preferences) }
+
     MaterialTheme(colorScheme = BentoColors) {
-        Surface {
-            NavHost(navigation, startDestination = start) {
-                composable<PairingRoute> {
-                    PairingScreen(
-                        model = viewModel { PairingModel(store) { pairing -> reaches(pairing) } },
-                        onPaired = { paired ->
-                            pairing = paired
-                            navigation.navigate(TerminalsRoute) { popUpTo<PairingRoute> { inclusive = true } }
-                        },
-                    )
-                }
-                composable<TerminalsRoute> {
-                    val daemon = client ?: return@composable
-                    TerminalListScreen(
-                        model = viewModel { TerminalListModel(daemon) },
-                        bar = { SectionBar(Section.Terminals, onSelect = sections::show) },
-                        onOpen = enterTerminal,
-                        onUnpair = unpair,
-                    )
-                }
-                composable<TasksRoute> {
-                    val daemon = client ?: return@composable
-                    TaskListScreen(
-                        model = viewModel { TaskListModel(daemon) },
-                        bar = { SectionBar(Section.Tasks, onSelect = sections::show) },
-                        onOpen = { navigation.navigate(TaskRoute(it.path, it.branch)) },
-                        onAgent = { navigation.navigate(TerminalRoute(it.id, it.agent)) },
-                        onUnpair = unpair,
-                    )
-                }
-                composable<ReviewRoute> {
-                    val daemon = client ?: return@composable
-                    ReviewScreen(
-                        model = viewModel { ReviewModel(daemon, daemon) },
-                        bar = { SectionBar(Section.Review, onSelect = sections::show) },
-                        onOpen = { destination ->
-                            when (destination) {
-                                is ReviewDestination.Terminal -> navigation.navigate(TerminalRoute(destination.id, "Review"))
-                                is ReviewDestination.Report -> navigation.navigate(ReviewRunRoute(destination.runId))
-                            }
-                        },
-                        onUnpair = unpair,
-                    )
-                }
-                composable<ReviewRunRoute> { entry ->
-                    val daemon = client ?: return@composable
-                    val route = entry.toRoute<ReviewRunRoute>()
-                    RunScreen(
-                        model = viewModel { RunModel(daemon, route.id) },
-                        onBack = { navigation.popBackStack() },
-                    )
-                }
-                composable<JiraRoute> {
-                    val daemon = client ?: return@composable
-                    JiraScreen(
-                        model = viewModel { JiraModel(daemon) },
-                        bar = { SectionBar(Section.Jira, onSelect = sections::show) },
-                        onOpen = { account, key -> navigation.navigate(JiraIssueRoute(account, key)) },
-                        onUnpair = unpair,
-                    )
-                }
-                composable<JiraIssueRoute> { entry ->
-                    val daemon = client ?: return@composable
-                    val route = entry.toRoute<JiraIssueRoute>()
-                    IssueScreen(
-                        model = viewModel { IssueModel(daemon, route.account, route.key) },
-                        key = route.key,
-                        onBack = { navigation.popBackStack() },
-                    )
-                }
-                composable<TaskRoute> { entry ->
-                    val daemon = client ?: return@composable
-                    val route = entry.toRoute<TaskRoute>()
-                    TaskScreen(
-                        title = taskName(route.branch),
-                        terminals = viewModel { TerminalListModel(daemon, task = route.path) },
-                        changes = viewModel { ChangesModel(daemon, task = route.path) },
-                        agents = viewModel { AgentsModel(daemon, task = route.path) },
-                        onBack = { navigation.popBackStack() },
-                        onOpen = enterTerminal,
-                        onUnpair = unpair,
-                    )
-                }
-                composable<TerminalRoute> { entry ->
-                    val daemon = client ?: return@composable
-                    val route = entry.toRoute<TerminalRoute>()
-                    TerminalScreen(
-                        model = viewModel { TerminalSessionModel(route.id, route.title, connector = daemon, terminals = daemon) },
-                        preferences = preferences,
-                        onBack = { navigation.popBackStack() },
-                    )
+        CompositionLocalProvider(LocalTextScales provides textScales) {
+            Surface {
+                NavHost(navigation, startDestination = start) {
+                    composable<PairingRoute> {
+                        PairingScreen(
+                            model = viewModel { PairingModel(store) { pairing -> reaches(pairing) } },
+                            onPaired = { paired ->
+                                pairing = paired
+                                navigation.navigate(TerminalsRoute) { popUpTo<PairingRoute> { inclusive = true } }
+                            },
+                        )
+                    }
+                    composable<TerminalsRoute> {
+                        val daemon = client ?: return@composable
+                        TerminalListScreen(
+                            model = viewModel { TerminalListModel(daemon) },
+                            bar = { SectionBar(Section.Terminals, onSelect = sections::show) },
+                            onOpen = enterTerminal,
+                            onUnpair = unpair,
+                        )
+                    }
+                    composable<TasksRoute> {
+                        val daemon = client ?: return@composable
+                        TaskListScreen(
+                            model = viewModel { TaskListModel(daemon) },
+                            bar = { SectionBar(Section.Tasks, onSelect = sections::show) },
+                            onOpen = { navigation.navigate(TaskRoute(it.path, it.branch)) },
+                            onAgent = { navigation.navigate(TerminalRoute(it.id, it.agent)) },
+                            onUnpair = unpair,
+                        )
+                    }
+                    composable<ReviewRoute> {
+                        val daemon = client ?: return@composable
+                        ReviewScreen(
+                            model = viewModel { ReviewModel(daemon, daemon) },
+                            bar = { SectionBar(Section.Review, onSelect = sections::show) },
+                            onOpen = { destination ->
+                                when (destination) {
+                                    is ReviewDestination.Terminal -> navigation.navigate(TerminalRoute(destination.id, "Review"))
+                                    is ReviewDestination.Report -> navigation.navigate(ReviewRunRoute(destination.runId))
+                                }
+                            },
+                            onUnpair = unpair,
+                        )
+                    }
+                    composable<ReviewRunRoute> { entry ->
+                        val daemon = client ?: return@composable
+                        val route = entry.toRoute<ReviewRunRoute>()
+                        RunScreen(
+                            model = viewModel { RunModel(daemon, route.id) },
+                            onBack = { navigation.popBackStack() },
+                        )
+                    }
+                    composable<JiraRoute> {
+                        val daemon = client ?: return@composable
+                        JiraScreen(
+                            model = viewModel { JiraModel(daemon) },
+                            bar = { SectionBar(Section.Jira, onSelect = sections::show) },
+                            onOpen = { account, key -> navigation.navigate(JiraIssueRoute(account, key)) },
+                            onUnpair = unpair,
+                        )
+                    }
+                    composable<JiraIssueRoute> { entry ->
+                        val daemon = client ?: return@composable
+                        val route = entry.toRoute<JiraIssueRoute>()
+                        IssueScreen(
+                            model = viewModel { IssueModel(daemon, route.account, route.key) },
+                            key = route.key,
+                            onBack = { navigation.popBackStack() },
+                        )
+                    }
+                    composable<TaskRoute> { entry ->
+                        val daemon = client ?: return@composable
+                        val route = entry.toRoute<TaskRoute>()
+                        TaskScreen(
+                            title = taskName(route.branch),
+                            terminals = viewModel { TerminalListModel(daemon, task = route.path) },
+                            changes = viewModel { ChangesModel(daemon, task = route.path) },
+                            agents = viewModel { AgentsModel(daemon, task = route.path) },
+                            onBack = { navigation.popBackStack() },
+                            onOpen = enterTerminal,
+                            onUnpair = unpair,
+                        )
+                    }
+                    composable<TerminalRoute> { entry ->
+                        val daemon = client ?: return@composable
+                        val route = entry.toRoute<TerminalRoute>()
+                        TerminalScreen(
+                            model = viewModel { TerminalSessionModel(route.id, route.title, connector = daemon, terminals = daemon) },
+                            preferences = preferences,
+                            onBack = { navigation.popBackStack() },
+                        )
+                    }
                 }
             }
         }

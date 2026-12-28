@@ -36,4 +36,36 @@ describe('the report above a review terminal', () => {
     again.show({ content: 'texto', meta: 'feat/x' })
     expect(again.element.classList.contains('folded')).toBe(true)
   })
+
+  it('deletes the report, once confirmed, and leaves only the terminal', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    const forget = vi.fn(async (_id: string) => {})
+    const report = createTerminalReport(forget)
+    report.show({ content: '# Informe', meta: 'feat/x', runId: 'r-7' })
+    report.element.querySelector<HTMLButtonElement>('.review-terminal-report-delete')!.click()
+    await vi.waitFor(() => expect(forget).toHaveBeenCalledWith('r-7'))
+    await vi.waitFor(() => expect(report.element.querySelector('h1')).toBeNull())
+    expect(report.element.textContent).toContain('Sin informe')
+  })
+
+  it('keeps the report when the deletion is not confirmed', () => {
+    vi.stubGlobal('confirm', vi.fn(() => false))
+    const forget = vi.fn(async (_id: string) => {})
+    const report = createTerminalReport(forget)
+    report.show({ content: '# Informe', meta: 'feat/x', runId: 'r-7' })
+    report.element.querySelector<HTMLButtonElement>('.review-terminal-report-delete')!.click()
+    expect(forget).not.toHaveBeenCalled()
+    expect(report.element.querySelector('h1')?.textContent).toBe('Informe')
+  })
+
+  it('offers deleting only a written report it knows the review of', () => {
+    const report = createTerminalReport(vi.fn(async () => {}))
+    const deleteButton = (): HTMLButtonElement => report.element.querySelector<HTMLButtonElement>('.review-terminal-report-delete')!
+    report.show({ status: 'trabajando', meta: 'feat/x', runId: 'r-7' })
+    expect(deleteButton().classList.contains('hidden')).toBe(true)
+    report.show({ content: '# Informe', meta: 'feat/x' })
+    expect(deleteButton().classList.contains('hidden')).toBe(true)
+    report.show({ content: '# Informe', meta: 'feat/x', runId: 'r-7' })
+    expect(deleteButton().classList.contains('hidden')).toBe(false)
+  })
 })

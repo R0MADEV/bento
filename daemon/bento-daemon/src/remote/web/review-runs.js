@@ -47,17 +47,30 @@ const ACTION_BUTTON={
 function terminalButtons(run){
   const terminals=run.terminals||[];
   if(terminals.length<2)return '';
+  const id=esc(JSON.stringify(run.id));
   return terminals.map((terminal,index)=>'<button class="rv-run-act rv-run-term" onclick="event.stopPropagation();openReviewTerminal('
-    +esc(JSON.stringify(terminal))+')">Terminal '+(index+1)+'</button>').join('');
+    +esc(JSON.stringify(terminal))+','+id+')">Terminal '+(index+1)+'</button>').join('');
 }
 
-// A live review in terminals is where its agents are; any other, its report.
+// A review in terminals whose agent is still there (running, or waiting on
+// the person once done) opens there, its report on top; any other shows
+// its report here.
 function tapRun(id){
   const run=reviewRuns.find(r=>r.id===id);
   const terminals=(run&&run.terminals)||[];
-  const isAtWork=Boolean(run)&&isLiveRun(run)&&terminals.length>0;
-  if(isAtWork){openReviewTerminal(terminals[0]);return}
+  const hasItsAgent=Boolean(run)&&(isLiveRun(run)||Boolean(run.activity));
+  if(hasItsAgent&&terminals.length>0){openReviewTerminal(terminals[0],id);return}
   followRun(id);
+}
+
+// As the desktop sums them up: finished of all, and those running.
+function runsSummary(runs){
+  let done=0,live=0;
+  for(const run of runs){
+    if(run.state==='done')done++;
+    if(isLiveRun(run))live++;
+  }
+  return 'Terminadas '+done+'/'+runs.length+' · En curso '+live;
 }
 
 // What its agent's terminal is doing, as the core reads it.
@@ -104,6 +117,8 @@ function renderRuns(){
   if(!list)return;
   list.style.display=reviewGroups.length?'flex':'none';
   list.innerHTML=reviewGroups.map(groupHtml).join('');
+  const summary=document.getElementById('rv-summary');
+  if(summary)summary.textContent=runsSummary(reviewRuns);
   const selected=reviewRuns.find(run=>run.id===selectedRunId);
   document.getElementById('rv-stop').style.display=selected&&isLiveRun(selected)?'block':'none';
 }
@@ -188,12 +203,14 @@ async function stopReview(){
   if(selectedRunId)await cancelRun(selectedRunId);
 }
 
-// Opens a review's terminal (`terminal.js`), coming back to the reviews.
-function openReviewTerminal(id){
+// Opens a review's terminal (`terminal.js`), its report above it
+// (`review-report.js`), coming back to the reviews.
+function openReviewTerminal(id,runId){
   backToReview=true;
   document.getElementById('page-review').style.display='none';
   watchRuns(false);
   attach(id,'Review');
+  if(runId)showReviewReport(runId);
 }
 
 // What the daemon answered: the review, and for one in terminals where it
@@ -211,7 +228,7 @@ async function launched(res){
   followRun(started.run_id);
   await pollRuns();
   const terminals=started.terminals||[];
-  if(terminals.length)openReviewTerminal(terminals[0]);
+  if(terminals.length)openReviewTerminal(terminals[0],started.run_id);
 }
 
 async function relaunchRun(id){

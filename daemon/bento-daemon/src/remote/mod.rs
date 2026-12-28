@@ -271,6 +271,7 @@ pub(super) fn router(state: Arc<RemoteState>) -> Router {
             .route("/api/review/runs/cancel", post(review::review_runs_http::cancel_handler))
             .route("/api/review/runs/relaunch", post(review::review_runs_http::relaunch_handler))
             .route("/api/review/runs/dismiss", post(review::review_runs_http::dismiss_handler))
+            .route("/api/review/runs/report", delete(review::review_runs_http::forget_report_handler))
         .route("/api/review/context", get(get_context_handler))
         .route("/api/review/viewed", get(get_viewed_handler))
         .route("/api/review/viewed", axum::routing::put(set_viewed_handler))

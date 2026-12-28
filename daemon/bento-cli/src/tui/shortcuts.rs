@@ -122,11 +122,17 @@ const REVIEW: Sheet = &[
             ("a", n_("preguntar a la review")),
             ("h", n_("historial de reviews")),
             ("w", n_("mostrar u ocultar el informe")),
+            ("S", n_("ajustes del agente: agente, base y comparar")),
+            ("D", n_("borrar el informe, tras confirmar")),
             ("g G t", n_("agente, secundario y terciario")),
             ("x", n_("comparar agentes")),
             (n_("u o F5"), n_("actualizar")),
             ("U", n_("auto-actualizar")),
         ],
+    ),
+    (
+        n_("Terminal de la review"),
+        &[("t", n_("entrar en la terminal del agente")), ("w", n_("plegar el informe sobre la terminal")), ("F12", n_("volver de la terminal"))],
     ),
     (n_("Con un PR abierto"), &[("P", n_("ver su review o su descripción")), ("a", n_("comentar en el PR")), ("y", n_("aprobar")), ("X", n_("pedir cambios")), ("m", n_("comentar la review"))]),
     (n_("General"), &[("Tab ⇧Tab", n_("cambiar de pestaña")), (n_("? o Esc"), n_("cerrar esta ayuda")), ("q", n_("salir"))]),
@@ -221,6 +227,15 @@ mod tests {
     #[test]
     fn the_sheet_of_the_review_says_how_to_reach_and_handle_its_reviews() {
         for (key, does) in [("i", "reviews en marcha"), ("↵", "su terminal"), ("t", "hablar con el agente"), ("d", "parar la que corre"), ("r", "relanzar")] {
+            assert!(says(Place::Review, key, does), "{key} {does}");
+        }
+    }
+
+    /// A review in a terminal, as on the desktop: its settings folded, its
+    /// report above its agent, the report deletable.
+    #[test]
+    fn the_sheet_of_the_review_has_its_terminal_its_report_and_its_settings() {
+        for (key, does) in [("S", "ajustes del agente"), ("D", "borrar el informe"), ("w", "plegar el informe"), ("F12", "volver de la terminal")] {
             assert!(says(Place::Review, key, does), "{key} {does}");
         }
     }

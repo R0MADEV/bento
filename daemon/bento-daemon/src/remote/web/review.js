@@ -291,6 +291,7 @@ function onProjectChange(){
   leaveRunningWork();
   if(typeof forgetRuns==='function')forgetRuns();
   loadBranches(dir);
+  if(typeof loadTargets==='function')void loadTargets(dir);
   // What to compare against is the daemon's to say, as for every client.
   void fetch('/api/review/base'+q+'&cwd='+encodeURIComponent(dir))
     .then(res=>res.ok?res.json():null)

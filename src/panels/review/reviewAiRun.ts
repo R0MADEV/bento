@@ -254,7 +254,7 @@ export function buildReviewAiRun(dom: ReviewAiRunDom, state: ReviewAiRunState): 
       const sessionAgent = followUpSession.sessionAgent as AgentType | null
       const meta = `${reviewBranch} · ${reviewCommit.slice(0, 7)}`
       if (inTerminal) {
-        state.showTerminalReport?.({ content, meta })
+        state.showTerminalReport?.({ content, meta, runId: run.id })
         return
       }
       reviewDrawerMeta.textContent = meta

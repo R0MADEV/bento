@@ -27,7 +27,8 @@ import { createTerminalProfileControls } from './profileControls'
 import { takeRequestedProfile } from '../../core/terminal/profiles'
 import { askAi } from '../../ui/askAi'
 import type { PanelApi } from '../registry'
-import { correctPointerForZoom } from './zoomedPointer'
+import { createTerminalFont } from './terminalFontZoom'
+import { ZOOM_CHANGE } from '../../ui/helpers/zoom'
 import { copyOnSelect, pasteDroppedPaths } from './terminalClipboard'
 import 'xterm/css/xterm.css'
 
@@ -162,12 +163,14 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
 
   fitAddon.fit()
 
-  const BASE_FONT_SIZE = 13
-  const MIN_FONT_SIZE = 8
-  const MAX_FONT_SIZE = 32
-
+  // The size chosen here, grown by the zoom of the region it sits in.
+  const font = createTerminalFont(root, 13)
+  const showFont = () => {
+    const px = font.shown()
+    if (term.options.fontSize !== px) term.options.fontSize = px
+  }
   const setFontSize = (size: number) => {
-    term.options.fontSize = Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, size))
+    font.choose(size)
     fit()
   }
 
@@ -181,7 +184,7 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     getSettings: () => ({
       shell: currentShell,
       theme: localTheme,
-      fontSize: term.options.fontSize ?? BASE_FONT_SIZE,
+      fontSize: font.chosen(),
       fontFamily: term.options.fontFamily,
     }),
     // The shell can only change on open, so applying a profile here
@@ -362,18 +365,9 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
       cycleLocalTheme()
       return false
     }
-    if (mod && (e.key === '=' || e.key === '+')) {
-      setFontSize((term.options.fontSize ?? BASE_FONT_SIZE) + 1)
-      return false
-    }
-    if (mod && e.key === '-') {
-      setFontSize((term.options.fontSize ?? BASE_FONT_SIZE) - 1)
-      return false
-    }
-    if (mod && e.key === '0') {
-      setFontSize(BASE_FONT_SIZE)
-      return false
-    }
+    // Cmd + / - / 0 zoom the whole panel (the workspace's panel zoom): the
+    // terminal only keeps them from being typed.
+    if (mod && ['=', '+', '-', '0'].includes(e.key)) return false
     if (mod && e.key === 'k') {
       term.clear()
       return false
@@ -386,11 +380,12 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     if (!e.metaKey && !e.ctrlKey) return
     e.preventDefault()
     const delta = e.deltaY < 0 ? 1 : -1
-    setFontSize((term.options.fontSize ?? BASE_FONT_SIZE) + delta)
+    setFontSize(font.chosen() + delta)
   }, { passive: false, capture: true })
 
   root.addEventListener('click', () => { term.focus(); claimSize() })
-  const stopZoomPointerFix = correctPointerForZoom(root)
+  const onZoomChange = () => fit()
+  document.addEventListener(ZOOM_CHANGE, onZoomChange)
   setTimeout(() => term.focus(), 100)
 
   // Output written while hidden makes xterm 5.3 size its scroll area with a 0px
@@ -438,6 +433,7 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
       // 0-row SIGWINCH to the PTY, crashing TUI processes like OpenCode.
       if (root.offsetWidth === 0 && root.offsetHeight === 0) { wasHidden = true; return }
       if (wasHidden) { wasHidden = false; resyncViewport() }
+      showFont()
       const fitting = fitAddon.proposeDimensions()
       const fits = fitting !== undefined && fitting.rows > 0 && fitting.cols > 0
       if (!fits) return
@@ -462,7 +458,7 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     if (panelId && lastCwd) try { localStorage.setItem(CWD_KEY(panelId), lastCwd) } catch { /* storage full */ }
     observer.disconnect()
     listeners.close()
-    stopZoomPointerFix()
+    document.removeEventListener(ZOOM_CHANGE, onZoomChange)
     unsubscribeTheme()
     root.removeEventListener('focusin', onRootFocus)
     stopActivity()

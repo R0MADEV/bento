@@ -59,6 +59,7 @@ pub(crate) fn title(review: &ReviewState) -> String {
     match review.sidebar_tab {
         SidebarTab::Projects if review.browsing_folders => t("ABRIR REPO").to_string(),
         SidebarTab::Projects => t("PROYECTOS").to_string(),
+        SidebarTab::Reviews => "REVIEWS".to_string(),
         _ => crate::tui::tasks::project_name(&review.cwd).to_uppercase(),
     }
 }
@@ -84,6 +85,15 @@ pub(crate) fn footer(review: &ReviewState, width: u16) -> Vec<Line<'static>> {
     let reviewed = tf("{done}/{total} revisados", &[("done", &review.reviewed.len()), ("total", &review.files.len())]);
     let mut lines = buttons(&foot_icons(), |_| false, width);
     lines.push(Line::from(Span::styled(reviewed, DIM)));
+    // As the desktop's foot: the project, what a new review would be of
+    // (★ launches it), and how the reviews go.
+    let target = review.branch.clone().unwrap_or_else(|| t("cambios sin commitear").to_string());
+    lines.push(Line::raw(""));
+    lines.push(Line::from(vec![Span::raw(format!("📁 {}", crate::tui::tasks::project_name(&review.cwd))), Span::styled("  (o)", DIM)]));
+    lines.push(Line::from(vec![Span::raw(format!("◎ {target}")), Span::styled("  (b/p) · ★ r", DIM)]));
+    let (done, total, live) = super::run_groups::summary(&review.runs);
+    lines.push(Line::styled(tf("TERMINADAS {done}/{total}", &[("done", &done), ("total", &total)]), DIM));
+    lines.push(Line::styled(tf("EN CURSO {live}", &[("live", &live)]), DIM));
     lines
 }
 
@@ -114,6 +124,11 @@ fn rows(review: &ReviewState, width: u16) -> Vec<(Line<'static>, Hit)> {
     let auto = review.auto_refresh;
     let lines = buttons(&icons, |key| auto && key == KeyCode::Char('U'), width);
     let mut rows: Vec<_> = lines.into_iter().map(|line| (line, Hit::Icons(icons.clone()))).collect();
+    // One line, like the desktop's ⚙, until asked for: the rail is the reviews'.
+    if !review.settings_open {
+        rows.push((settings_line(review), Hit::Key(KeyCode::Char('S'))));
+        return with_lists(review, rows, width);
+    }
     rows.push((Line::from(Span::styled(agents_badge(review), Style::new().add_modifier(Modifier::BOLD))), Hit::Nothing));
     rows.push((labelled(t("Base: "), review.base.clone(), ""), Hit::Key(KeyCode::Char('b'))));
     rows.push((labelled(t("Agente: "), agent_label(&review.agent), " ▾"), Hit::Key(KeyCode::Char('g'))));
@@ -124,6 +139,25 @@ fn rows(review: &ReviewState, width: u16) -> Vec<(Line<'static>, Hit)> {
     let pass = |agent: &Option<String>| agent.as_deref().map_or(t("Ninguno").to_string(), agent_label);
     rows.push((Line::styled(tf("  Secundario: {agent}", &[("agent", &pass(&review.secondary))]), extra), Hit::Key(KeyCode::Char('G'))));
     rows.push((Line::styled(tf("  Terciario: {agent}", &[("agent", &pass(&review.tertiary))]), extra), Hit::Key(KeyCode::Char('t'))));
+    with_lists(review, rows, width)
+}
+
+/// The agents and the base, folded into one line that opens them (`S`).
+fn settings_line(review: &ReviewState) -> Line<'static> {
+    let mut names: Vec<String> = Vec::new();
+    for agent in review.run_agents() {
+        names.push(agent_label(agent));
+    }
+    Line::from(vec![
+        Span::raw("⚙ "),
+        Span::styled(names.join(" + "), Style::new().add_modifier(Modifier::BOLD)),
+        Span::styled(tf(" · base {base}", &[("base", &review.base)]), DIM),
+    ])
+}
+
+/// What follows the settings: the lists' tabs, the filter, what is loading
+/// and what went wrong.
+fn with_lists(review: &ReviewState, mut rows: Vec<(Line<'static>, Hit)>, width: u16) -> Vec<(Line<'static>, Hit)> {
     rows.push((Line::raw(""), Hit::Nothing));
     rows.push((tabs_line(review), Hit::Tabs));
     let filter = match review.search.is_empty() {
@@ -280,7 +314,43 @@ mod tests {
     const WIDTH: u16 = 22;
 
     fn state() -> ReviewState {
-        ReviewState::new("/x/ivozprovider".to_string())
+        let mut review = ReviewState::new("/x/ivozprovider".to_string());
+        // Most of these are about the settings, shown whole.
+        review.settings_open = true;
+        review
+    }
+
+    /// The rail is for the reviews, as on the desktop: the agent's settings
+    /// are one line until asked for, like the desktop's ⚙.
+    #[test]
+    fn the_rail_is_titled_reviews_while_it_shows_them() {
+        let mut review = ReviewState::new("/x/ivozprovider".to_string());
+        review.sidebar_tab = SidebarTab::Reviews;
+        assert_eq!(title(&review), "REVIEWS");
+    }
+
+    #[test]
+    fn the_agent_settings_fold_into_one_line_until_asked_for() {
+        let mut review = ReviewState::new("/x/ivozprovider".to_string());
+        let lines = text(&header(&review, WIDTH));
+        let folded = lines.iter().position(|line| line.starts_with("⚙")).expect("the settings' line");
+        assert!(lines[folded].contains("Claude"), "{}", lines[folded]);
+        assert!(!lines.iter().any(|line| line.contains("Secundario")));
+        assert_eq!(key_at(&review, folded, 1, WIDTH), Some(KeyCode::Char('S')));
+        review.settings_open = true;
+        assert!(text(&header(&review, WIDTH)).iter().any(|line| line.contains("Secundario")));
+    }
+
+    /// Like the desktop's foot: the project, what a new review is of, and
+    /// how the reviews go.
+    #[test]
+    fn the_rail_foot_says_the_project_what_to_review_and_how_the_reviews_go() {
+        let review = ReviewState::new("/x/ivozprovider".to_string());
+        let foot = text(&footer(&review, WIDTH)).join("\n");
+        assert!(foot.contains("ivozprovider"), "{foot}");
+        assert!(foot.contains("cambios sin commitear"), "{foot}");
+        assert!(foot.contains("TERMINADAS 0/0"), "{foot}");
+        assert!(foot.contains("EN CURSO 0"), "{foot}");
     }
 
     fn text(lines: &[Line]) -> Vec<String> {

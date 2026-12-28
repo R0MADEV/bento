@@ -87,6 +87,8 @@ impl ReviewState {
         // A conversation is read from its last answer, a report from its top.
         let has_conversation = bento_review::checkpoints::has_conversation(&self.output);
         self.scroll = if has_conversation { crate::tui::drawer::FOLLOW } else { 0 };
+        // A saved review is read in the drawer, not over a terminal.
+        self.leave_terminal();
         // What was being followed is no longer what is shown: its lines
         // went on landing in this review's report.
         if let Some(task) = self.stream_task.take() {

@@ -345,6 +345,23 @@ impl Registry {
         true
     }
 
+    /// Drops review `id`'s report from what it replays: the person deleted it.
+    pub(crate) fn forget_document(&mut self, id: &str) -> bool {
+        let Some(run) = self.find_mut(id) else { return false };
+        let mut kept = VecDeque::new();
+        let mut bytes = 0;
+        for line in run.lines.drain(..) {
+            if line.starts_with("[DOCUMENT]") {
+                continue;
+            }
+            bytes += line.len();
+            kept.push_back(line);
+        }
+        run.lines = kept;
+        run.bytes = bytes;
+        true
+    }
+
     /// Takes a finished one off the list. A live one has to be cancelled first.
     pub(crate) fn dismiss(&mut self, id: &str) -> bool {
         let Some(index) = self.runs.iter().position(|run| run.info.id == id) else { return false };
@@ -546,6 +563,17 @@ mod tests {
         let list = registry.list(None);
         assert!(list.iter().any(|info| info.id == live));
         assert_eq!(list.len(), KEPT_FINISHED + 2, "the finished ones kept, the live one and the newest");
+    }
+
+    #[test]
+    fn a_deleted_report_is_no_longer_replayed() {
+        let mut registry = Registry::default();
+        let id = registry.start(spec("feat/a", "claude"), "1".into(), 1).id;
+        registry.record(&id, "[RUN:1]".into());
+        registry.record(&id, "[DOCUMENT]\n# Informe".into());
+        registry.finish(&id, RunState::Done, 2);
+        assert!(registry.forget_document(&id));
+        assert_eq!(registry.follow(&id).unwrap().replay, ["[RUN:1]"]);
     }
 
     #[test]

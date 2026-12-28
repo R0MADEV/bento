@@ -18,3 +18,11 @@ input.field:focus,select.field:focus{border-color:var(--a)}
 .field-label{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:4px}
 .spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(0,0,0,.3);border-top-color:#07070f;border-radius:50%;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── Text size per section (text-size.js) ── */
+/* Only the content is zoomed; the section keeps its box. */
+[data-text-section] > * { zoom: var(--section-font-scale, 1); }
+.ts-ctl{display:inline-flex;gap:2px;flex-shrink:0}
+.ts-ctl button{min-width:26px;height:24px;padding:0 5px;background:var(--s2);border:1px solid var(--b);border-radius:6px;color:var(--fg);font-size:11px;font-weight:700;cursor:pointer}
+.ts-ctl button:active{background:var(--b)}
+.ts-row{display:flex;justify-content:flex-end;padding:6px 12px 0;flex-shrink:0}

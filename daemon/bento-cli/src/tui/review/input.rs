@@ -36,6 +36,11 @@ impl ReviewState {
         if key.kind != KeyEventKind::Press {
             return false;
         }
+        // Deleting a report waits for its y/n, and only that.
+        if self.pending_forget.is_some() {
+            self.answer_forget(key.code == KeyCode::Char('y'));
+            return false;
+        }
         if self.input_purpose.is_some() {
             self.handle_text_input(key.code).await;
             return false;
@@ -84,7 +89,12 @@ impl ReviewState {
             // key. F3 is the same key that searches in the terminals tab.
             KeyCode::F(3) | KeyCode::Char('/') => { self.start_search(); false }
             KeyCode::Char('x') => { self.compare = !self.compare; false }
+            // A review in a terminal folds its report, not the column.
+            KeyCode::Char('w') if self.shown_terminal.is_some() => { self.fold_report(); false }
             KeyCode::Char('w') => { self.toggle_drawer(); false }
+            // The agent's settings, one line until asked for, like the desktop's ⚙.
+            KeyCode::Char('S') => { self.settings_open = !self.settings_open; false }
+            KeyCode::Char('D') => { self.ask_to_forget_report(); false }
             // To the next and previous comment, like the desktop's arrows:
             // in a large PR you can't find them by hand.
             KeyCode::Char('.') => { self.jump_to_comment(true).await; false }

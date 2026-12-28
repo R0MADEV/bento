@@ -1,0 +1,120 @@
+// @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { makeLocalStorage } from '../../helpers/localStorage'
+import { markZoomRegion, trackZoomRegions, ZOOM_CHANGE } from '../../../src/ui/helpers/zoomRegions'
+import { zoomOf } from '../../../src/ui/helpers/zoom'
+
+const press = (key: string, target: EventTarget = document): KeyboardEvent => {
+  const e = new KeyboardEvent('keydown', { key, metaKey: true, cancelable: true, bubbles: true })
+  target.dispatchEvent(e)
+  return e
+}
+
+function reviewLike(): { sidebar: HTMLElement; center: HTMLElement; dock: HTMLElement; wrapper: HTMLElement } {
+  const wrapper = document.createElement('div')
+  const body = wrapper.appendChild(document.createElement('div'))
+  const sidebar = body.appendChild(document.createElement('div'))
+  const center = body.appendChild(document.createElement('div'))
+  const dock = body.appendChild(document.createElement('div'))
+  for (const el of [sidebar, center, dock]) el.appendChild(document.createElement('div'))
+  markZoomRegion(wrapper, 'review')
+  markZoomRegion(sidebar, 'review.sidebar')
+  markZoomRegion(center, 'review.center')
+  markZoomRegion(dock, 'review.dock')
+  document.body.appendChild(wrapper)
+  return { sidebar, center, dock, wrapper }
+}
+
+describe('each region of a view zooms on its own', () => {
+  let stop: () => void
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', makeLocalStorage())
+    document.body.innerHTML = ''
+    stop = trackZoomRegions(document)
+  })
+  afterEach(() => stop())
+
+  it('zooms only the region the focus is in', () => {
+    const { sidebar, center, dock } = reviewLike()
+    const input = sidebar.firstElementChild!.appendChild(document.createElement('input'))
+    input.focus()
+    const e = press('=', input)
+    expect(e.defaultPrevented).toBe(true)
+    expect(zoomOf(input)).toBeCloseTo(1.1)
+    expect(zoomOf(center.firstElementChild)).toBe(1)
+    expect(zoomOf(dock.firstElementChild)).toBe(1)
+    expect(localStorage.getItem('bento.zoom.region.review.sidebar')).toBe('1.1')
+  })
+
+  it('without focus, zooms the region last clicked', () => {
+    const { sidebar, dock } = reviewLike()
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    dock.firstElementChild!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    press('-')
+    expect(zoomOf(dock.firstElementChild)).toBeCloseTo(0.9)
+    expect(zoomOf(sidebar.firstElementChild)).toBe(1)
+    press('0')
+    expect(zoomOf(dock.firstElementChild)).toBe(1)
+    expect(localStorage.getItem('bento.zoom.region.review.dock')).toBeNull()
+  })
+
+  it('leaves the region box alone: only the vars its content reads change', () => {
+    const { center } = reviewLike()
+    center.firstElementChild!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    press('=')
+    expect(center.style.getPropertyValue('--region-zoom')).toBe('1.1')
+    expect(Number(center.style.getPropertyValue('--region-unzoom'))).toBeCloseTo(1 / 1.1)
+    expect(center.style.width).toBe('')
+    expect(center.style.height).toBe('')
+    expect(center.style.transform).toBe('')
+    expect(center.hasAttribute('data-zoomed')).toBe(true)
+  })
+
+  it('does not zoom a view made of columns as a whole', () => {
+    const { wrapper } = reviewLike()
+    wrapper.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    const e = press('=')
+    expect(e.defaultPrevented).toBe(false)
+    expect(zoomOf(wrapper)).toBe(1)
+  })
+
+  it('a panel without columns is one region', () => {
+    const wrapper = document.body.appendChild(document.createElement('div'))
+    const content = wrapper.appendChild(document.createElement('div'))
+    markZoomRegion(wrapper, 'agents')
+    content.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    press('=')
+    expect(zoomOf(content)).toBeCloseTo(1.1)
+  })
+
+  it('starts at the zoom it remembers and tells terminals it changed', () => {
+    localStorage.setItem('bento.zoom.region.terminal', '1.3')
+    const wrapper = document.body.appendChild(document.createElement('div'))
+    markZoomRegion(wrapper, 'terminal')
+    expect(zoomOf(wrapper)).toBeCloseTo(1.3)
+    const heard = vi.fn()
+    document.addEventListener(ZOOM_CHANGE, heard)
+    wrapper.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    press('=')
+    document.removeEventListener(ZOOM_CHANGE, heard)
+    expect(heard).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores keys outside any region and without Cmd', () => {
+    reviewLike()
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(press('=').defaultPrevented).toBe(false)
+  })
+})
+
+describe('the zoom scales a region content, not its box', () => {
+  const css = readFileSync('src/styles.css', 'utf8')
+  it('zooms the children of a region and keeps terminals at their own scale', () => {
+    expect(css).toMatch(/\[data-zoom-region\]\s*>\s*\*\s*\{[^}]*zoom:\s*var\(--region-zoom,\s*1\)/)
+    expect(css).toMatch(/\[data-zoom-region\][^{]*\.xterm\s*\{[^}]*zoom:\s*var\(--region-unzoom,\s*1\)/)
+    expect(css).toMatch(/\[data-zoom-region\]\s*>\s*\.xterm\s*\{\s*zoom:\s*1;/)
+    expect(css).toMatch(/\[data-zoom-region\]\[data-zoomed\]\s*\{[^}]*overflow:\s*auto/)
+    expect(css).not.toMatch(/panel-zoom-host/)
+  })
+})

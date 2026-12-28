@@ -23,7 +23,8 @@ import { TauriWorkspaceStateRepository } from './adapters/TauriWorkspaceStateRep
 import { createSessionManager } from './app/createSessionManager'
 import { createAiChat } from './ui/aiChat'
 import { getThemeName, applyAppTheme } from './panels/terminal/themePreference'
-import { getUiZoom } from './ui/helpers/zoom'
+import { forgetGlobalZoom } from './core/workspace/panelZoom'
+import { trackZoomRegions } from './ui/helpers/zoomRegions'
 import { isMac } from './ui/helpers/platform'
 import { invoke } from '@tauri-apps/api/core'
 import { setBackend, tauriBackend } from './core/transport'
@@ -58,26 +59,10 @@ for (const key of Object.keys(localStorage)) {
 // Tint the whole UI with the saved theme on startup
 applyAppTheme(getThemeName())
 
-// Global UI zoom: Cmd/Ctrl + / - / 0
-const ZOOM_KEY = 'bento.zoom'
-const ZOOM_STEP = 0.1
-const clampZoom = (z: number): number => Math.max(0.5, Math.min(4, Math.round(z * 10) / 10))
-const applyZoom = (z: number): void => {
-  const v = clampZoom(z)
-  document.documentElement.style.setProperty('--bento-zoom', String(v))
-  localStorage.setItem(ZOOM_KEY, String(v))
-  window.dispatchEvent(new CustomEvent('bento:zoom-change'))
-}
-const savedZoom = parseFloat(localStorage.getItem(ZOOM_KEY) ?? '1')
-if (savedZoom !== 1) applyZoom(savedZoom)
-
-document.addEventListener('keydown', e => {
-  if (!e.metaKey && !e.ctrlKey) return
-  const current = getUiZoom()
-  if (e.key === '=' || e.key === '+') { e.preventDefault(); applyZoom(current + ZOOM_STEP) }
-  else if (e.key === '-') { e.preventDefault(); applyZoom(current - ZOOM_STEP) }
-  else if (e.key === '0') { e.preventDefault(); applyZoom(1) }
-})
+// Each region zooms on its own (`zoomRegions`): the zooms that were the
+// whole app's or a whole panel's are dropped.
+forgetGlobalZoom()
+trackZoomRegions(document)
 
 // On macOS the title bar is an overlay: leave room for the traffic lights
 if (isMac) {

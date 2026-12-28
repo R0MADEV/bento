@@ -102,16 +102,6 @@ impl Panel {
 
     /// → from the code: into the task's terminal, or a word on how to open
     /// one when it has none.
-    /// Picks task `task` and, in its dock, terminal `pty`, gone into. The task
-    /// may be new: the list is read again and lands on it.
-    pub(in crate::tui) async fn want_terminal(&mut self, task: &str, pty: &str) {
-        let Some(tasks) = &mut self.tasks else { return };
-        tasks.wanted = Some(task.to_string());
-        tasks.dock.wanted = Some(pty.to_string());
-        tasks.focus_changes = false;
-        self.refresh(true).await;
-    }
-
     pub(super) fn focus_dock(&mut self) {
         let Some(tasks) = &mut self.tasks else { return };
         if !tasks.dock.focus() {

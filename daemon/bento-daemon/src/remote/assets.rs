@@ -26,7 +26,10 @@ const REVIEW_ASK_JS: &str = include_str!("web/review-ask.js");
 const REVIEW_RUN_JS: &str = include_str!("web/review-run.js");
 const REVIEW_RUNS_JS: &str = include_str!("web/review-runs.js");
 const REVIEW_PR_JS: &str = include_str!("web/review-pr.js");
+const REVIEW_REPORT_JS: &str = include_str!("web/review-report.js");
+const REVIEW_TARGETS_JS: &str = include_str!("web/review-targets.js");
 const FRAMES_JS: &str = include_str!("web/frames.js");
+const TEXT_SIZE_JS: &str = include_str!("web/text-size.js");
 // xterm, served from here: from a CDN a phone without internet (on the same
 // Wi-Fi as the Mac) had no terminal at all. The versions the desktop uses.
 const XTERM_JS: &str = include_str!("web/vendor/xterm.js");
@@ -45,7 +48,7 @@ fn agents_js() -> &'static str {
 }
 
 /// Every asset the page loads, by the path it is asked for.
-const ASSET_PATHS: [&str; 16] = [
+const ASSET_PATHS: [&str; 19] = [
     "/shared.css",
     "/terminal.css",
     "/review.css",
@@ -56,8 +59,11 @@ const ASSET_PATHS: [&str; 16] = [
     "/review-run.js",
     "/review-runs.js",
     "/review-pr.js",
+    "/review-report.js",
+    "/review-targets.js",
     "/agents.js",
     "/frames.js",
+    "/text-size.js",
     "/vendor/xterm.js",
     "/vendor/xterm.css",
     "/vendor/xterm-addon-fit.js",
@@ -77,8 +83,11 @@ fn asset_of(path: &str) -> Option<(&'static str, &'static str)> {
         "/review-run.js" => ("text/javascript", REVIEW_RUN_JS),
         "/review-runs.js" => ("text/javascript", REVIEW_RUNS_JS),
         "/review-pr.js" => ("text/javascript", REVIEW_PR_JS),
+        "/review-report.js" => ("text/javascript", REVIEW_REPORT_JS),
+        "/review-targets.js" => ("text/javascript", REVIEW_TARGETS_JS),
         "/agents.js" => ("text/javascript", agents_js()),
         "/frames.js" => ("text/javascript", FRAMES_JS),
+        "/text-size.js" => ("text/javascript", TEXT_SIZE_JS),
         "/vendor/xterm.js" => ("text/javascript", XTERM_JS),
         "/vendor/xterm.css" => ("text/css", XTERM_CSS),
         "/vendor/xterm-addon-fit.js" => ("text/javascript", XTERM_FIT_JS),
@@ -241,8 +250,11 @@ mod tests {
         assert!(MOBILE_HTML.contains(r#"src="/review.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-run.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-runs.js""#));
+        assert!(MOBILE_HTML.contains(r#"src="/review-report.js""#));
+        assert!(MOBILE_HTML.contains(r#"src="/review-targets.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-pr.js""#));
         assert!(MOBILE_HTML.contains(r#"src="/review-ask.js""#));
+        assert!(MOBILE_HTML.contains(r#"src="/text-size.js""#));
         assert!(!MOBILE_HTML.contains("<style>"));
         assert!(!MOBILE_HTML.contains("function switchTab"));
     }
@@ -330,6 +342,12 @@ mod tests {
         assert!(REVIEW_RUNS_JS.contains("function startReview"));
         assert!(REVIEW_RUNS_JS.contains("function followRun"));
         assert!(REVIEW_PR_JS.contains("function loadPRs"));
+        let report = asset_of("/review-report.js").map(|(_, body)| body).unwrap_or_default();
+        assert!(report.contains("function showReviewReport"));
+        let targets = asset_of("/review-targets.js").map(|(_, body)| body).unwrap_or_default();
+        assert!(targets.contains("function loadTargets"));
+        let text_size = asset_of("/text-size.js").map(|(_, body)| body).unwrap_or_default();
+        assert!(text_size.contains("function mountTextSizes"));
         assert!(REVIEW_ASK_JS.contains("function sendAsk"));
         assert!(REVIEW_JS.contains("function renderReviewHistory"));
         assert!(SHARED_CSS.contains("#tabbar"));

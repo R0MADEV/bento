@@ -11,7 +11,7 @@ use crate::review_runs::{self, Follow, Spec, Started};
 
 /// The commands this file answers; the rest of `review.*` is `review.rs`'s.
 pub(crate) fn handles(cmd: &str) -> bool {
-    matches!(cmd, "review.start" | "review.runs" | "review.groups" | "review.follow" | "review.cancel" | "review.relaunch" | "review.dismiss" | "review.runs_subscribe")
+    matches!(cmd, "review.start" | "review.runs" | "review.groups" | "review.forget_report" | "review.follow" | "review.cancel" | "review.relaunch" | "review.dismiss" | "review.runs_subscribe")
 }
 
 /// Those that keep sending after the answer, and so live with the connection.
@@ -59,6 +59,7 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String), out: &m
         },
         ("review.cancel", _, Some(id)) => answer(req, send, review_runs::cancel(id), Value::Null),
         ("review.dismiss", _, Some(id)) => answer(req, send, review_runs::dismiss(id), Value::Null),
+        ("review.forget_report", _, Some(id)) => answer(req, send, review_runs::forget_report(id), Value::Null),
         ("review.relaunch", _, Some(id)) => match review_runs::relaunch(id) {
             Some(again) => send(ok(&req.id, started(&again))),
             None => send(fail(&req.id, "no such review".into())),

@@ -14,6 +14,7 @@ import { load } from './tasksLifecycle'
 import { createTerminalDock } from './tasksTerminalDock'
 import { forgetTaskHub } from '../agents/taskHubs'
 import { followTaskAgents } from './taskAgents'
+import { markZoomRegion } from '../../ui/helpers/zoomRegions'
 
 // A task's mini-sidebar dot: an agent running in it wins over pending changes.
 function worktreeDot(hasRunning: boolean, changes: number): string | undefined {
@@ -177,6 +178,10 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
   detailPane.className = 'tasks-detail'
   const terminalDock = createTerminalDock(ctx, panelId, body)
   body.append(cs.element, cs.resizer, detailPane, terminalDock.resizer, terminalDock.element)
+  // Each column zooms on its own with Cmd + / - / 0.
+  markZoomRegion(cs.element, 'tasks.sidebar')
+  markZoomRegion(detailPane, 'tasks.center')
+  markZoomRegion(terminalDock.element, 'tasks.dock')
   root.append(body)
 
   ctx.root = root

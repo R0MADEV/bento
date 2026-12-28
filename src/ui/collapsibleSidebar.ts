@@ -1,6 +1,7 @@
 import { icon } from './helpers/icons'
 import { createHorizontalResizablePane, type PaneSide } from './resizablePane'
 import { appT } from '../core/i18n'
+import { markSidebarColumns } from './helpers/sidebarZoomRegions'
 
 export interface MiniItem {
   label: string           // tooltip text
@@ -127,6 +128,9 @@ export function createCollapsibleSidebar(opts: CollapsibleSidebarOptions): Colla
       mini.appendChild(wrap)
     }
   }
+
+  // Its column and the ones beside it zoom on their own (Cmd + / - / 0).
+  markSidebarColumns(element, storageKey)
 
   return { element, resizer: resizerHandle.element, actions, list, footer, mini, toggle, setMiniItems }
 }

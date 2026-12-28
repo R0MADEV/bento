@@ -25,6 +25,8 @@ import dev.bento.mobile.resources.review_title
 import dev.bento.mobile.resources.review_waiting
 import dev.bento.mobile.ui.BackButton
 import dev.bento.mobile.ui.ProblemText
+import dev.bento.mobile.ui.ScaledText
+import dev.bento.mobile.ui.TextSizeButtons
 import dev.bento.mobile.ui.markdown
 import org.jetbrains.compose.resources.stringResource
 
@@ -43,19 +45,24 @@ fun RunScreen(model: RunModel, onBack: () -> Unit) {
             TopAppBar(
                 navigationIcon = { BackButton(onBack) },
                 title = { Text(run?.let { reviewedText(it.branch) } ?: stringResource(Res.string.review_title), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = { if (isLive) TextButton(onClick = model::cancel) { Text(stringResource(Res.string.review_stop)) } },
+                actions = {
+                    TextSizeButtons("review.report")
+                    if (isLive) TextButton(onClick = model::cancel) { Text(stringResource(Res.string.review_stop)) }
+                },
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            if (isLive) LinearProgressIndicator(Modifier.padding(bottom = 8.dp))
-            run?.let { Text("${progressText(it.progress)} · ${agentsText(it)}", style = MaterialTheme.typography.labelMedium) }
-            view.tool?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            view.problem?.let { ProblemText(it) }
-            for (error in view.errors) Text(error, color = MaterialTheme.colorScheme.error)
-            val waiting = view.text.isBlank() && isLive
-            if (waiting) Text(stringResource(Res.string.review_waiting), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(markdown(view.text), style = MaterialTheme.typography.bodyMedium)
+        ScaledText("review.report") {
+            Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                if (isLive) LinearProgressIndicator(Modifier.padding(bottom = 8.dp))
+                run?.let { Text("${progressText(it.progress)} · ${agentsText(it)}", style = MaterialTheme.typography.labelMedium) }
+                view.tool?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                view.problem?.let { ProblemText(it) }
+                for (error in view.errors) Text(error, color = MaterialTheme.colorScheme.error)
+                val waiting = view.text.isBlank() && isLive
+                if (waiting) Text(stringResource(Res.string.review_waiting), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(markdown(view.text), style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }

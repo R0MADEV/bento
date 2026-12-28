@@ -106,6 +106,9 @@ fn draw_browse(frame: &mut ratatui::Frame, area: Rect, review: &ReviewState, sid
             empty_message: t("Sin reviews guardadas."),
         }
         .render(frame, cols[2]);
+    } else if drawer_width > 0 && review.shown_terminal.is_some() {
+        // A review in a terminal: its report on top, its agent below.
+        review.draw_right(frame, cols[2]);
     } else if drawer_width > 0 {
         let title = review.drawer_title();
         let hint = review.drawer_hint();

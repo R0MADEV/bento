@@ -21,6 +21,8 @@ interface Client {
   leaving: boolean
   connect: (id: string) => void
   enableTouchScroll: (element: HTMLElement) => void
+  goBack: () => void
+  backToReview: boolean
 }
 
 function load(): Client {
@@ -59,6 +61,19 @@ describe('the phone terminal socket', () => {
     expect(FakeSocket.made).toHaveLength(2)
   })
 
+  // A review's report sits above its terminal: leaving the terminal stops
+  // following it, or it would keep painting over the next terminal opened.
+  it('leaving the terminal leaves the review report above it', () => {
+    const client = load()
+    document.body.innerHTML += '<div id="view"></div><div id="tabbar"></div>'
+    const leaveReviewReport = vi.fn()
+    vi.stubGlobal('leaveReviewReport', leaveReviewReport)
+    vi.stubGlobal('switchTab', vi.fn())
+    client.backToReview = true
+    client.goBack()
+    expect(leaveReviewReport).toHaveBeenCalled()
+  })
+
   // Each terminal opened added four more touch listeners to the same box,
   // so one finger scrolled many times over.
   it('installs the touch scrolling once on its box', () => {
@@ -68,5 +83,31 @@ describe('the phone terminal socket', () => {
     client.enableTouchScroll(box)
     client.enableTouchScroll(box)
     expect(added.mock.calls.filter(([type]) => type === 'touchmove')).toHaveLength(1)
+  })
+})
+
+// The phone has no Cmd + / −: the terminal's A− / A+ changes xterm's own
+// font size (a CSS zoom would break its touch and cursor maths) and refits.
+describe('the phone terminal text size', () => {
+  afterEach(() => { localStorage.clear() })
+
+  it('opens at the size remembered for the terminal section', () => {
+    localStorage.setItem('bento.textScale.terminal', '1.5')
+    const client = load() as unknown as { terminalFontSize: () => number }
+    expect(client.terminalFontSize()).toBe(19.5)
+  })
+
+  it('an A+ on the terminal section sets xterm font size and refits', () => {
+    const client = load() as unknown as { term: { options: { fontSize: number } }, fit: { fit: () => void } }
+    const fitted = vi.fn()
+    client.term = { options: { fontSize: 13 } }
+    client.fit = { fit: fitted }
+
+    window.dispatchEvent(new CustomEvent('bento:text-scale', { detail: { key: 'review.runs', scale: 2 } }))
+    expect(client.term.options.fontSize).toBe(13)
+
+    window.dispatchEvent(new CustomEvent('bento:text-scale', { detail: { key: 'terminal', scale: 1.2 } }))
+    expect(client.term.options.fontSize).toBeCloseTo(15.6)
+    expect(fitted).toHaveBeenCalled()
   })
 })

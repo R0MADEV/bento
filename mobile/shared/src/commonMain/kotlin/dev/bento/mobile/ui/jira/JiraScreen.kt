@@ -62,6 +62,8 @@ import dev.bento.mobile.resources.terminals_refresh
 import dev.bento.mobile.resources.terminals_unpair
 import dev.bento.mobile.ui.ListBody
 import dev.bento.mobile.ui.ListState
+import dev.bento.mobile.ui.ScaledText
+import dev.bento.mobile.ui.TextSizeButtons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -78,6 +80,7 @@ fun JiraScreen(model: JiraModel, bar: @Composable () -> Unit, onOpen: (account: 
             TopAppBar(
                 title = { Text(stringResource(Res.string.section_jira)) },
                 actions = {
+                    TextSizeButtons("jira.board")
                     TextButton(onClick = model::refresh) { Text(stringResource(Res.string.terminals_refresh)) }
                     TextButton(onClick = onUnpair) { Text(stringResource(Res.string.terminals_unpair)) }
                 },
@@ -85,13 +88,15 @@ fun JiraScreen(model: JiraModel, bar: @Composable () -> Unit, onOpen: (account: 
         },
         bottomBar = bar,
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (state.account != null) Controls(model, state)
-            val account = state.account?.id
-            val empty = stringResource(if (account == null) Res.string.jira_no_accounts else Res.string.jira_no_issues)
-            Box(Modifier.fillMaxSize()) {
-                ListBody(state.lanes, empty, onRetry = model::refresh, onUnpair = onUnpair) { lanes ->
-                    Lanes(lanes, onOpen = { key -> account?.let { onOpen(it, key) } })
+        ScaledText("jira.board") {
+            Column(Modifier.padding(padding).fillMaxSize()) {
+                if (state.account != null) Controls(model, state)
+                val account = state.account?.id
+                val empty = stringResource(if (account == null) Res.string.jira_no_accounts else Res.string.jira_no_issues)
+                Box(Modifier.fillMaxSize()) {
+                    ListBody(state.lanes, empty, onRetry = model::refresh, onUnpair = onUnpair) { lanes ->
+                        Lanes(lanes, onOpen = { key -> account?.let { onOpen(it, key) } })
+                    }
                 }
             }
         }

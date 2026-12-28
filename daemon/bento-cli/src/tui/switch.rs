@@ -91,16 +91,6 @@ pub(super) async fn enter(tab: Tab, review: &mut ReviewState, cwd: &str, shelf: 
     }
 }
 
-/// The Tasks tab on task `task`, its terminal `pty` shown and gone into: where
-/// a review opened in a terminal goes on.
-pub(super) async fn to_task_terminal((task, pty): (&str, &str), review: &mut ReviewState, cwd: &str, shelf: &mut Shelf<Box<panels::Panel>>, leaving: Mode) -> Mode {
-    let mut mode = enter(Tab::Tasks, review, cwd, shelf, leaving).await;
-    if let Mode::Panel(panel) = &mut mode {
-        panel.want_terminal(task, pty).await;
-    }
-    mode
-}
-
 /// Opens a terminal in `cwd` and goes into it, its row selected. None when
 /// the new row could not be found, which leaves the panel where it was.
 pub(super) async fn open_and_attach(

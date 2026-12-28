@@ -110,6 +110,11 @@ interface Preferences {
     fun fontSize(): Int?
 
     fun keepFontSize(fontSize: Int)
+
+    /** The text scale (1 = as drawn) the A− / A+ of [section] left, or null before the first. */
+    fun textScale(section: String): Float?
+
+    fun keepTextScale(section: String, scale: Float)
 }
 
 /** Why the daemon could not answer. */

@@ -24,6 +24,7 @@ mod saved_reviews;
 pub(in crate::tui) mod syntax;
 mod projects;
 mod run_state;
+mod terminal_dock;
 mod run_groups;
 mod runs;
 mod visible;
@@ -102,6 +103,8 @@ enum InputPurpose {
 pub(super) enum ReviewUpdate {
     Stream(ReviewEvent),
     Work(Fetched),
+    /// The review's terminal wrote something: only a redraw.
+    Terminal,
 }
 
 pub(super) enum Fetched {
@@ -240,6 +243,17 @@ pub(super) struct ReviewState {
     browsing_folders: bool,
     /// A review's terminal to go to: its task's and the terminal's.
     terminal_wanted: Option<(String, String)>,
+    /// The review in a terminal on the right (its task and terminal): its
+    /// report above, its agent's terminal below (`terminal_dock`).
+    pub(in crate::tui) shown_terminal: Option<(String, String)>,
+    pub(in crate::tui) dock: crate::tui::dock::Dock,
+    report_folded: bool,
+    /// The inside of the terminal as last drawn, to fit it when gone into.
+    dock_size: std::cell::Cell<(u16, u16)>,
+    /// The agent's settings shown whole, rather than as one line.
+    pub(super) settings_open: bool,
+    /// The review whose report is about to be deleted, waiting for y/n.
+    pub(super) pending_forget: Option<String>,
     input_purpose: Option<InputPurpose>,
     input: String,
     /// `true` while the in-flight stream is a `review.run` (vs. a follow-up
@@ -383,6 +397,12 @@ impl ReviewState {
             projects: Vec::new(),
             browsing_folders: false,
             terminal_wanted: None,
+            shown_terminal: None,
+            dock: crate::tui::dock::Dock::new(),
+            report_folded: false,
+            dock_size: std::cell::Cell::new((0, 0)),
+            settings_open: false,
+            pending_forget: None,
             input_purpose: None,
             input: String::new(),
             is_run_stream: false,
@@ -427,10 +447,11 @@ impl ReviewState {
     /// receivers, because `select!` in the panel's loop cannot borrow the
     /// state twice while it also has to draw it.
     pub(super) async fn next_update(&mut self) -> Option<ReviewUpdate> {
-        let Self { stream_rx, work_rx, .. } = self;
+        let Self { stream_rx, work_rx, dock, .. } = self;
         tokio::select! {
             event = recv_optional(stream_rx) => event.map(ReviewUpdate::Stream),
             fetched = work_rx.recv() => fetched.map(ReviewUpdate::Work),
+            _ = dock.changed() => Some(ReviewUpdate::Terminal),
         }
     }
 
@@ -570,7 +591,9 @@ impl ReviewState {
         self.entered = true;
         self.open_starting_project();
         self.request_files();
+        // The branches are read for the picker; the rail shows the reviews.
         self.request_sidebar_tab(SidebarTab::Branches);
+        self.open_runs();
     }
 
 }
@@ -945,7 +968,8 @@ mod tests {
     fn clicking_an_option_in_the_rail_runs_its_key() {
         // The header announces each option's key; the click sends that same
         // key, so the two paths can't diverge.
-        let state = ReviewState::new("/repo".to_string());
+        let mut state = ReviewState::new("/repo".to_string());
+        state.settings_open = true;
         let header = super::rail_header::header(&state, 22);
         let agent_line = header.iter().position(|l| l.to_string().starts_with("Agente:")).unwrap();
 
@@ -1892,6 +1916,41 @@ mod tests {
         assert!(status_is_failure("error: algo"));
         assert!(!status_is_failure("comentando las líneas 12-20"));
         assert!(!status_is_failure("comentario puesto en la línea 12"));
+    }
+
+    /// As on the desktop, Review opens on the reviews of every project.
+    #[tokio::test]
+    async fn entering_review_opens_on_the_reviews_list() {
+        let mut state = ReviewState::new("/repo".to_string());
+        state.enter();
+        assert!(matches!(state.sidebar_tab, SidebarTab::Reviews));
+    }
+
+    /// "Delete the report" asks first, and leaves the conversation.
+    #[tokio::test]
+    async fn the_report_is_deleted_only_once_confirmed() {
+        let mut state = state_with_files(&["a.rs"]);
+        state.run_id = Some("r7".into());
+        state.output = "# Informe".into();
+        state.handle_browse_key(KeyCode::Char('D')).await;
+        assert_eq!(state.pending_forget.as_deref(), Some("r7"));
+        state.handle_event(press(KeyCode::Char('n'))).await;
+        assert_eq!(state.pending_forget, None);
+        assert_eq!(state.output, "# Informe", "kept when not confirmed");
+
+        state.handle_browse_key(KeyCode::Char('D')).await;
+        state.handle_event(press(KeyCode::Char('y'))).await;
+        assert!(state.output.is_empty(), "gone once confirmed");
+        assert_eq!(state.pending_forget, None);
+    }
+
+    #[tokio::test]
+    async fn shift_s_shows_and_hides_the_agent_settings() {
+        let mut state = state_with_files(&["a.rs"]);
+        state.handle_browse_key(KeyCode::Char('S')).await;
+        assert!(state.settings_open);
+        state.handle_browse_key(KeyCode::Char('S')).await;
+        assert!(!state.settings_open);
     }
 
     #[tokio::test]

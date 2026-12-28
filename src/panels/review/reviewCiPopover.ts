@@ -1,5 +1,5 @@
 import { open as openUrl } from '@tauri-apps/plugin-shell'
-import { getUiZoom, toLayoutPixels } from '../../ui/helpers/zoom'
+import { toLayoutPixels, zoomOf } from '../../ui/helpers/zoom'
 import { esc } from './reviewFormat'
 import type { ChecksReport } from './prChecks'
 import type { CheckVerdict } from '../../generated/bindings/CheckVerdict'
@@ -37,7 +37,7 @@ export function showReviewCiPopover(root: HTMLElement, { checks, report }: CiChe
     }
     const anchorRect = anchor.getBoundingClientRect()
     const rootRect = root.getBoundingClientRect()
-    const zoom = getUiZoom()
+    const zoom = zoomOf(root)
     popover.style.top = `${toLayoutPixels(anchorRect.bottom - rootRect.top, zoom) + 4}px`
     popover.style.left = `${toLayoutPixels(anchorRect.left - rootRect.left, zoom)}px`
     root.append(popover)

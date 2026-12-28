@@ -52,6 +52,8 @@ import dev.bento.mobile.resources.terminals_unpair
 import dev.bento.mobile.ui.ActivityText
 import dev.bento.mobile.ui.ListBody
 import dev.bento.mobile.ui.ProblemText
+import dev.bento.mobile.ui.ScaledText
+import dev.bento.mobile.ui.TextSizeButtons
 import kotlinx.coroutines.awaitCancellation
 import org.jetbrains.compose.resources.stringResource
 
@@ -83,6 +85,7 @@ fun ReviewScreen(model: ReviewModel, bar: @Composable () -> Unit, onOpen: (Revie
             TopAppBar(
                 title = { Text(stringResource(Res.string.review_title)) },
                 actions = {
+                    TextSizeButtons("review.runs")
                     TextButton(onClick = model::refresh) { Text(stringResource(Res.string.terminals_refresh)) }
                     TextButton(onClick = onUnpair) { Text(stringResource(Res.string.terminals_unpair)) }
                 },
@@ -93,23 +96,25 @@ fun ReviewScreen(model: ReviewModel, bar: @Composable () -> Unit, onOpen: (Revie
             if (project != null) ExtendedFloatingActionButton(onClick = { launching = true }) { Text(stringResource(Res.string.review_new)) }
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (each in state.projects) {
-                    FilterChip(selected = each.repo == project?.repo, onClick = { model.pick(each) }, label = { Text(each.name) })
+        ScaledText("review.runs") {
+            Column(Modifier.padding(padding).fillMaxSize()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (each in state.projects) {
+                        FilterChip(selected = each.repo == project?.repo, onClick = { model.pick(each) }, label = { Text(each.name) })
+                    }
                 }
-            }
-            state.problem?.let { ProblemText(it) }
-            state.refused?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
-            Box(Modifier.fillMaxSize()) {
-                val empty = if (project == null) stringResource(Res.string.review_no_projects) else stringResource(Res.string.review_empty)
-                ListBody(state.groups, empty, onRetry = model::refresh, onUnpair = onUnpair) { groups ->
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        for (group in groups) {
-                            val isFolded = group.project in folded
-                            val fold = { folded = if (isFolded) folded - group.project else folded + group.project }
-                            group(group, isFolded, fold) { run ->
-                                RunRow(run, onOpen, onStop = { model.cancel(run) }, onRelaunch = { model.relaunch(run, onOpen) }, onRemove = { model.dismiss(run) })
+                state.problem?.let { ProblemText(it) }
+                state.refused?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
+                Box(Modifier.fillMaxSize()) {
+                    val empty = if (project == null) stringResource(Res.string.review_no_projects) else stringResource(Res.string.review_empty)
+                    ListBody(state.groups, empty, onRetry = model::refresh, onUnpair = onUnpair) { groups ->
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            for (group in groups) {
+                                val isFolded = group.project in folded
+                                val fold = { folded = if (isFolded) folded - group.project else folded + group.project }
+                                group(group, isFolded, fold) { run ->
+                                    RunRow(run, onOpen, onStop = { model.cancel(run) }, onRelaunch = { model.relaunch(run, onOpen) }, onRemove = { model.dismiss(run) })
+                                }
                             }
                         }
                     }

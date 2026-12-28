@@ -201,6 +201,23 @@ pub(crate) fn follow(id: &str) -> Option<Follow> {
     Some(follow)
 }
 
+/// Deletes review `id`'s report everywhere it is: filed in the history, in
+/// its task's `.bento-review/`, and in what it replays. The review and its
+/// terminal stay: what is left is the conversation with the agent.
+pub(crate) fn forget_report(id: &str) -> bool {
+    let Some(info) = info(id) else { return false };
+    let _ = bento_review::checkpoints::delete_run(&info.cwd, id);
+    if let Some(task) = &info.task {
+        for index in 0..info.terminals.len().max(1) {
+            let report = std::path::Path::new(task).join(bento_review::review_task::report_file(id, index));
+            let _ = std::fs::remove_file(report);
+        }
+    }
+    let forgotten = registry().forget_document(id);
+    changed();
+    forgotten
+}
+
 /// The report filed under review `info`, if it was.
 fn filed_document(info: &RunInfo) -> Option<String> {
     let checkpoint = bento_review::checkpoints::for_question(&info.cwd, info.branch.as_deref(), Some(&info.id))?;
