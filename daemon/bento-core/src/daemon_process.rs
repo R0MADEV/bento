@@ -156,20 +156,32 @@ pub fn upgrade_request(binary: &Path) -> String {
     format!("{request}\n")
 }
 
+/// How asking a daemon to become a new build went.
+#[derive(Debug, PartialEq)]
+enum Upgrade {
+    /// It could not be asked: it may be replaced the old way.
+    NotAsked,
+    /// A current one answers there now.
+    Done,
+    /// It was asked and is not current yet. It holds the terminals, or is
+    /// becoming the build that will: it is never stopped for being slow.
+    Pending,
+}
+
 /// Asks the daemon on `addr` to become `binary` and waits until a current
-/// one answers there. False when it did not: it is then replaced the old way.
-async fn upgrade(addr: &str, binary: &Path) -> bool {
-    let Ok(mut stream) = TcpStream::connect(addr).await else { return false };
+/// one answers there.
+async fn upgrade(addr: &str, binary: &Path) -> Upgrade {
+    let Ok(mut stream) = TcpStream::connect(addr).await else { return Upgrade::NotAsked };
     if stream.write_all(upgrade_request(binary).as_bytes()).await.is_err() {
-        return false;
+        return Upgrade::NotAsked;
     }
     for _ in 0..40 {
         tokio::time::sleep(Duration::from_millis(250)).await;
         if decide(&probe(addr).await) == Action::Reuse {
-            return true;
+            return Upgrade::Done;
         }
     }
-    false
+    Upgrade::Pending
 }
 
 /// How `ensure_running` left things.
@@ -196,12 +208,14 @@ pub async fn ensure_running(addr: &str, binary: Option<&Path>, spawn: impl FnOnc
         Action::Upgrade { pid } => {
             let upgraded = match binary {
                 Some(binary) => upgrade(addr, binary).await,
-                None => false,
+                None => Upgrade::NotAsked,
             };
-            if upgraded {
-                return Running::Upgraded;
+            match upgraded {
+                Upgrade::Done => return Running::Upgraded,
+                // Stopping it now would end every terminal it is handing over.
+                Upgrade::Pending => return Running::NotAnswering,
+                Upgrade::NotAsked => stop(addr, pid).await,
             }
-            stop(addr, pid).await;
         }
         Action::Replace { pid } => stop(addr, pid).await,
         Action::Start => {}

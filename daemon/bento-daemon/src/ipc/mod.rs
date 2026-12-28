@@ -115,6 +115,9 @@ pub(crate) struct Request {
 }
 
 pub async fn bind(addr: &str) -> std::io::Result<TcpListener> {
+    #[cfg(unix)]
+    let listener = crate::upgrade::listener(addr).await?;
+    #[cfg(not(unix))]
     let listener = TcpListener::bind(addr).await?;
     eprintln!("bento-daemon listening on {addr}");
     Ok(listener)

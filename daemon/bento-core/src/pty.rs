@@ -14,7 +14,7 @@ mod activity_of;
 mod replay;
 use naming::{default_title, is_foreign_session_var, next_free_id};
 #[cfg(unix)]
-pub use handoff::{HandedTerminal, Handoff};
+pub use handoff::{keep_across_exec, set_cloexec, HandedTerminal, Handoff};
 use crate::process_tree::{group_leader, terminate_process_tree};
 
 /// How to open a PTY. If `command` is set it is run directly (argv); otherwise

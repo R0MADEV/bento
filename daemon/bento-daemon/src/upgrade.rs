@@ -3,13 +3,49 @@
 //! binary with `exec` —same process, so the shells and agents keep their
 //! parent and their terminal— and the new image takes them back on start.
 
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::path::{Path, PathBuf};
-
+use std::sync::OnceLock;
 
 use bento_core::{Handoff, PtyManager};
 
 /// The argument that names the handoff a new image takes over.
 const TAKE_OVER: &str = "--take-over";
+
+/// The argument that names the listening socket a new image keeps serving on.
+const LISTENER: &str = "--listener";
+
+/// The socket the clients reach this daemon on, to hand to the next image.
+static SERVING_ON: OnceLock<RawFd> = OnceLock::new();
+
+/// The address's socket: the one the image before handed over, still open,
+/// else a new one. Handed over, the port is never free for a moment, so a
+/// client reconnecting while the daemon becomes a new build waits for it
+/// instead of finding nobody there and starting a second daemon — which took
+/// the address, and the new image, unable to get it, ended with every terminal.
+pub(crate) async fn listener(addr: &str) -> std::io::Result<tokio::net::TcpListener> {
+    let args: Vec<String> = std::env::args().collect();
+    let listener = match listener_named(&args) {
+        Some(fd) => inherited(fd)?,
+        None => tokio::net::TcpListener::bind(addr).await?,
+    };
+    let _ = SERVING_ON.set(listener.as_raw_fd());
+    Ok(listener)
+}
+
+fn inherited(fd: RawFd) -> std::io::Result<tokio::net::TcpListener> {
+    bento_core::set_cloexec(fd)?;
+    // SAFETY: the descriptor was handed over by the image this process ran
+    // before `exec`, open and listening, and nothing else here owns it.
+    let listener = unsafe { std::net::TcpListener::from_raw_fd(fd) };
+    listener.set_nonblocking(true)?;
+    tokio::net::TcpListener::from_std(listener)
+}
+
+fn listener_named(args: &[String]) -> Option<RawFd> {
+    let at = args.iter().position(|arg| arg == LISTENER)?;
+    args.get(at + 1)?.parse().ok()
+}
 
 /// Hands every terminal over and becomes `binary`. Only comes back when that
 /// failed, with why; the terminals then stay where they are.
@@ -21,8 +57,17 @@ pub(crate) fn become_binary(manager: &PtyManager, binary: &str) -> String {
     }
     eprintln!("bento-daemon: becoming {binary} with {} terminal(s)", handoff.terminals.len());
     use std::os::unix::process::CommandExt;
+    let mut command = std::process::Command::new(binary);
+    command.arg(TAKE_OVER).arg(&path);
+    let socket = SERVING_ON.get().copied().filter(|fd| bento_core::keep_across_exec(*fd).is_ok());
+    if let Some(fd) = socket {
+        command.arg(LISTENER).arg(fd.to_string());
+    }
     // Only returns when it failed.
-    let error = std::process::Command::new(binary).arg(TAKE_OVER).arg(&path).exec();
+    let error = command.exec();
+    if let Some(fd) = socket {
+        let _ = bento_core::set_cloexec(fd);
+    }
     let _ = std::fs::remove_file(&path);
     format!("could not become {binary}: {error}")
 }
@@ -71,6 +116,28 @@ mod tests {
     fn the_handoff_to_take_over_is_named_on_the_command_line() {
         let named = handoff_named(&args(&["bento-daemon", TAKE_OVER, "/tmp/handoff.json"]));
         assert_eq!(named, Some(PathBuf::from("/tmp/handoff.json")));
+    }
+
+    #[test]
+    fn the_socket_to_keep_serving_on_is_named_on_the_command_line() {
+        let named = listener_named(&args(&["bento-daemon", TAKE_OVER, "/tmp/h.json", LISTENER, "7"]));
+        assert_eq!(named, Some(7));
+        assert_eq!(listener_named(&args(&["bento-daemon", TAKE_OVER, "/tmp/h.json"])), None);
+        assert_eq!(listener_named(&args(&["bento-daemon", LISTENER, "x"])), None);
+    }
+
+    #[tokio::test]
+    async fn a_handed_over_socket_keeps_the_address_and_serves_who_waited_on_it() {
+        let before = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = before.local_addr().unwrap();
+        // A client arriving while the daemon becomes a new build: queued, not refused.
+        let waiting = std::net::TcpStream::connect(addr).unwrap();
+        use std::os::fd::IntoRawFd;
+        let fd = before.into_raw_fd();
+        assert!(std::net::TcpListener::bind(addr).is_err(), "the address is still taken");
+        let after = inherited(fd).unwrap();
+        let (_, from) = after.accept().await.unwrap();
+        assert_eq!(from, waiting.local_addr().unwrap());
     }
 
     #[test]

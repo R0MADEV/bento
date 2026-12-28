@@ -109,7 +109,8 @@ impl PtyManager {
     }
 }
 
-fn keep_across_exec(fd: RawFd) -> std::io::Result<()> {
+/// Leaves `fd` open across the next `exec`: what hands it to the new image.
+pub fn keep_across_exec(fd: RawFd) -> std::io::Result<()> {
     // SAFETY: plain fcntl on a descriptor this process holds.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
     if flags == -1 {
@@ -123,7 +124,8 @@ fn keep_across_exec(fd: RawFd) -> std::io::Result<()> {
     Ok(())
 }
 
-fn set_cloexec(fd: RawFd) -> std::io::Result<()> {
+/// Closes `fd` on the next `exec` again, unless it is handed over again.
+pub fn set_cloexec(fd: RawFd) -> std::io::Result<()> {
     // SAFETY: plain fcntl on a descriptor this process holds.
     let set = unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
     if set == -1 {
