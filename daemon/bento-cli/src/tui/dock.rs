@@ -9,6 +9,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 
+use super::dock_list::{self, DockEntry, DockHit};
 use super::terminals::Preview;
 use crate::i18n::{t, tf};
 
@@ -30,34 +31,10 @@ pub(super) struct Dock {
     pub(super) focused: bool,
     /// The task whose terminal is shown.
     path: String,
-    /// Every terminal of that task (`task_terminals`), and which is shown.
-    pub(super) ids: Vec<String>,
+    /// Every terminal of that task (`dock_list::entries_of`), and which is shown.
+    pub(super) entries: Vec<DockEntry>,
     pub(super) index: usize,
     terminal: Option<Preview>,
-}
-
-/// The task's own terminal in `terminals.list`: the one opened for it, with
-/// its scope — not any that happens to be in its folder, which may be a
-/// general one someone `cd`ed into.
-#[cfg(test)]
-pub(super) fn task_terminal(list: &serde_json::Value, path: &str) -> Option<String> {
-    task_terminals(list, path).into_iter().next()
-}
-
-/// Every terminal of the task at `path`, in the list's order: a task can
-/// have several (the app lists them all), by the core's rule (`belongs`).
-pub(super) fn task_terminals(list: &serde_json::Value, path: &str) -> Vec<String> {
-    let terminals = list.as_array().map(Vec::as_slice).unwrap_or_default();
-    let mut ids = Vec::new();
-    for item in terminals {
-        if !bento_core::belongs(scope_of(item), Some(path)) {
-            continue;
-        }
-        if let Some(id) = item.get("pty_id").and_then(serde_json::Value::as_str) {
-            ids.push(id.to_string());
-        }
-    }
-    ids
 }
 
 /// The terminal `step` places from `index` among `len`, going round.
@@ -113,7 +90,7 @@ pub(super) fn on_chevron(column: u16, row: u16) -> bool {
 
 impl Dock {
     pub(super) fn new() -> Self {
-        Self { open: true, chosen: None, focused: false, path: String::new(), ids: Vec::new(), index: 0, terminal: None }
+        Self { open: true, chosen: None, focused: false, path: String::new(), entries: Vec::new(), index: 0, terminal: None }
     }
 
     /// Shows the terminal of the task at `path`, if it has one open. Another
@@ -126,12 +103,12 @@ impl Dock {
         self.path = path.to_string();
         self.focused = false;
         let list = crate::request_data(serde_json::json!({ "id": "1", "cmd": "terminals.list" })).await.unwrap_or_default();
-        self.ids = task_terminals(&list, path);
-        if !same_task || self.index >= self.ids.len() {
+        self.entries = dock_list::entries_of(&list, path, &std::env::var("HOME").unwrap_or_default());
+        if !same_task || self.index >= self.entries.len() {
             self.index = 0;
         }
-        self.terminal = match self.ids.get(self.index) {
-            Some(id) => Preview::open(id).await,
+        self.terminal = match self.entries.get(self.index) {
+            Some(entry) => Preview::open(&entry.id).await,
             None => None,
         };
     }
@@ -139,13 +116,20 @@ impl Dock {
     /// Shows the task's next (`step` 1) or previous (-1) terminal. False when
     /// it has fewer than two.
     pub(super) async fn cycle(&mut self, step: i32) -> bool {
-        if self.ids.len() < 2 {
+        if self.entries.len() < 2 {
             return false;
         }
-        self.index = next_index(self.index, self.ids.len(), step);
-        self.focused = false;
-        self.terminal = Preview::open(&self.ids[self.index]).await;
+        self.pick(next_index(self.index, self.entries.len(), step)).await;
         true
+    }
+
+    /// Shows the task's terminal at `index` in its list.
+    pub(super) async fn pick(&mut self, index: usize) {
+        let Some(entry) = self.entries.get(index) else { return };
+        let id = entry.id.clone();
+        self.index = index;
+        self.focused = false;
+        self.terminal = Preview::open(&id).await;
     }
 
     /// Whether it is on the task at `path`.
@@ -162,13 +146,71 @@ impl Dock {
 
     /// Goes into the task's terminal, opening one in its folder if it has none.
     pub(super) async fn enter(&mut self, shell: Option<&str>) -> Result<(), String> {
-        self.open = true;
         if self.terminal.is_none() {
-            let id = self.open_for_task(shell).await.map_err(|error| tf("No se pudo abrir: {error}", &[("error", &error)]))?;
-            self.terminal = Preview::open(&id).await;
+            return self.open_another(shell).await;
         }
-        self.focused = self.terminal.is_some();
+        self.open = true;
+        self.focused = true;
         Ok(())
+    }
+
+    /// Opens one more terminal in the task, besides those it has, and goes
+    /// into it: the app opens as many as wanted ("+ Nuevo agente").
+    pub(super) async fn open_another(&mut self, shell: Option<&str>) -> Result<(), String> {
+        self.open = true;
+        let id = self.open_for_task(shell).await.map_err(|error| tf("No se pudo abrir: {error}", &[("error", &error)]))?;
+        self.added(id.clone());
+        self.terminal = Preview::open(&id).await;
+        self.focused = self.terminal.is_some();
+        // Its name and folder, as the daemon lists it.
+        let list = crate::request_data(serde_json::json!({ "id": "1", "cmd": "terminals.list" })).await.unwrap_or_default();
+        let listed = dock_list::entries_of(&list, &self.path, &std::env::var("HOME").unwrap_or_default());
+        let mut position = None;
+        for (index, entry) in listed.iter().enumerate() {
+            if entry.id == id {
+                position = Some(index);
+            }
+        }
+        if let Some(position) = position {
+            self.entries = listed;
+            self.index = position;
+        }
+        Ok(())
+    }
+
+    /// A terminal just opened in the task: listed last and the one shown.
+    pub(super) fn added(&mut self, id: String) {
+        let entry = DockEntry { name: id.clone(), id, place: String::new(), runs_agent: false };
+        self.entries.push(entry);
+        self.index = self.entries.len() - 1;
+    }
+
+    /// How to leave it while in use, how to go in while not.
+    fn title_hint(&self) -> &'static str {
+        if self.focused {
+            return t(" · F12 salir");
+        }
+        if self.entries.is_empty() {
+            return "";
+        }
+        t(" · t entrar")
+    }
+
+    /// The task's terminals' list, beside the terminal: in the dock's inside
+    /// `inner`, when there is room for it.
+    fn list_area(&self, inner: Rect) -> Option<Rect> {
+        if !dock_list::has_room(inner.width) {
+            return None;
+        }
+        Some(Rect { width: dock_list::LIST_WIDTH - 1, ..inner })
+    }
+
+    /// What a click at (`column`, `row`) of the dock drawn at `area` hit in
+    /// its list of terminals.
+    pub(super) fn hit(&self, area: Rect, column: u16, row: u16) -> Option<DockHit> {
+        let inner = Block::default().borders(Borders::ALL).inner(area);
+        let list = self.list_area(inner)?;
+        dock_list::hit(list, self.entries.len(), column, row)
     }
 
     /// Opens a terminal in the task's folder, marked as the task's, so it
@@ -242,8 +284,13 @@ impl Dock {
     }
 
     /// The inside of the dock drawn at `area`: where the terminal goes.
-    pub(super) fn inner(area: Rect) -> Rect {
-        Block::default().borders(Borders::ALL).inner(area)
+    /// Right of the list of the task's terminals, when there is room for it.
+    pub(super) fn inner(&self, area: Rect) -> Rect {
+        let inner = Block::default().borders(Borders::ALL).inner(area);
+        if self.list_area(inner).is_none() {
+            return inner;
+        }
+        Rect { x: inner.x + dock_list::LIST_WIDTH, width: inner.width - dock_list::LIST_WIDTH, ..inner }
     }
 
     pub(super) fn draw(&self, frame: &mut ratatui::Frame, area: Rect) {
@@ -253,18 +300,26 @@ impl Dock {
             frame.render_widget(block.title(Line::from(Span::styled("‹", DIM))), area);
             return;
         }
-        let has_several = self.ids.len() > 1;
-        let name = if has_several { format!("TERMINAL {}/{}", self.index + 1, self.ids.len()) } else { "TERMINAL".to_string() };
-        let hint = if self.focused { t(" · F12 salir") } else { "" };
-        let switch = if has_several && !self.focused { t(" · [ ] cambiar") } else { "" };
+        let bordered = block.inner(area);
+        let list = self.list_area(bordered);
+        // Without room for the list, the title says there are others.
+        let counts = list.is_none() && self.entries.len() > 1;
+        let name = if counts { format!("TERMINAL {}/{}", self.index + 1, self.entries.len()) } else { "TERMINAL".to_string() };
+        let hint = self.title_hint();
+        let switch = if counts && !self.focused { t(" · [ ] cambiar") } else { "" };
         let title = Line::from(vec![
             Span::styled("› ", DIM),
             Span::styled(name, Style::new().add_modifier(Modifier::BOLD)),
             Span::styled(hint, DIM),
             Span::styled(switch, DIM),
         ]);
-        let inner = block.inner(area);
         frame.render_widget(block.title(title), area);
+        let inner = self.inner(area);
+        if let Some(list) = list {
+            dock_list::draw(frame, list, &self.entries, self.index);
+            let separator = Rect { x: list.x + list.width, width: 1, ..list };
+            frame.render_widget(Paragraph::new(vec![Line::styled("│", DIM); usize::from(separator.height)]), separator);
+        }
         let Some(terminal) = &self.terminal else {
             let hint = Paragraph::new(Line::from(Span::styled(t("t abre una terminal en esta tarea"), DIM)));
             frame.render_widget(hint, inner);
@@ -299,29 +354,83 @@ mod tests {
     }
 
     #[test]
-    fn a_task_s_terminal_is_the_one_opened_for_it_not_one_in_its_folder() {
-        assert_eq!(task_terminal(&list(), "/r/deitu-1646/").as_deref(), Some("pty-2"));
-        assert_eq!(task_terminal(&list(), "/r/deitu"), None);
-    }
-
-    #[test]
     fn only_terminals_opened_for_nothing_in_particular_are_general() {
         let general: Vec<bool> = list().as_array().unwrap().iter().map(is_general).collect();
         assert_eq!(general, [true, false, true], "a missing scope is a terminal from before scopes");
     }
 
-    /// A task can have several terminals (the app lists them all); the dock
-    /// showed only the first, with no way to reach the others.
+    fn entry(id: &str, name: &str) -> DockEntry {
+        DockEntry { id: id.into(), name: name.into(), place: "~/deitu".into(), runs_agent: true }
+    }
+
+    /// The task's own terminals, by the core's rule: not one that merely
+    /// sits in its folder, nor another task's.
     #[test]
-    fn every_terminal_of_a_task_is_listed_in_order() {
+    fn a_task_s_terminals_are_those_opened_for_it_in_order() {
         let list = serde_json::json!([
+            { "pty_id": "pty-1", "cwd": "/r/t", "scope": null },
             { "pty_id": "pty-a", "scope": "task:/r/t" },
-            { "pty_id": "pty-b", "scope": null },
             { "pty_id": "pty-c", "scope": "task:/r/other" },
             { "pty_id": "pty-d", "scope": "task:/r/t" },
         ]);
-        assert_eq!(task_terminals(&list, "/r/t"), ["pty-a", "pty-d"]);
-        assert!(task_terminals(&list, "/r/none").is_empty());
+        let mut ids = Vec::new();
+        for entry in dock_list::entries_of(&list, "/r/t/", "") {
+            ids.push(entry.id);
+        }
+        assert_eq!(ids, ["pty-a", "pty-d"]);
+    }
+
+    /// As the app's dock: the task's terminals down the left, by name and
+    /// folder, with "+ Nuevo agente" at the bottom.
+    #[test]
+    fn the_dock_lists_the_task_s_terminals_down_its_left_as_the_app_does() {
+        let mut dock = Dock::new();
+        dock.entries = vec![entry("pty-a", "Agent 5"), entry("pty-b", "Agent 1")];
+        dock.index = 1;
+        let lines = painted(&dock, 80, 12);
+        assert!(lines[1].contains("Agent 5"), "{lines:?}");
+        assert!(lines[2].contains("~/deitu"), "{lines:?}");
+        assert!(lines[3].contains("Agent 1"), "{lines:?}");
+        assert!(lines[10].contains("Nuevo agente"), "{lines:?}");
+        assert!(lines[0].contains("TERMINAL") && !lines[0].contains("2/2"), "the list says it: {}", lines[0]);
+    }
+
+    /// Not in use, the title says how to go into it.
+    #[test]
+    fn a_dock_not_in_use_says_how_to_go_in() {
+        let mut dock = Dock::new();
+        dock.entries = vec![entry("pty-a", "Agent 5")];
+        assert!(painted(&dock, 80, 6)[0].contains("t entrar"), "{}", painted(&dock, 80, 6)[0]);
+        dock.focused = true;
+        assert!(!painted(&dock, 80, 6)[0].contains("t entrar"));
+    }
+
+    #[test]
+    fn a_dock_too_narrow_for_the_list_counts_them_in_its_title() {
+        let mut dock = Dock::new();
+        dock.entries = vec![entry("pty-a", "Agent 5"), entry("pty-b", "Agent 1")];
+        dock.index = 1;
+        let top = painted(&dock, 40, 6)[0].clone();
+        assert!(top.contains("TERMINAL 2/2") && top.contains("[ ]"), "{top}");
+    }
+
+    #[test]
+    fn a_click_on_the_list_picks_a_terminal_or_opens_another() {
+        let mut dock = Dock::new();
+        dock.entries = vec![entry("pty-a", "Agent 5"), entry("pty-b", "Agent 1")];
+        let area = Rect { x: 0, y: 0, width: 80, height: 12 };
+        assert_eq!(dock.hit(area, 3, 3), Some(DockHit::Terminal(1)));
+        assert_eq!(dock.hit(area, 3, 10), Some(DockHit::New));
+        assert_eq!(dock.hit(area, 60, 3), None, "on the terminal");
+    }
+
+    #[test]
+    fn a_terminal_opened_besides_the_others_is_the_one_shown() {
+        let mut dock = Dock::new();
+        dock.entries = vec![entry("pty-a", "Agent 5"), entry("pty-b", "Agent 1")];
+        dock.added("pty-c".into());
+        assert_eq!(dock.entries.len(), 3);
+        assert_eq!(dock.index, 2);
     }
 
     #[test]
@@ -330,21 +439,6 @@ mod tests {
         assert_eq!(next_index(2, 3, 1), 0);
         assert_eq!(next_index(0, 3, -1), 2);
         assert_eq!(next_index(0, 0, 1), 0);
-    }
-
-    #[test]
-    fn with_several_terminals_the_title_says_which_one_and_how_to_move() {
-        let mut dock = Dock::new();
-        dock.ids = vec!["pty-a".into(), "pty-b".into(), "pty-c".into()];
-        dock.index = 1;
-        let top = painted(&dock, 60, 5)[0].clone();
-        assert!(top.contains("TERMINAL 2/3"), "{top}");
-        assert!(top.contains("[ ]"), "{top}");
-
-        dock.ids.truncate(1);
-        dock.index = 0;
-        let top = painted(&dock, 60, 5)[0].clone();
-        assert!(!top.contains("1/1") && !top.contains("[ ]"), "one terminal needs no counter: {top}");
     }
 
     #[test]

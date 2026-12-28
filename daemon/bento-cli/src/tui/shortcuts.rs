@@ -25,7 +25,7 @@ type Sheet = &'static [(&'static str, &'static [(&'static str, &'static str)])];
 /// the most used.
 pub(super) fn hint(place: Place) -> &'static str {
     let hint = match place {
-        Place::TaskList => n_("? atajos · → ficheros · n nueva · d eliminar"),
+        Place::TaskList => n_("? atajos · → ficheros · t terminal · n nueva"),
         Place::TaskCode => n_("? atajos · / buscar · ← tareas · → terminal"),
         Place::Docker => n_("? atajos · x arrancar/parar · R reiniciar"),
         Place::Notes => n_("? atajos · n nueva · e editar · d borrar · /"),
@@ -51,10 +51,16 @@ fn sheet(place: Place) -> Sheet {
     }
 }
 
+/// The task's terminal, from the task list or from its files alike.
+const TASK_TERMINAL: (&str, &[(&str, &str)]) = (
+    n_("Terminal de la tarea"),
+    &[("t", n_("abrir su terminal o entrar en ella")), ("T", n_("plegar o desplegar la terminal")), ("+", n_("abrir otra terminal en la tarea")), ("[ ]", n_("pasar a otra terminal de la tarea")), ("F12", n_("volver de la terminal (o un clic fuera)"))],
+);
+
 const TASK_LIST: Sheet = &[
     (n_("Moverse"), &[("↑ ↓", n_("elegir tarea")), ("→ ↵", n_("ver sus ficheros")), ("/", n_("filtrar tareas"))]),
     (n_("Tareas"), &[("n", n_("nueva tarea")), ("a", n_("añadir proyecto")), ("d", n_("eliminar tarea")), ("u", n_("actualizar"))]),
-    (n_("Terminal de la tarea"), &[("t", n_("abrir su terminal o entrar en ella")), ("T", n_("plegar o desplegar la terminal")), ("[ ]", n_("pasar a otra terminal de la tarea")), ("F12", n_("volver de la terminal (o un clic fuera)"))]),
+    TASK_TERMINAL,
     GENERAL,
 ];
 
@@ -62,6 +68,7 @@ const TASK_CODE: Sheet = &[
     (n_("Moverse"), &[("↑ ↓", n_("elegir fichero")), (n_("↵ espacio"), n_("abrir o cerrar el fichero")), ("←", n_("volver a las tareas")), ("→", n_("entrar en la terminal"))]),
     (n_("Código"), &[("v", n_("una o dos columnas")), ("⇧← ⇧→", n_("desplazar a los lados")), (n_("arrastrar"), n_("seleccionar y copiar código"))]),
     (n_("Buscar en toda la tarea"), &[(n_("/ o Ctrl+F"), n_("buscar")), ("↵ ↓", n_("siguiente resultado")), ("↑", n_("resultado anterior")), ("Esc", n_("cerrar la búsqueda"))]),
+    TASK_TERMINAL,
     GENERAL,
 ];
 
@@ -106,18 +113,18 @@ const REVIEW: Sheet = &[
     (
         n_("Review"),
         &[
-            ("r", n_("lanzar AI Review")),
+            (n_("r o n"), n_("lanzar una AI Review nueva")),
             ("c", n_("parar mientras corre; si no, el contexto")),
             ("a", n_("preguntar a la review")),
             ("h", n_("historial de reviews")),
             ("w", n_("mostrar u ocultar el informe")),
             ("g G t", n_("agente, secundario y terciario")),
             ("x", n_("comparar agentes")),
-            ("u", n_("auto-actualizar")),
-            ("F5", n_("actualizar")),
+            (n_("u o F5"), n_("actualizar")),
+            ("U", n_("auto-actualizar")),
         ],
     ),
-    (n_("Con un PR abierto"), &[("P", n_("ver su review o su descripción")), ("a", n_("comentar en el PR")), ("y", n_("aprobar")), ("n", n_("pedir cambios")), ("m", n_("comentar la review"))]),
+    (n_("Con un PR abierto"), &[("P", n_("ver su review o su descripción")), ("a", n_("comentar en el PR")), ("y", n_("aprobar")), ("X", n_("pedir cambios")), ("m", n_("comentar la review"))]),
     (n_("General"), &[("Tab ⇧Tab", n_("cambiar de pestaña")), (n_("? o Esc"), n_("cerrar esta ayuda")), ("q", n_("salir"))]),
 ];
 
@@ -184,9 +191,23 @@ mod tests {
         }
     }
 
+    /// From the task list nothing said how to reach the terminal.
+    #[test]
+    fn the_task_list_s_edge_says_how_to_reach_the_terminal() {
+        assert!(hint(Place::TaskList).contains("t terminal"), "{}", hint(Place::TaskList));
+    }
+
+    /// The terminal's keys work from the files too: their sheet gave none.
+    #[test]
+    fn the_sheet_of_the_code_has_the_task_s_terminal_keys() {
+        for (key, does) in [("t", "terminal"), ("+", "otra terminal"), ("[ ]", "otra terminal"), ("F12", "volver")] {
+            assert!(says(Place::TaskCode, key, does), "{key} {does}");
+        }
+    }
+
     #[test]
     fn the_sheet_of_the_review_has_its_files_run_and_pr() {
-        let keys = [("↵", "diff"), ("espacio", "revisado"), ("r", "AI Review"), ("a", "preguntar"), ("h", "historial"), ("P", "descripción"), ("y", "aprobar"), ("F5", "actualizar"), ("q", "salir")];
+        let keys = [("↵", "diff"), ("espacio", "revisado"), ("r", "AI Review"), ("a", "preguntar"), ("h", "historial"), ("P", "descripción"), ("y", "aprobar"), ("u", "actualizar"), ("U", "auto-actualizar"), ("X", "pedir cambios"), ("q", "salir")];
         for (key, does) in keys {
             assert!(says(Place::Review, key, does), "{key} {does}");
         }
@@ -211,6 +232,38 @@ mod tests {
     fn the_sheet_of_docker_has_its_log_live_and_filtered() {
         for (key, does) in [("f", "en vivo"), ("e", "errores"), ("x", "parar"), ("R", "reiniciar")] {
             assert!(says(Place::Docker, key, does), "{key} {does}");
+        }
+    }
+
+    /// What a letter does in `place`'s sheet, if it is there.
+    fn doing(place: Place, wanted: &str) -> Vec<&'static str> {
+        let mut found = Vec::new();
+        for (_, keys) in sheet(place) {
+            for (key, does) in *keys {
+                if *key == wanted {
+                    found.push(*does);
+                }
+            }
+        }
+        found
+    }
+
+    /// Going from tab to tab, a letter does the same kind of thing: `n`
+    /// makes something new, `u` rereads, `d` removes, `/` looks for.
+    #[test]
+    fn the_same_letter_does_the_same_in_every_tab() {
+        let meanings: [(&str, &[&str]); 4] = [("n", &["nuev"]), ("u", &["actualizar"]), ("d", &["eliminar", "borrar"]), ("/", &["buscar", "filtrar"])];
+        for place in PLACES {
+            for (key, words) in meanings {
+                for does in doing(place, key) {
+                    let mut agrees = false;
+                    for word in words {
+                        agrees = agrees || does.contains(word);
+                    }
+                    let is_the_reread = key != "u" || does == "actualizar";
+                    assert!(agrees && is_the_reread, "{place:?}: {key} {does}");
+                }
+            }
         }
     }
 

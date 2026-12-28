@@ -58,7 +58,8 @@ impl ReviewState {
             KeyCode::Left => { self.focus_left(); false }
             KeyCode::Right => { self.focus_right(); false }
             // While one runs `r` does nothing, like `a`: a second run orphaned the first.
-            KeyCode::Char('r') if !self.running => { self.start_run(); false }
+            // `n` too: it makes something new in every tab, here a review.
+            KeyCode::Char('r' | 'n') if !self.running => { self.start_run(); false }
             KeyCode::Char('g') => { self.agent = next_agent(&self.agent); false }
             // The extra passes only mean anything while comparing, so picking
             // one turns compare on rather than silently doing nothing.
@@ -90,7 +91,8 @@ impl ReviewState {
                 self.input.clear();
                 false
             }
-            KeyCode::Char('n') if self.current_pr.is_some() => {
+            // Upper case: `n` is "new" in every tab. ✗ beside `y`'s ✓.
+            KeyCode::Char('X') if self.current_pr.is_some() => {
                 self.input_purpose = Some(InputPurpose::PrReview("REQUEST_CHANGES"));
                 self.input.clear();
                 false
@@ -112,8 +114,10 @@ impl ReviewState {
             // Comment on the whole file, the other button in its header.
             KeyCode::Char('A') => { self.start_file_comment(); false }
             KeyCode::Char('R') => { self.copy_from_file(super::Copy::Path); false }
+            // `u` rereads, as in every other tab.
+            KeyCode::Char('u') => { self.request_refresh(); false }
             // Reread alone, like the desktop's eye.
-            KeyCode::Char('u') => {
+            KeyCode::Char('U') => {
                 self.auto_refresh = !self.auto_refresh;
                 self.last_refresh = None;
                 false

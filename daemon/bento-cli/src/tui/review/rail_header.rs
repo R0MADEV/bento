@@ -111,7 +111,7 @@ fn foot_icon_at(line: usize, column: u16, width: u16) -> Option<Icon> {
 fn rows(review: &ReviewState, width: u16) -> Vec<(Line<'static>, Hit)> {
     let icons = head_icons(review);
     let auto = review.auto_refresh;
-    let lines = buttons(&icons, |key| auto && key == KeyCode::Char('u'), width);
+    let lines = buttons(&icons, |key| auto && key == KeyCode::Char('U'), width);
     let mut rows: Vec<_> = lines.into_iter().map(|line| (line, Hit::Icons(icons.clone()))).collect();
     rows.push((Line::from(Span::styled(agents_badge(review), Style::new().add_modifier(Modifier::BOLD))), Hit::Nothing));
     rows.push((labelled(t("Base: "), review.base.clone(), ""), Hit::Key(KeyCode::Char('b'))));
@@ -152,8 +152,8 @@ fn head_icons(review: &ReviewState) -> Vec<Icon> {
     };
     vec![
         Icon { glyph: "⌂", key: KeyCode::Char('o'), tip: t("Abrir repo… (o)") },
-        Icon { glyph: "↻", key: KeyCode::F(5), tip: t("Actualizar (F5)") },
-        Icon { glyph: "◉", key: KeyCode::Char('u'), tip: t("Auto-actualizar (u)") },
+        Icon { glyph: "↻", key: KeyCode::Char('u'), tip: t("Actualizar (u)") },
+        Icon { glyph: "◉", key: KeyCode::Char('U'), tip: t("Auto-actualizar (U)") },
         Icon { glyph: "≡", key: KeyCode::Char('h'), tip: t("Historial (h)") },
         run,
     ]
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn each_icon_presses_its_own_key() {
         let review = state();
-        let wanted = [KeyCode::Char('o'), KeyCode::F(5), KeyCode::Char('u'), KeyCode::Char('h'), KeyCode::Char('r')].map(Some);
+        let wanted = [KeyCode::Char('o'), KeyCode::Char('u'), KeyCode::Char('U'), KeyCode::Char('h'), KeyCode::Char('r')].map(Some);
         // Any of a button's three lines and three columns presses it.
         for line in 0..3 {
             for column in 0..3 {

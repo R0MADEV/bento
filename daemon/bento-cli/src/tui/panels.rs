@@ -32,7 +32,6 @@ mod task_tab;
 
 use super::browse::{self, Browser, View};
 use super::code_search::CodeSearch;
-use super::dock::Dock;
 use super::listing::{self, Entry};
 use super::nav::{self, Routed, Tab};
 use super::rail::{self, toggle_sidebar, RailClick, RailMouse, Wheel};
@@ -322,17 +321,7 @@ impl Panel {
                     }
                 }
             }
-            // A task with several terminals: the dock goes through them.
-            (Tab::Tasks, KeyCode::Char(']')) => {
-                if let Some(tasks) = &mut self.tasks {
-                    tasks.dock.cycle(1).await;
-                }
-            }
-            (Tab::Tasks, KeyCode::Char('[')) => {
-                if let Some(tasks) = &mut self.tasks {
-                    tasks.dock.cycle(-1).await;
-                }
-            }
+            (Tab::Tasks, KeyCode::Char(key @ ('+' | '[' | ']'))) => self.task_terminals_key(key).await,
             (Tab::Tasks, KeyCode::Char('T')) => {
                 if let Some(tasks) = &mut self.tasks {
                     tasks.dock.open = !tasks.dock.open;
@@ -360,7 +349,7 @@ impl Panel {
             return;
         }
         if is_click && mouse.column >= dock_left {
-            self.click_dock(mouse.column - dock_left, mouse.row);
+            self.click_dock(mouse.column - dock_left, mouse.row, (rail.total - dock_left, rail.height)).await;
             return;
         }
         let on_changes = self.tasks.is_some() && browse::on_detail(mouse.column, *rail.width);
@@ -437,7 +426,7 @@ impl Panel {
         let dock_width = area.width.saturating_sub(self.dock_left(area.width));
         let [area, dock_area] = Layout::horizontal([Constraint::Min(1), Constraint::Length(dock_width)]).areas(area);
         if let Some(tasks) = &self.tasks {
-            let inner = Dock::inner(dock_area);
+            let inner = tasks.dock.inner(dock_area);
             self.dock_size.set((inner.height, inner.width));
             tasks.dock.draw(frame, dock_area);
         }

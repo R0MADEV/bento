@@ -11,6 +11,7 @@ mod code_selection;
 mod delete_task;
 mod diff_view;
 mod dock;
+mod dock_list;
 mod in_flight;
 mod drawer;
 mod listing;
@@ -281,7 +282,8 @@ async fn run_app(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()>
                                     // Close the selected one. The
                                     // desktop and the phone already could; this
                                     // was the only one that could only open them.
-                                    KeyCode::Char('k') => {
+                                    // `d`, as it removes in every other tab; `k` from before.
+                                    KeyCode::Char('d' | 'k') => {
                                         if let Some(item) = items.get(selected) {
                                             match terminals::close_terminal(&item.pty_id).await {
                                                 Ok(()) => {

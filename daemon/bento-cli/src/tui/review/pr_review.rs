@@ -45,8 +45,8 @@ impl ReviewState {
         let has_both = self.current_pr.is_some() && !self.output.is_empty();
         let hint = match (self.running, self.current_pr.is_some() && !self.asks_review(), has_both) {
             (true, _, _) => n_("c parar · w plegar"),
-            (false, true, true) => n_("a comentar · y aprobar · n pedir cambios · P review · w plegar"),
-            (false, true, false) => n_("a comentar · y aprobar · n pedir cambios · w plegar"),
+            (false, true, true) => n_("a comentar · y aprobar · X pedir cambios · P review · w plegar"),
+            (false, true, false) => n_("a comentar · y aprobar · X pedir cambios · w plegar"),
             (false, false, true) => n_("↑/↓ scroll · a preguntar · P ver PR · w plegar"),
             (false, false, false) => n_("↑/↓ scroll · a preguntar · w plegar"),
         };

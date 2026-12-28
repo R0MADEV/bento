@@ -5,6 +5,7 @@
 use crossterm::event::{KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 
 use super::super::dock;
+use super::super::dock_list;
 use super::super::terminals;
 use super::Panel;
 use crate::i18n::t;
@@ -26,6 +27,25 @@ impl Panel {
 
     /// A paste: to the docked terminal in use, or into the box being typed
     /// in, whole; with neither, it presses nothing.
+    /// The task's terminals: `+` opens one more (as the app's "+ Nuevo
+    /// agente"), `]` and `[` go through those it has.
+    pub(super) async fn task_terminals_key(&mut self, key: char) {
+        let Some(tasks) = &mut self.tasks else { return };
+        match key {
+            '+' => {
+                if let Err(message) = tasks.dock.open_another(None).await {
+                    self.status = message;
+                }
+            }
+            ']' => {
+                tasks.dock.cycle(1).await;
+            }
+            _ => {
+                tasks.dock.cycle(-1).await;
+            }
+        }
+    }
+
     pub(in crate::tui) async fn paste(&mut self, text: &str, width: &mut u16, restored: &mut u16) {
         if self.dock_focused() {
             if let Some(tasks) = &self.tasks {
@@ -98,15 +118,26 @@ impl Panel {
         }
     }
 
-    /// A click on the dock: its chevron folds it, anywhere else goes into the
-    /// terminal when there is one.
-    pub(super) fn click_dock(&mut self, column: u16, row: u16) {
+    /// A click on the dock: its chevron folds it, one on its list of the
+    /// task's terminals shows that one or opens another, anywhere else goes
+    /// into the terminal when there is one.
+    pub(super) async fn click_dock(&mut self, column: u16, row: u16, (width, height): (u16, u16)) {
         let Some(tasks) = &mut self.tasks else { return };
         if dock::on_chevron(column, row) {
             tasks.dock.open = !tasks.dock.open;
             return;
         }
-        tasks.dock.focused = tasks.dock.open && tasks.dock.has_terminal();
+        let area = ratatui::layout::Rect { x: 0, y: 0, width, height };
+        let hit = tasks.dock.open.then(|| tasks.dock.hit(area, column, row)).flatten();
+        match hit {
+            Some(dock_list::DockHit::Terminal(index)) => tasks.dock.pick(index).await,
+            Some(dock_list::DockHit::New) => {
+                if let Err(message) = tasks.dock.open_another(None).await {
+                    self.status = message;
+                }
+            }
+            None => tasks.dock.focused = tasks.dock.open && tasks.dock.has_terminal(),
+        }
     }
 
     /// A click on the changed files puts the cursor on the file under it, and

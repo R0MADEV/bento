@@ -105,8 +105,8 @@ fn draw_chrome(frame: &mut ratatui::Frame, area: Rect, items: &[TerminalInfo], s
     }
     Sidebar {
         action: Some(&match list.profile {
-            Some(name) => tf("n nuevo · k cerrar · {name}", &[("name", &name)]),
-            None => t("n nuevo · k cerrar · p perfil").to_string(),
+            Some(name) => tf("n nuevo · d cerrar · {name}", &[("name", &name)]),
+            None => t("n nuevo · d cerrar · p perfil").to_string(),
         }),
         empty_message: t("No hay terminales"),
         ..Sidebar::new("TERMINAL", &rows, selected)
@@ -194,7 +194,7 @@ fn draw_detail(frame: &mut ratatui::Frame, current: Option<&TerminalInfo>, area:
             // so one bigger than this panel is seen only in part.
             (None, false) if list.preview.is_some_and(|screen| is_cropped(screen.size(), area)) =>
                 t("vista recortada (está abierto más grande en otro lado) · Enter para ajustarlo a este panel y usarlo").to_string(),
-            (None, false) => t("1-9/↑↓ elegir · Enter conectar · n nuevo · r renombrar · k cerrar · p perfil · s tamaño · Tab review · q salir").to_string(),
+            (None, false) => t("1-9/↑↓ elegir · Enter conectar · n nuevo · r renombrar · d cerrar · p perfil · s tamaño · Tab review · q salir").to_string(),
         },
         focused: false,
     }

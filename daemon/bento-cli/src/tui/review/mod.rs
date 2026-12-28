@@ -2097,17 +2097,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn u_turns_the_auto_refresh_on_and_off() {
+    async fn shift_u_turns_the_auto_refresh_on_and_off() {
         // The desktop's eye: reread the list on its own while you work on the
         // branch, without pressing F5 all the time.
         let mut state = state_with_files(&["a.rs"]);
         state.focus = Focus::Files;
 
-        state.handle_event(press(KeyCode::Char('u'))).await;
+        state.handle_event(press(KeyCode::Char('U'))).await;
         assert!(state.auto_refresh, "encendido");
 
-        state.handle_event(press(KeyCode::Char('u'))).await;
+        state.handle_event(press(KeyCode::Char('U'))).await;
         assert!(!state.auto_refresh, "y apagado");
+    }
+
+    /// `u` rereads in every other tab; here it switched a mode on instead.
+    #[tokio::test]
+    async fn u_rereads_as_in_every_other_tab() {
+        let mut state = state_with_files(&["a.rs"]);
+        state.focus = Focus::Files;
+
+        state.handle_event(press(KeyCode::Char('u'))).await;
+
+        assert!(state.loading, "asked for the files again");
+        assert!(!state.auto_refresh, "and left the auto refresh alone");
+    }
+
+    /// `n` is "new" in every tab: over a PR it asked for changes instead.
+    #[tokio::test]
+    async fn changes_are_asked_for_with_shift_x_and_n_is_not_it() {
+        let mut state = state_with_files(&["a.rs"]);
+        state.current_pr = Some(7);
+        state.running = true;
+
+        state.handle_browse_key(KeyCode::Char('n')).await;
+        assert!(state.input_purpose.is_none(), "n asked for changes");
+
+        state.handle_browse_key(KeyCode::Char('X')).await;
+        assert!(matches!(state.input_purpose, Some(InputPurpose::PrReview("REQUEST_CHANGES"))));
     }
 
     #[test]
