@@ -30,16 +30,43 @@ pub(super) struct Dock {
     pub(super) focused: bool,
     /// The task whose terminal is shown.
     path: String,
+    /// Every terminal of that task (`task_terminals`), and which is shown.
+    pub(super) ids: Vec<String>,
+    pub(super) index: usize,
     terminal: Option<Preview>,
 }
 
 /// The task's own terminal in `terminals.list`: the one opened for it, with
 /// its scope — not any that happens to be in its folder, which may be a
 /// general one someone `cd`ed into.
+#[cfg(test)]
 pub(super) fn task_terminal(list: &serde_json::Value, path: &str) -> Option<String> {
+    task_terminals(list, path).into_iter().next()
+}
+
+/// Every terminal of the task at `path`, in the list's order: a task can
+/// have several (the app lists them all), by the core's rule (`belongs`).
+pub(super) fn task_terminals(list: &serde_json::Value, path: &str) -> Vec<String> {
     let terminals = list.as_array().map(Vec::as_slice).unwrap_or_default();
-    let found = terminals.iter().find(|item| bento_core::belongs(scope_of(item), Some(path)))?;
-    found.get("pty_id").and_then(serde_json::Value::as_str).map(str::to_string)
+    let mut ids = Vec::new();
+    for item in terminals {
+        if !bento_core::belongs(scope_of(item), Some(path)) {
+            continue;
+        }
+        if let Some(id) = item.get("pty_id").and_then(serde_json::Value::as_str) {
+            ids.push(id.to_string());
+        }
+    }
+    ids
+}
+
+/// The terminal `step` places from `index` among `len`, going round.
+pub(super) fn next_index(index: usize, len: usize, step: i32) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    let len = len as i64;
+    ((index as i64 + step as i64).rem_euclid(len)) as usize
 }
 
 /// Whether a terminal in `terminals.list` belongs in the general lists: it
@@ -86,7 +113,7 @@ pub(super) fn on_chevron(column: u16, row: u16) -> bool {
 
 impl Dock {
     pub(super) fn new() -> Self {
-        Self { open: true, chosen: None, focused: false, path: String::new(), terminal: None }
+        Self { open: true, chosen: None, focused: false, path: String::new(), ids: Vec::new(), index: 0, terminal: None }
     }
 
     /// Shows the terminal of the task at `path`, if it has one open. Another
@@ -95,13 +122,30 @@ impl Dock {
         if self.path == path && self.terminal.is_some() {
             return;
         }
+        let same_task = self.path == path;
         self.path = path.to_string();
         self.focused = false;
         let list = crate::request_data(serde_json::json!({ "id": "1", "cmd": "terminals.list" })).await.unwrap_or_default();
-        self.terminal = match task_terminal(&list, path) {
-            Some(id) => Preview::open(&id).await,
+        self.ids = task_terminals(&list, path);
+        if !same_task || self.index >= self.ids.len() {
+            self.index = 0;
+        }
+        self.terminal = match self.ids.get(self.index) {
+            Some(id) => Preview::open(id).await,
             None => None,
         };
+    }
+
+    /// Shows the task's next (`step` 1) or previous (-1) terminal. False when
+    /// it has fewer than two.
+    pub(super) async fn cycle(&mut self, step: i32) -> bool {
+        if self.ids.len() < 2 {
+            return false;
+        }
+        self.index = next_index(self.index, self.ids.len(), step);
+        self.focused = false;
+        self.terminal = Preview::open(&self.ids[self.index]).await;
+        true
     }
 
     /// Whether it is on the task at `path`.
@@ -209,11 +253,15 @@ impl Dock {
             frame.render_widget(block.title(Line::from(Span::styled("‹", DIM))), area);
             return;
         }
+        let has_several = self.ids.len() > 1;
+        let name = if has_several { format!("TERMINAL {}/{}", self.index + 1, self.ids.len()) } else { "TERMINAL".to_string() };
         let hint = if self.focused { t(" · F12 salir") } else { "" };
+        let switch = if has_several && !self.focused { t(" · [ ] cambiar") } else { "" };
         let title = Line::from(vec![
             Span::styled("› ", DIM),
-            Span::styled("TERMINAL", Style::new().add_modifier(Modifier::BOLD)),
+            Span::styled(name, Style::new().add_modifier(Modifier::BOLD)),
             Span::styled(hint, DIM),
+            Span::styled(switch, DIM),
         ]);
         let inner = block.inner(area);
         frame.render_widget(block.title(title), area);
@@ -260,6 +308,43 @@ mod tests {
     fn only_terminals_opened_for_nothing_in_particular_are_general() {
         let general: Vec<bool> = list().as_array().unwrap().iter().map(is_general).collect();
         assert_eq!(general, [true, false, true], "a missing scope is a terminal from before scopes");
+    }
+
+    /// A task can have several terminals (the app lists them all); the dock
+    /// showed only the first, with no way to reach the others.
+    #[test]
+    fn every_terminal_of_a_task_is_listed_in_order() {
+        let list = serde_json::json!([
+            { "pty_id": "pty-a", "scope": "task:/r/t" },
+            { "pty_id": "pty-b", "scope": null },
+            { "pty_id": "pty-c", "scope": "task:/r/other" },
+            { "pty_id": "pty-d", "scope": "task:/r/t" },
+        ]);
+        assert_eq!(task_terminals(&list, "/r/t"), ["pty-a", "pty-d"]);
+        assert!(task_terminals(&list, "/r/none").is_empty());
+    }
+
+    #[test]
+    fn moving_between_a_task_s_terminals_goes_round() {
+        assert_eq!(next_index(0, 3, 1), 1);
+        assert_eq!(next_index(2, 3, 1), 0);
+        assert_eq!(next_index(0, 3, -1), 2);
+        assert_eq!(next_index(0, 0, 1), 0);
+    }
+
+    #[test]
+    fn with_several_terminals_the_title_says_which_one_and_how_to_move() {
+        let mut dock = Dock::new();
+        dock.ids = vec!["pty-a".into(), "pty-b".into(), "pty-c".into()];
+        dock.index = 1;
+        let top = painted(&dock, 60, 5)[0].clone();
+        assert!(top.contains("TERMINAL 2/3"), "{top}");
+        assert!(top.contains("[ ]"), "{top}");
+
+        dock.ids.truncate(1);
+        dock.index = 0;
+        let top = painted(&dock, 60, 5)[0].clone();
+        assert!(!top.contains("1/1") && !top.contains("[ ]"), "one terminal needs no counter: {top}");
     }
 
     #[test]

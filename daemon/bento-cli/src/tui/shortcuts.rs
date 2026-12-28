@@ -54,7 +54,7 @@ fn sheet(place: Place) -> Sheet {
 const TASK_LIST: Sheet = &[
     (n_("Moverse"), &[("↑ ↓", n_("elegir tarea")), ("→ ↵", n_("ver sus ficheros")), ("/", n_("filtrar tareas"))]),
     (n_("Tareas"), &[("n", n_("nueva tarea")), ("a", n_("añadir proyecto")), ("d", n_("eliminar tarea")), ("u", n_("actualizar"))]),
-    (n_("Terminal de la tarea"), &[("t", n_("abrir su terminal o entrar en ella")), ("T", n_("plegar o desplegar la terminal")), ("F12", n_("volver de la terminal (o un clic fuera)"))]),
+    (n_("Terminal de la tarea"), &[("t", n_("abrir su terminal o entrar en ella")), ("T", n_("plegar o desplegar la terminal")), ("[ ]", n_("pasar a otra terminal de la tarea")), ("F12", n_("volver de la terminal (o un clic fuera)"))]),
     GENERAL,
 ];
 

@@ -322,6 +322,17 @@ impl Panel {
                     }
                 }
             }
+            // A task with several terminals: the dock goes through them.
+            (Tab::Tasks, KeyCode::Char(']')) => {
+                if let Some(tasks) = &mut self.tasks {
+                    tasks.dock.cycle(1).await;
+                }
+            }
+            (Tab::Tasks, KeyCode::Char('[')) => {
+                if let Some(tasks) = &mut self.tasks {
+                    tasks.dock.cycle(-1).await;
+                }
+            }
             (Tab::Tasks, KeyCode::Char('T')) => {
                 if let Some(tasks) = &mut self.tasks {
                     tasks.dock.open = !tasks.dock.open;

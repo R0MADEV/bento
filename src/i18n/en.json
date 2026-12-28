@@ -661,6 +661,7 @@
   },
   "panels": {
     "agents": {
+      "title": "Agents",
       "noTerminals": "No agents running",
       "noTerminalsHint": "Click \"+ New Agent\" to start",
       "terminalCount": "{count} agent",

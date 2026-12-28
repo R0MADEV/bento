@@ -3,7 +3,7 @@ import { attentionOf, followActivity } from '../../core/terminal/terminalActivit
 import { dropLegacyHistory, loadHistory, readSavedSessions, saveHistory, writeSavedSessions, type SavedSession } from './agentStorage'
 import { t as i18nT } from '../../i18n'
 import { buildAgentRename } from './agentRename'
-import { appT } from '../../core/i18n'
+import { hubSidebarTitle } from './hubTitle'
 import { invoke } from '@tauri-apps/api/core'
 import { createListenerScope } from '../../adapters/listenerScope'
 import { createAgentStore } from '../../core/terminal/agentStore'
@@ -146,7 +146,7 @@ export function createAgentsPanel(projectPath = '', opts: AgentsPanelOptions = {
   // ── Sidebar ───────────────────────────────────────────────────
   const cs = createCollapsibleSidebar({
     storageKey: storageScope,
-    title: appT('panelTerminal'),
+    title: hubSidebarTitle(Boolean(task)),
     defaultWidth: 220,
     minWidth: 160,
     minRemaining: 320,
