@@ -1,7 +1,10 @@
 import { t as i18nT } from '../../i18n'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { normalizeUrl, resolveTargetUrl } from '../../core/web/normalizeUrl'
 import { isWebviewVisible } from '../../core/web/webviewVisibility'
+import { createBoundsSync } from '../../core/web/boundsSync'
+import { followedUrl } from '../../core/web/followedUrl'
 import { resolveUserAgent, hostOf, getUaMode, setUaMode, type UaMode } from '../../core/web/userAgent'
 import { addHistory, searchHistory, type HistoryEntry } from '../../core/web/history'
 import { addBookmark, removeBookmark, isBookmarked, groupBookmarks, type Bookmark } from '../../core/web/bookmarks'
@@ -130,7 +133,21 @@ export function createWebPanel() {
     const mode = getUaMode(loadUaPrefs(), hostOf(url))
     uaSelect.value = mode
     invoke('web_panel_navigate', { id: panelId, url, ...getRect(), userAgent: resolveUserAgent(mode) }).catch(() => {})
+    // Navigating places the native view itself.
+    bounds.reset()
   }
+
+  // A link or redirect inside the web: the bar, history and star follow it.
+  const onLoaded = (loaded: { id: string; url: string }): void => {
+    if (loaded.id !== panelId) return
+    const next = followedUrl(currentUrl, loaded.url)
+    if (!next) return
+    currentUrl = next
+    if (document.activeElement !== input) input.value = next
+    saveHistory(addHistory(loadHistory(), next, Date.now()))
+    refreshStar()
+  }
+  const unlistenLoaded = listen<{ id: string; url: string }>('web-panel://loaded', e => onLoaded(e.payload))
 
   // Changing the engine saves it for this host and reloads (Rust recreates the webview).
   uaSelect.addEventListener('change', () => {
@@ -254,9 +271,15 @@ export function createWebPanel() {
   }
   window.addEventListener('click', onDocClick)
 
+  // One native move per frame at most, and only when the rect really changed.
+  const bounds = createBoundsSync({
+    read: getRect,
+    send: rect => { invoke('web_panel_set_bounds', { id: panelId, ...rect }).catch(() => {}) },
+    schedule: frame => { requestAnimationFrame(frame) },
+  })
   const updateBounds = () => {
     if (!currentUrl) return
-    invoke('web_panel_set_bounds', { id: panelId, ...getRect() }).catch(() => {})
+    bounds.request()
   }
 
   input.addEventListener('keydown', e => {
@@ -265,7 +288,10 @@ export function createWebPanel() {
     e.stopPropagation()
   })
   goBtn.addEventListener('click', () => { if (input.value) navigate(input.value) })
-  reloadBtn.addEventListener('click', () => { if (currentUrl) navigate(currentUrl) })
+  reloadBtn.addEventListener('click', () => {
+    if (!currentUrl) return
+    invoke('web_panel_reload', { id: panelId }).catch(() => {})
+  })
 
   // The native webview floats above the DOM, immune to CSS — it must be hidden
   // explicitly when the panel isn't visible. checkVisibility is computed from the
@@ -317,6 +343,9 @@ export function createWebPanel() {
     if (!session) return
     sessionObserver = new MutationObserver(reevaluate)
     sessionObserver.observe(session, { attributes: true, attributeFilter: ['class'] })
+    // The panel can move without changing size when the workspace around it
+    // does (window resize, a sidebar folding): follow the workspace too.
+    resizeObserver.observe(session)
   }
 
   return {
@@ -328,6 +357,7 @@ export function createWebPanel() {
       resizeObserver.disconnect()
       intersectionObserver.disconnect()
       sessionObserver?.disconnect()
+      unlistenLoaded.then(unlisten => unlisten()).catch(() => {})
       window.removeEventListener('bento:web-overlay', onOverlay)
       window.removeEventListener('click', onDocClick)
       invoke('web_panel_close', { id: panelId }).catch(() => {})

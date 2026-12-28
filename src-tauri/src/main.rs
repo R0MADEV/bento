@@ -186,6 +186,7 @@ fn main() {
             app::traffic_lights::set_traffic_lights_visible,
             app::window_prefs::set_decorations,
             app::web_panel::web_panel_navigate,
+            app::web_panel::web_panel_reload,
             app::web_panel::web_panel_set_bounds,
             app::web_panel::web_panel_set_visible,
             app::web_panel::web_panel_close,
