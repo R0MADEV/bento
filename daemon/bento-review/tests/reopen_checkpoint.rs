@@ -35,6 +35,7 @@ fn checkpoint(cwd: &str, base: &str, run: Option<&str>, saved: &str) -> Checkpoi
         branch: None,
         commit: None,
         run_id: run.map(String::from),
+        project: None,
     }
 }
 

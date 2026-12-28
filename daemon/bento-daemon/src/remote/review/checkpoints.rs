@@ -166,7 +166,7 @@ mod tests {
             base: "main".into(),
             content: content.into(),
             saved_at: now_iso8601(),
-            run_id: Some("run-http".into()),
+            run_id: Some("run-http".into()), project: None,
             branch: None,
             commit: None,
             session_id: None,

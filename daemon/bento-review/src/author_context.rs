@@ -45,7 +45,8 @@ fn for_run_in(dir: &Path, cwd: &str, branch: Option<&str>, given: Option<String>
 /// None where there is no branch to keep it under.
 fn path_in(dir: &Path, cwd: &str, branch: Option<&str>) -> Option<PathBuf> {
     let branch = crate::branches::reviewed(cwd, branch)?;
-    Some(dir.join(format!("{}.txt", crate::store::fnv1a(&format!("{cwd}:{branch}")))))
+    let key = format!("{}:{branch}", crate::store::place(cwd));
+    Some(crate::store::moved_in(dir, &key, &format!("{cwd}:{branch}"), "txt"))
 }
 
 #[cfg(test)]

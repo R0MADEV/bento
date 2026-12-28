@@ -32,6 +32,26 @@ pub struct Checkpoint {
     /// session with it. Absent on checkpoints written before this existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
+    /// Which project it reviewed (`store::place`), so it is still this
+    /// project's after the repo is moved or cloned again somewhere else, where
+    /// `cwd` no longer is. Absent on checkpoints written before this existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+/// Whether `cp` is a review of the folder `cwd`, whose place is `here`: by
+/// the project it was filed for, else, saved before that, by its folder.
+fn is_of(cp: &Checkpoint, cwd: &str, here: &str) -> bool {
+    match cp.project.as_deref() {
+        Some(project) => project == here,
+        None => cp.cwd == cwd,
+    }
+}
+
+/// `cp` as found from `cwd`: in the folder it is in now, so what is done
+/// with it next — counting whether it moved on, filing an answer — happens there.
+fn found_in(cp: Checkpoint, cwd: &str) -> Checkpoint {
+    Checkpoint { cwd: cwd.to_string(), ..cp }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -60,7 +80,33 @@ pub struct CheckpointMeta {
 }
 
 fn checkpoints_dir() -> Option<PathBuf> {
-    crate::store::store_dir("review-checkpoints")
+    let dir = crate::store::store_dir("review-checkpoints")?;
+    static FILED: std::sync::Once = std::sync::Once::new();
+    FILED.call_once(|| file_by_project_in(&dir));
+    Some(dir)
+}
+
+/// Files every review saved before they were filed by project under its
+/// project, while its folder is still there to say which one that is: so
+/// moving the repo afterwards loses none of them.
+fn file_by_project_in(dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(raw) = std::fs::read_to_string(&path) else { continue };
+        let Ok(cp) = serde_json::from_str::<Checkpoint>(&raw) else { continue };
+        let is_to_file = cp.project.is_none() && std::path::Path::new(&cp.cwd).is_dir();
+        if !is_to_file {
+            continue;
+        }
+        let cp = Checkpoint { project: Some(crate::store::place(&cp.cwd)), ..cp };
+        let Some(filed) = path_in(dir, &cp) else { continue };
+        let Ok(raw) = serde_json::to_string(&cp) else { continue };
+        let is_written = std::fs::write(&filed, raw).is_ok();
+        if is_written && filed != path {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 pub fn checkpoint_path(cwd: &str, base: &str) -> Option<PathBuf> {
@@ -70,11 +116,15 @@ pub fn checkpoint_path(cwd: &str, base: &str) -> Option<PathBuf> {
 /// Where a checkpoint belongs. Runs get their own file; one without a
 /// `run_id` keeps the old `cwd:base` location so it stays findable.
 pub fn checkpoint_path_for(cp: &Checkpoint) -> Option<PathBuf> {
-    match &cp.run_id {
-        Some(run) => checkpoints_dir()
-            .map(|dir| crate::store::entry_path(&dir, &cp.cwd, &format!("{}:{run}", cp.base))),
-        None => checkpoint_path(&cp.cwd, &cp.base),
-    }
+    path_in(&checkpoints_dir()?, cp)
+}
+
+fn path_in(dir: &std::path::Path, cp: &Checkpoint) -> Option<PathBuf> {
+    let key = match &cp.run_id {
+        Some(run) => format!("{}:{run}", cp.base),
+        None => cp.base.clone(),
+    };
+    Some(crate::store::entry_path(dir, &cp.cwd, &key))
 }
 
 /// All saved checkpoints for `cwd` (one per base branch reviewed), newest
@@ -92,8 +142,9 @@ pub fn list_checkpoint_metas(cwd: &str) -> Vec<CheckpointMeta> {
     // of the same branch resolves them all with one call.
     let mut heads: std::collections::HashMap<String, Option<String>> = std::collections::HashMap::new();
     let mut metas: Vec<CheckpointMeta> = Vec::new();
+    let here = crate::store::place(cwd);
     for cp in checkpoints_in(entries) {
-        if cp.cwd != cwd {
+        if !is_of(&cp, cwd, &here) {
             continue;
         }
         let reference = about_of(&cp);
@@ -181,8 +232,9 @@ fn reviews(cp: &Checkpoint, branch: &str) -> bool {
 fn latest_in(dir: &std::path::Path, cwd: &str, ref_name: &str) -> Option<Checkpoint> {
     // On a tie the later one wins, as `max_by_key` did.
     let mut latest: Option<(String, Checkpoint)> = None;
+    let here = crate::store::place(cwd);
     for cp in saved_in(dir) {
-        let is_this_review = cp.cwd == cwd && reviews(&cp, ref_name);
+        let is_this_review = is_of(&cp, cwd, &here) && reviews(&cp, ref_name);
         if !is_this_review {
             continue;
         }
@@ -193,7 +245,7 @@ fn latest_in(dir: &std::path::Path, cwd: &str, ref_name: &str) -> Option<Checkpo
         }
         latest = Some((key, cp));
     }
-    latest.map(|(_, cp)| cp)
+    latest.map(|(_, cp)| found_in(cp, cwd))
 }
 
 /// The saved checkpoint to reopen for `(cwd, base)`: the one filed under that
@@ -209,7 +261,7 @@ pub fn get_checkpoint(cwd: &str, base: &str) -> Option<Checkpoint> {
         .ok()
         .and_then(|raw| serde_json::from_str::<Checkpoint>(&raw).ok())
     {
-        return Some(cp);
+        return Some(found_in(cp, cwd));
     }
     latest_in(&checkpoints_dir()?, cwd, base)
 }
@@ -259,9 +311,9 @@ pub fn for_question(cwd: &str, branch: Option<&str>, run_id: Option<&str>) -> Op
 
 fn for_question_in(dir: &std::path::Path, cwd: &str, base: &str, run_id: Option<&str>) -> Option<Checkpoint> {
     let Some(run) = run_id else { return latest_in(dir, cwd, base) };
-    saved_in(dir)
-        .into_iter()
-        .find(|cp| cp.cwd == cwd && cp.run_id.as_deref() == Some(run))
+    let here = crate::store::place(cwd);
+    let found = saved_in(dir).into_iter().find(|cp| is_of(cp, cwd, &here) && cp.run_id.as_deref() == Some(run));
+    found.map(|cp| found_in(cp, cwd))
 }
 
 /// Every checkpoint readable in `dir`.
@@ -293,7 +345,7 @@ pub fn get_run(cwd: &str, base: &str, run_id: &str) -> Option<Checkpoint> {
     let dir = checkpoints_dir()?;
     let path = crate::store::entry_path(&dir, cwd, &format!("{base}:{run_id}"));
     let raw = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str::<Checkpoint>(&raw).ok()
+    serde_json::from_str::<Checkpoint>(&raw).ok().map(|cp| found_in(cp, cwd))
 }
 
 /// Writes `cp` to its checkpoint file — shared by the HTTP `PUT
@@ -325,7 +377,8 @@ fn stamped(cp: &Checkpoint) -> Checkpoint {
         false => reviewed_at(&cp.cwd, cp.branch.clone()),
     };
     let base = branch.clone().unwrap_or_else(|| cp.base.clone());
-    Checkpoint { base, branch, commit: cp.commit.clone().or(commit), ..cp.clone() }
+    let project = Some(crate::store::place(&cp.cwd));
+    Checkpoint { base, branch, commit: cp.commit.clone().or(commit), project, ..cp.clone() }
 }
 
 pub use crate::timestamp::now_iso8601;
@@ -355,11 +408,12 @@ pub fn delete_run(cwd: &str, run_id: &str) -> Result<bool, String> {
 
 fn delete_run_in(dir: &std::path::Path, cwd: &str, run_id: &str) -> Result<bool, String> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Ok(false) };
+    let here = crate::store::place(cwd);
     for entry in entries.flatten() {
         let path = entry.path();
         let Ok(raw) = std::fs::read_to_string(&path) else { continue };
         let Ok(cp) = serde_json::from_str::<Checkpoint>(&raw) else { continue };
-        let is_it = cp.cwd == cwd && cp.run_id.as_deref() == Some(run_id);
+        let is_it = is_of(&cp, cwd, &here) && cp.run_id.as_deref() == Some(run_id);
         if !is_it {
             continue;
         }
@@ -395,7 +449,7 @@ mod tests {
     fn a_review_is_about_the_branch_it_reviewed_else_the_ref_it_is_filed_under() {
         let cp = |branch: Option<&str>| Checkpoint {
             cwd: "/r".into(), base: "main".into(), content: String::new(), saved_at: String::new(),
-            session_id: None, session_agent: None, branch: branch.map(Into::into), commit: None, run_id: None,
+            session_id: None, session_agent: None, branch: branch.map(Into::into), commit: None, run_id: None, project: None,
         };
         assert_eq!(about_of(&cp(Some("feat/x"))), "feat/x");
         assert_eq!(about_of(&cp(None)), "main");
@@ -452,6 +506,7 @@ mod run_tests {
             branch: None,
             commit: None,
             run_id: run.map(String::from),
+            project: None,
         }
     }
 
@@ -510,6 +565,7 @@ mod reopen_tests {
             branch: None,
             commit: None,
             run_id: run.map(String::from),
+            project: None,
         };
         let key = match run {
             Some(run) => format!("{base}:{run}"),
@@ -642,6 +698,39 @@ mod stamp_tests {
 
         assert!(branch.is_none());
         assert!(commit.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn reopen_tests_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("bento-cp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_review_is_found_from_another_clone_of_its_project_and_an_old_one_is_filed_by_it() {
+        use crate::test_support::{repo, run};
+        let first = repo("cp-first");
+        run(&first.0, &["remote", "add", "origin", "git@github.com:irontec/ivozprovider.git"]);
+        let second = repo("cp-second");
+        run(&second.0, &["remote", "add", "origin", "https://github.com/Irontec/ivozprovider"]);
+        let (first_path, second_path) = (first.0.to_str().unwrap(), second.0.to_str().unwrap());
+        let dir = reopen_tests_dir("clones");
+        let legacy = dir.join(format!("{}.json", crate::store::fnv1a(&format!("{first_path}:main:run-1"))));
+        let old = Checkpoint {
+            cwd: first_path.into(), base: "main".into(), content: "report".into(), saved_at: "2026-12-01T00:00:00Z".into(),
+            session_id: None, session_agent: None, branch: None, commit: None, run_id: Some("run-1".into()), project: None,
+        };
+        std::fs::write(&legacy, serde_json::to_string(&old).unwrap()).unwrap();
+
+        file_by_project_in(&dir);
+        assert!(!legacy.exists(), "filed again under its project");
+        let found = for_question_in(&dir, second_path, "", Some("run-1")).expect("the other clone finds it");
+        assert_eq!(found.cwd, second_path, "and works on it where it is now");
+        assert_eq!(found.project.as_deref(), Some("github.com/irontec/ivozprovider"));
+        assert_eq!(latest_in(&dir, second_path, "main").map(|cp| cp.content).as_deref(), Some("report"));
+        assert!(delete_run_in(&dir, second_path, "run-1").unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

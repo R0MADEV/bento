@@ -47,7 +47,7 @@ fn checkpoint(cwd: &str) -> Checkpoint {
         base: "main".into(),
         content: "informe".into(),
         saved_at: "2026-09-01T10:00:00Z".into(),
-        run_id: Some("run-1".into()),
+        run_id: Some("run-1".into()), project: None,
         branch: None,
         commit: None,
         session_id: None,

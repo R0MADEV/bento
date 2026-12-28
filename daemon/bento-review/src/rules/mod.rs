@@ -57,35 +57,8 @@ fn project_key(folder: &str) -> String {
     crate::store::fnv1a(&identity(folder))
 }
 
-/// What makes a project the same one anywhere: its `origin` (else its first
-/// remote) as `host/owner/repo`, or its own folder when it has none.
 fn identity(folder: &str) -> String {
-    let remote = crate::vcs::git_cmd(folder, &["remote", "get-url", "origin"]).ok().or_else(|| {
-        let first = crate::vcs::git_cmd(folder, &["remote"]).ok()?.lines().next()?.trim().to_string();
-        crate::vcs::git_cmd(folder, &["remote", "get-url", &first]).ok()
-    });
-    match remote.map(|url| normalize_remote(&url)).filter(|url| !url.is_empty()) {
-        Some(url) => url,
-        None => project_of(folder),
-    }
-}
-
-/// `git@github.com:Irontec/isbc.git`, `https://user@github.com/irontec/isbc`
-/// and `ssh://git@github.com:22/irontec/isbc.git` are all `github.com/irontec/isbc`.
-fn normalize_remote(url: &str) -> String {
-    let url = url.trim().trim_end_matches('/');
-    let url = url.strip_suffix(".git").unwrap_or(url);
-    let (host, path) = match url.split_once("://") {
-        Some((_, rest)) => rest.split_once('/').unwrap_or((rest, "")),
-        None => url.split_once(':').unwrap_or((url, "")),
-    };
-    let host = host.rsplit('@').next().unwrap_or(host);
-    let host = host.split(':').next().unwrap_or(host);
-    let path = path.trim_matches('/');
-    if path.is_empty() {
-        return host.to_lowercase();
-    }
-    format!("{host}/{path}").to_lowercase()
+    crate::store::project_identity(folder)
 }
 
 /// The folder of a scope's rules: `None` is the global one.
@@ -304,7 +277,7 @@ mod tests {
             "https://user@github.com/irontec/isbc/",
             "ssh://git@github.com:22/irontec/isbc.git",
         ] {
-            assert_eq!(normalize_remote(url), "github.com/irontec/isbc", "{url}");
+            assert_eq!(crate::store::normalize_remote(url), "github.com/irontec/isbc", "{url}");
         }
     }
 

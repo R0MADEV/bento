@@ -21,18 +21,23 @@ pub struct ProjectSettings {
 /// none saved reads as empty.
 pub fn load(folder: &str) -> ProjectSettings {
     let Some(dir) = crate::store::store_dir("projects") else { return ProjectSettings::default() };
-    load_in(&dir, &key_of(folder))
+    load_in(&dir, &key_of(&dir, folder))
 }
 
 pub fn save(folder: &str, settings: &ProjectSettings) -> Result<(), String> {
     let dir = crate::store::store_dir("projects").ok_or("no home dir")?;
-    save_in(&dir, &key_of(folder), settings)
+    save_in(&dir, &key_of(&dir, folder), settings)
 }
 
-/// Which project a folder's settings are filed under: its repo's own folder,
-/// so every task of it and every client finds the same ones.
-fn key_of(folder: &str) -> String {
-    main_folder(folder).unwrap_or_else(|| folder.trim_end_matches('/').to_string())
+/// Which project a folder's settings are filed under: its project
+/// (`store::project_identity`), so every task of it, every client and every
+/// clone of it, wherever it is, finds the same ones. Those still filed by the
+/// repo's folder, as they were, are moved over.
+fn key_of(dir: &Path, folder: &str) -> String {
+    let repo = main_folder(folder).unwrap_or_else(|| folder.trim_end_matches('/').to_string());
+    let key = crate::store::project_identity(&repo);
+    crate::store::moved_in(dir, &key, &repo, "json");
+    key
 }
 
 fn load_in(dir: &Path, repo: &str) -> ProjectSettings {
@@ -140,5 +145,26 @@ mod tests {
         let saved = ProjectSettings { project_key: Some("custom".into()), ..ProjectSettings::default() };
         assert_eq!(project_key("/code/deitu/", &saved), "custom");
         assert_eq!(project_key("/code/deitu/", &ProjectSettings::default()), "deitu");
+    }
+
+    #[test]
+    fn a_project_s_settings_follow_it_to_another_clone_and_old_ones_are_moved_over() {
+        let first = repo("settings-first");
+        commit_file(&first.0, "root\n", "root");
+        run(&first.0, &["remote", "add", "origin", "git@github.com:irontec/isbc.git"]);
+        let second = repo("settings-second");
+        commit_file(&second.0, "root\n", "root");
+        run(&second.0, &["remote", "add", "origin", "https://github.com/irontec/isbc.git"]);
+        let dir = dir("clones");
+        let main = main_folder(first.0.to_str().unwrap()).unwrap();
+        let saved = ProjectSettings { base: Some("origin/develop".into()), ..ProjectSettings::default() };
+        save_in(&dir, &main, &saved).unwrap();
+
+        let key = key_of(&dir, second.0.to_str().unwrap());
+        assert_eq!(key, "github.com/irontec/isbc");
+        assert_eq!(load_in(&dir, &key), ProjectSettings::default(), "nothing moved until the first clone asks");
+        assert_eq!(load_in(&dir, &key_of(&dir, first.0.to_str().unwrap())), saved);
+        assert_eq!(load_in(&dir, &key_of(&dir, second.0.to_str().unwrap())), saved, "the other clone reads them too");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

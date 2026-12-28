@@ -31,7 +31,7 @@ impl Filing {
             session_agent,
             branch: self.branch.clone(),
             commit: None,
-            run_id: Some(self.run_id.clone()),
+            run_id: Some(self.run_id.clone()), project: None,
         };
         let _ = save_checkpoint(&cp);
     }

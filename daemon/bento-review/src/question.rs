@@ -74,7 +74,7 @@ mod tests {
             session_agent: None,
             branch: branch.map(String::from),
             commit: commit.map(String::from),
-            run_id: None,
+            run_id: None, project: None,
         }
     }
 

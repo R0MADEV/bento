@@ -144,7 +144,7 @@ fn file(info: &RunInfo, document: &str) {
         session_agent: None,
         branch: info.branch.clone(),
         commit: None,
-        run_id: Some(info.id.clone()),
+        run_id: Some(info.id.clone()), project: None,
     };
     let _ = crate::remote::review::save_checkpoint(&checkpoint);
 }

@@ -194,7 +194,7 @@ pub(crate) fn dispatch(
                     base: base.clone(),
                     content: content.clone(),
                     saved_at: crate::remote::review::now_iso8601(),
-                    run_id: req.run_id.clone(),
+                    run_id: req.run_id.clone(), project: None,
                     branch: req.branch.clone(),
                     commit: None,
                     session_id: req.session_id.clone(),
