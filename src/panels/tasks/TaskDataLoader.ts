@@ -6,7 +6,7 @@ import type { RebaseStatus } from '../../core/git/gitTypes'
 import { applyOverview, loadTaskOverview, type TaskState } from './taskOverview'
 import { taskT } from './i18n'
 import { taskGit } from './taskGitClient'
-import { diffGit } from '../diff/diffGitClient'
+import { gitClient } from '../../core/git/gitClient'
 
 export async function loadTaskData(options: {
   repoPath: string
@@ -38,7 +38,7 @@ export async function loadTaskData(options: {
   const savedPath = panelStore.selected()
   try {
     const [defaultBranch, remoteBranches] = await Promise.all([
-      diffGit.defaultBranch(repoPath),
+      gitClient.defaultBranch(repoPath),
       taskGit.remoteBranches(repoPath).catch(() => [] as string[]),
       panelStore.loadSettings(repoPath),
     ])

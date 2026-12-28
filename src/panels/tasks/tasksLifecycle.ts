@@ -5,7 +5,7 @@ import type { Worktree } from '../../core/git/worktree'
 import { fetchTaskIssue } from './taskJiraClient'
 import { taskT } from './i18n'
 import { taskGit } from './taskGitClient'
-import { diffGit } from '../diff/diffGitClient'
+import { gitClient } from '../../core/git/gitClient'
 import type { IsolateResult } from './TaskDockerView'
 import { loadTaskData } from './TaskDataLoader'
 import { applyOverview, loadTaskOverview } from './taskOverview'
@@ -79,7 +79,7 @@ export async function loadMultiRepo(ctx: TasksPanelCtx, repos: string[]): Promis
   let shown = { statuses: new Map<string, number>(), running: new Set<string>() }
   try {
     await loadReposInStages(repos, {
-      defaultBranch: repo => diffGit.defaultBranch(repo),
+      defaultBranch: repo => gitClient.defaultBranch(repo),
       worktrees: repo => taskGit.worktrees(repo),
       // Everything the rows show, one answer per project from the core.
       overview: (repo, base) => loadTaskOverview(repo, base),

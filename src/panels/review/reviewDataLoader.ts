@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { open as pickFolder } from '@tauri-apps/plugin-dialog'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { loadPatchFiles, type DiffFiles } from '../../core/git/diffStats'
-import { diffGit } from '../diff/diffGitClient'
+import { gitClient } from '../../core/git/gitClient'
 import { reviewT } from './i18n'
 import { renderMarkdown } from '../../core/notes/renderMarkdown'
 import type { ReviewChangeFile, GhComment, GhPr, FileTypeFilter } from './reviewFormat'
@@ -367,9 +367,9 @@ export function buildReviewDataLoader(dom: ReviewDataLoaderDom, state: ReviewDat
     const repoPath = state.getRepoPath()
     if (!repoPath) return
     const [defaultBranch, branches, currentBranch] = await Promise.all([
-      diffGit.defaultBranch(repoPath),
-      diffGit.reviewBranches(repoPath),
-      diffGit.currentBranch(repoPath),
+      gitClient.defaultBranch(repoPath),
+      gitClient.reviewBranches(repoPath),
+      gitClient.currentBranch(repoPath),
     ])
     const allBranches = currentBranch
       ? [currentBranch, ...branches.filter(branch => branch !== currentBranch)]

@@ -1,3 +1,4 @@
+import { withKnownPanels } from './knownPanelsLayout'
 import { createDockview, type DockviewApi, type AddPanelOptions } from 'dockview-core'
 import type { PanelRegistry } from '../panels/registry'
 import { lowestAvailableNumber } from '../core/terminal/lowestAvailableNumber'
@@ -293,7 +294,7 @@ export function createWorkspaceView(panels: PanelRegistry, options: WorkspaceOpt
     input.addEventListener('blur', save)
   })
 
-  tryRestore(options.savedLayout)
+  tryRestore(withKnownPanels(options.savedLayout, type => panels.get(type) !== undefined))
   updateEmpty()
 
   function tryRestore(layout: unknown): boolean {

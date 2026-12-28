@@ -21,7 +21,7 @@ pub fn diff_files(raw: &str) -> DiffFiles {
     DiffFiles { hash, files: bento_review::changes::patch_files(raw) }
 }
 
-/// Everything uncommitted, new files included, as the Diff panel lists it.
+/// Everything uncommitted, new files included, as the Review panel lists it.
 #[tauri::command]
 pub async fn git_diff_files(path: String) -> Result<DiffFiles, String> {
     tauri::async_runtime::spawn_blocking(move || bento_review::status::worktree_diff(&path).map(|raw| diff_files(&raw)))

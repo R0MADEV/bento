@@ -55,8 +55,6 @@
     "commandPlaceholder": "Escribe un comando…",
     "addPanel": "Añadir panel",
     "emptyWorkspace": "Espacio vacío",
-    "panelDiff": "Diff",
-    "newDiff": "Nuevo panel Diff",
     "panelReview": "Tech Review",
     "newReview": "Nuevo panel Tech Review",
     "newRemote": "Control desde el móvil",
@@ -194,18 +192,6 @@
     "reviewSettings": "Ajustes de la review",
     "runOpenTerminal": "Abrir terminal",
     "runActions": "Acciones de la review"
-  },
-  "diff": {
-    "title": "Diff",
-    "worktreeMode": "Worktree",
-    "logMode": "Historial",
-    "noRepo": "No hay repositorio seleccionado",
-    "noRepoHint": "Abre una carpeta para ver sus cambios",
-    "openRepo": "Abrir repo…",
-    "noChanges": "Sin cambios en el árbol de trabajo",
-    "loading": "Cargando…",
-    "noFiles": "Sin archivos",
-    "refresh": "Actualizar"
   },
   "tasks": {
     "tasks": "Tareas",

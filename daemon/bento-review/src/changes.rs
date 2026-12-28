@@ -84,7 +84,7 @@ pub struct PatchFile {
     pub state: String,
 }
 
-/// The patch cut into its files, as the review and the diff panels list them.
+/// The patch cut into its files, as the review panels list them.
 pub fn patch_files(patch: &str) -> Vec<PatchFile> {
     changed_files(patch, "")
         .into_iter()

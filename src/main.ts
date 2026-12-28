@@ -13,7 +13,6 @@ import { jiraPanelDefinition } from './panels/jira/definition'
 import { dockerPanelDefinition } from './panels/docker/definition'
 import { vaultPanelDefinition } from './panels/vault/definition'
 import { tasksPanelDefinition } from './panels/tasks/definition'
-import { diffPanelDefinition } from './panels/diff/definition'
 import { reviewPanelDefinition } from './panels/review/definition'
 import { remotePanelDefinition } from './panels/remote/definition'
 import { M3UChannelRepository } from './adapters/M3UChannelRepository'
@@ -88,7 +87,6 @@ panels.register(jiraPanelDefinition)
 panels.register(dockerPanelDefinition)
 panels.register(vaultPanelDefinition)
 panels.register(tasksPanelDefinition)
-panels.register(diffPanelDefinition)
 panels.register(reviewPanelDefinition)
 panels.register(remotePanelDefinition)
 

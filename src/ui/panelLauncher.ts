@@ -13,7 +13,6 @@ interface LauncherEntry {
 const ENTRIES: LauncherEntry[] = [
   { type: 'terminal', icon: 'terminal', label: () => appT('newTerminal') },
   { type: 'tasks',    icon: 'tasks',    label: () => appT('newTasks') },
-  { type: 'diff',     icon: 'diff',     label: () => appT('newDiff') },
   { type: 'review',   icon: 'review',   label: () => appT('newReview') },
   { type: 'docker',   icon: 'docker',   label: () => appT('newDocker') },
   { type: 'db',       icon: 'db',       label: () => appT('newDb') },

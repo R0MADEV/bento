@@ -18,13 +18,6 @@ pub async fn git_remote_branches(repo: String) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-pub async fn git_all_remote_branches(repo: String) -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || branches::all_remote_branches(&repo))
-        .await
-        .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
 pub async fn git_review_branches(repo: String) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || branches::review_branches(&repo))
         .await

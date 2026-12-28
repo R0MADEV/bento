@@ -62,16 +62,6 @@ pub fn task_progress(tasks: Vec<(u32, u32)>) -> bento_review::task_badges::TaskP
     bento_review::task_badges::task_progress(&tasks)
 }
 
-#[tauri::command]
-pub async fn git_branch_diff(path: String, base: String) -> Result<String, String> {
-    blocking(move || bento_review::status::branch_diff(&path, &base)).await
-}
-
-#[tauri::command]
-pub async fn git_review_worktree_diff(path: String, base: String) -> Result<String, String> {
-    blocking(move || bento_review::status::review_worktree_diff(&path, &base)).await
-}
-
 /// The files left in conflict. Which porcelain codes count is up to
 /// `bento_review::status`, which is also where the rebase's list comes from.
 #[tauri::command]
