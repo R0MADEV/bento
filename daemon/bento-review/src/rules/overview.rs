@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-use super::{list_in, project_of, save_sets_in, sets_in, stored_projects, store_root, valid_name, Applied, Kind, RuleSets};
+use super::{list_dir, list_in, project_key, project_of, save_sets_in, sets_file, sets_in, stored_projects, store_root, valid_name, Applied, Kind, RuleSets};
 
 /// One of the project's rules for a kind: `position` (from 1) when chosen.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,17 +81,25 @@ pub fn tree(folder: Option<&str>) -> Tree {
 
 fn tree_in(root: &Path, known: &[String], folder: Option<&str>) -> Tree {
     let current = folder.map(project_of);
-    let mut paths: Vec<String> = known.iter().map(|path| path.trim_end_matches('/').to_string()).collect();
-    for path in stored_projects(root).into_iter().chain(current.clone()) {
-        if !paths.contains(&path) {
-            paths.push(path);
+    // One row per project, not per folder: clones sharing a remote are one.
+    // Where it is now (known, or the one asked about) is the folder shown;
+    // one whose folder is gone is found by the key its rules are filed under.
+    let here = known.iter().map(|path| path.trim_end_matches('/').to_string()).chain(current.clone());
+    let mut rows: Vec<(String, String)> = Vec::new();
+    let here = here.map(|path| {
+        let key = project_key(&path);
+        (path, key)
+    });
+    for (path, key) in here.chain(stored_projects(root)) {
+        if !rows.iter().any(|(_, have)| have == &key) {
+            rows.push((path, key));
         }
     }
-    let projects = paths
+    let projects = rows
         .into_iter()
-        .map(|path| {
-            let rules = list_in(root, Some(&path));
-            let sets = sets_in(root, &path);
+        .map(|(path, key)| {
+            let rules = list_dir(&root.join("projects").join(&key));
+            let sets = sets_file(&root.join("projects").join(format!("{key}.json")));
             let name = bento_core::task_repos::project_name(&path).to_string();
             ProjectRules { task: choices(&sets.task, &rules), review: choices(&sets.review, &rules), rules, name, path }
         })
@@ -212,6 +220,20 @@ mod tests {
         ]);
         assert_eq!(tree.projects[0].review[0], Choice { name: "b".into(), position: Some(1) });
         assert_eq!(tree.current, None);
+    }
+
+    #[test]
+    fn a_project_whose_folder_is_gone_still_shows_its_rules() {
+        let root = store("gone");
+        let gone = "/nowhere/deleted-repo";
+        save_in(root.path(), Some(gone), "kept", "x").unwrap();
+        let key = super::super::project_key(gone);
+        std::fs::write(root.path().join("projects").join(&key).join("PATH"), "/nowhere/deleted-repo").unwrap();
+
+        let tree = tree_in(root.path(), &[], None);
+
+        assert_eq!(tree.projects.len(), 1);
+        assert_eq!(tree.projects[0].rules, vec!["kept"]);
     }
 
     #[test]

@@ -50,10 +50,42 @@ fn store_root() -> Result<PathBuf, String> {
     crate::store::store_dir("rules").ok_or_else(|| "no home dir".to_string())
 }
 
-/// The project a folder belongs to, a task's included: where its rules are filed.
+/// Where a project's rules are filed: by its git remote, so every clone of it
+/// — wherever each developer keeps it, a task's worktree included, cloned again
+/// somewhere else — finds the same rules. A repo with no remote, by its folder.
 fn project_key(folder: &str) -> String {
-    let main = crate::project_settings::main_folder(folder);
-    crate::store::fnv1a(&main.unwrap_or_else(|| folder.trim_end_matches('/').to_string()))
+    crate::store::fnv1a(&identity(folder))
+}
+
+/// What makes a project the same one anywhere: its `origin` (else its first
+/// remote) as `host/owner/repo`, or its own folder when it has none.
+fn identity(folder: &str) -> String {
+    let remote = crate::vcs::git_cmd(folder, &["remote", "get-url", "origin"]).ok().or_else(|| {
+        let first = crate::vcs::git_cmd(folder, &["remote"]).ok()?.lines().next()?.trim().to_string();
+        crate::vcs::git_cmd(folder, &["remote", "get-url", &first]).ok()
+    });
+    match remote.map(|url| normalize_remote(&url)).filter(|url| !url.is_empty()) {
+        Some(url) => url,
+        None => project_of(folder),
+    }
+}
+
+/// `git@github.com:Irontec/isbc.git`, `https://user@github.com/irontec/isbc`
+/// and `ssh://git@github.com:22/irontec/isbc.git` are all `github.com/irontec/isbc`.
+fn normalize_remote(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    let (host, path) = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').unwrap_or((rest, "")),
+        None => url.split_once(':').unwrap_or((url, "")),
+    };
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let host = host.split(':').next().unwrap_or(host);
+    let path = path.trim_matches('/');
+    if path.is_empty() {
+        return host.to_lowercase();
+    }
+    format!("{host}/{path}").to_lowercase()
 }
 
 /// The folder of a scope's rules: `None` is the global one.
@@ -80,17 +112,21 @@ pub(crate) fn project_of(folder: &str) -> String {
     crate::project_settings::main_folder(folder).unwrap_or_else(|| folder.trim_end_matches('/').to_string())
 }
 
-/// Every project that has rules or choices stored, by its folder.
-fn stored_projects(root: &Path) -> Vec<String> {
+/// Every project that has rules or choices stored: the folder its rules were
+/// last written from, and the key they are filed under — kept, since that
+/// folder may be gone and a key is not worked out from a folder that is.
+fn stored_projects(root: &Path) -> Vec<(String, String)> {
     let Ok(entries) = std::fs::read_dir(root.join("projects")) else { return Vec::new() };
-    let mut paths: Vec<String> = entries
+    let mut stored: Vec<(String, String)> = entries
         .filter_map(|entry| entry.ok())
-        .filter_map(|entry| std::fs::read_to_string(entry.path().join(PATH_FILE)).ok())
-        .map(|path| path.trim().to_string())
-        .filter(|path| !path.is_empty())
+        .filter_map(|entry| {
+            let path = std::fs::read_to_string(entry.path().join(PATH_FILE)).ok()?.trim().to_string();
+            let key = entry.file_name().to_str()?.to_string();
+            (!path.is_empty()).then_some((path, key))
+        })
         .collect();
-    paths.sort();
-    paths
+    stored.sort();
+    stored
 }
 
 fn sets_path(root: &Path, folder: &str) -> PathBuf {
@@ -129,7 +165,12 @@ pub fn delete(project: Option<&str>, name: &str) -> Result<(), String> {
 }
 
 fn list_in(root: &Path, project: Option<&str>) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(folder_of(root, project)) else { return Vec::new() };
+    list_dir(&folder_of(root, project))
+}
+
+/// The rules in one folder of rules, by name.
+fn list_dir(folder: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
     let mut names: Vec<String> = entries
         .filter_map(|entry| entry.ok())
         .filter_map(|entry| entry.file_name().to_str()?.strip_suffix(".md").map(str::to_string))
@@ -173,7 +214,11 @@ pub fn save_sets(folder: &str, sets: &RuleSets) -> Result<(), String> {
 }
 
 fn sets_in(root: &Path, folder: &str) -> RuleSets {
-    let Ok(raw) = std::fs::read_to_string(sets_path(root, folder)) else { return RuleSets::default() };
+    sets_file(&sets_path(root, folder))
+}
+
+fn sets_file(path: &Path) -> RuleSets {
+    let Ok(raw) = std::fs::read_to_string(path) else { return RuleSets::default() };
     serde_json::from_str(&raw).unwrap_or_default()
 }
 
@@ -249,6 +294,40 @@ mod tests {
         delete_in(root.path(), None, "roma").unwrap();
         delete_in(root.path(), None, "roma").unwrap();
         assert!(list_in(root.path(), None).is_empty());
+    }
+
+    #[test]
+    fn a_remote_is_the_same_project_however_it_is_written() {
+        for url in [
+            "git@github.com:Irontec/isbc.git",
+            "https://github.com/irontec/isbc.git",
+            "https://user@github.com/irontec/isbc/",
+            "ssh://git@github.com:22/irontec/isbc.git",
+        ] {
+            assert_eq!(normalize_remote(url), "github.com/irontec/isbc", "{url}");
+        }
+    }
+
+    #[test]
+    fn two_clones_of_one_remote_anywhere_share_their_rules() {
+        let root = store("clones");
+        let (mine, mine_path) = git_repo("rules-clone-a");
+        let (theirs, theirs_path) = git_repo("rules-clone-b");
+        for clone in [&mine.0, &theirs.0] {
+            run(clone, &["remote", "add", "origin", "git@github.com:irontec/isbc.git"]);
+        }
+        save_in(root.path(), Some(&mine_path), "isbc", "x").unwrap();
+
+        assert_eq!(list_in(root.path(), Some(&theirs_path)), vec!["isbc"]);
+        let (other, other_path) = git_repo("rules-clone-c");
+        run(&other.0, &["remote", "add", "origin", "git@github.com:irontec/aps.git"]);
+        assert!(list_in(root.path(), Some(&other_path)).is_empty(), "another remote is another project");
+    }
+
+    #[test]
+    fn a_repo_with_no_remote_is_its_folder() {
+        let (main, path) = git_repo("rules-no-remote");
+        assert_eq!(identity(&path), main.0.canonicalize().unwrap().to_string_lossy());
     }
 
     #[test]
