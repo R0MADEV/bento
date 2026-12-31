@@ -36,11 +36,10 @@ fn unaccented(letter: char) -> char {
     }
 }
 
-/// The task's folder: beside the repo, named after it and the branch's name
-/// without its `feat/`.
+/// The task's folder: named after its branch, in the repo's worktrees
+/// folder (`bento_core::worktree_names::folder`).
 pub fn task_path(repo: &str, branch: &str) -> String {
-    let name = branch.strip_prefix("feat/").unwrap_or(branch);
-    format!("{}-{name}", repo.trim_end_matches('/'))
+    bento_core::worktree_names::folder(repo, branch)
 }
 
 /// Creates the task named `name` in `repo` as the app does: its branch off
@@ -65,7 +64,7 @@ mod tests {
         let root = repo.0.to_string_lossy().to_string();
         let path = create_named(&root, "Login Form").unwrap();
         let _cleanup = test_support::TestRepo(path.clone().into());
-        assert_eq!(path, format!("{root}-login-form"));
+        assert_eq!(path, bento_core::worktree_names::folder(&root, "feat/login-form"));
         let branch = test_support::run(std::path::Path::new(&path), &["rev-parse", "--abbrev-ref", "HEAD"]);
         assert_eq!(branch.trim(), "feat/login-form");
         assert!(create_named(&root, "Login Form").is_err(), "the same name twice is refused");
@@ -98,8 +97,9 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_sits_beside_the_repo() {
-        assert_eq!(task_path("/x/bento", "feat/login"), "/x/bento-login");
-        assert_eq!(task_path("/x/bento/", "feat/login"), "/x/bento-login");
+    fn the_folder_is_the_branch_s_in_the_repo_s_worktrees_folder() {
+        let expected = std::path::Path::new("/x/bento.worktrees/feat-login").to_string_lossy().to_string();
+        assert_eq!(task_path("/x/bento", "feat/login"), expected);
+        assert_eq!(task_path("/x/bento/", "feat/login"), expected);
     }
 }

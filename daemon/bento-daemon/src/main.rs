@@ -11,6 +11,7 @@ mod remote;
 mod review_runs;
 #[cfg(unix)]
 mod upgrade;
+mod worktree_port;
 
 use bento_core::PtyManager;
 use remote::RemoteControl;

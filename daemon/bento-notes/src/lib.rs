@@ -15,10 +15,7 @@ pub struct NoteFile {
 
 /// The notes directory, creating it if needed.
 pub fn notes_dir() -> Result<PathBuf, String> {
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .map_err(|_| "no home dir".to_string())?;
-    let directory = PathBuf::from(home).join(".config").join("bento").join("notes");
+    let directory = bento_core::bento_config_dir()?.join("notes");
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     Ok(directory)
 }

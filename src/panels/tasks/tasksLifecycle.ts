@@ -1,3 +1,4 @@
+import { taskAgentsScope } from '../agents/taskHubs'
 import { invoke } from '@tauri-apps/api/core'
 import { loadTaskRepos } from '../../core/git/taskRepos'
 import { confirm as askConfirm } from '@tauri-apps/plugin-dialog'
@@ -6,13 +7,14 @@ import { fetchTaskIssue } from './taskJiraClient'
 import { taskT } from './i18n'
 import { taskGit } from './taskGitClient'
 import { gitClient } from '../../core/git/gitClient'
-import type { IsolateResult } from './TaskDockerView'
+import type { IsolateResult } from '../../generated/bindings/IsolateResult'
 import { loadTaskData } from './TaskDataLoader'
 import { applyOverview, loadTaskOverview } from './taskOverview'
 import type { TasksPanelCtx } from './tasksPanelContext'
-import { prepareTaskDevcontainer, repositoryFor, selectRow, selectWorktree, taskStateOf } from './tasksPanelContext'
+import { disposeDetail, prepareTaskDevcontainer, repositoryFor, selectRow, selectWorktree, taskStateOf } from './tasksPanelContext'
 import { note, showDetail } from './tasksPanelHelpers'
 import { renderList, refreshCreateForm } from './tasksListView'
+import { announceWorktreeRemoved } from '../../core/web/worktreeRemoved'
 import { showChanges } from './tasksDiffView'
 import { showRebasePaused } from './tasksRebaseView'
 import { loadReposInStages } from './multiRepoLoad'
@@ -35,10 +37,8 @@ export async function createTask(ctx: TasksPanelCtx, name: string, repository = 
       selectWorktree(ctx, row, wt)
       row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
-    if (made.isolate) {
-      if (wt) ctx.dockerView.show(made.isolate, wt)
-      return
-    }
+    if (made.isolate && wt) ctx.dockerView.show(made.isolate, wt)
+    if (made.isolate) return
     if (made.isolateError) { showDetail(ctx, note(made.isolateError, 'db-detail-error')); return }
     // No root docker-compose.yml → maybe a devcontainer project (compose under .devcontainer/).
     if (made.noCompose && wt) {
@@ -56,12 +56,16 @@ export async function deleteWorktree(ctx: TasksPanelCtx, wt: Worktree): Promise<
   )
   if (!ok) return
   try {
-    // The daemon deletes it as every client does: stack stopped, worktree and
-    // branch gone, its terminals closed, its agents' history dropped.
+    // The daemon deletes it as every client does: stack stopped, worktree (its
+    // branch stays), its terminals closed, its agents' history dropped.
     await invoke('task_delete', { repo: repositoryFor(ctx, wt), path: wt.path, force: total > 0 })
     // What only this window holds: the worktree's agents hub and its list.
     ctx.forgetTerminal(wt.path)
-    try { localStorage.removeItem(`bento.agents.wt:${wt.path}.sessions`) } catch { /* ignore */ }
+    try { localStorage.removeItem(`${taskAgentsScope(wt.path)}.sessions`) } catch { /* ignore */ }
+    // Its page (if shown here) closes, and its browser data goes with it:
+    // cookies, sessions, storage and cache of a task that no longer exists.
+    disposeDetail(ctx)
+    announceWorktreeRemoved(wt.path)
     showDetail(ctx, note(taskT('selectTask'), 'db-detail-hint'))
     await load(ctx)
   } catch (e) { await askConfirm(String(e), { title: taskT('genericError'), kind: 'error' }) }

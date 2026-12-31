@@ -1,4 +1,5 @@
 use crate::*;
+use crate::devcontainer::isolate::BENTO_OVERRIDE;
 
 
 pub fn get_docker_used_subnets() -> Vec<String> {
@@ -41,85 +42,53 @@ pub fn subnets_in(output: &str) -> Vec<String> {
     subnets
 }
 
-// Scan sibling directories for existing override files to avoid assigning the
-// same subnet to two worktrees that haven't started their Docker stack yet.
+// The subnets the stacks in sibling folders declare (worktrees beside it,
+// usually): stopped, Docker does not hold them, but each is that stack's.
 pub fn get_sibling_override_subnets(worktree_path: &str) -> Vec<String> {
-    let parent = match std::path::Path::new(worktree_path).parent() {
-        Some(p) => p,
-        None => return vec![],
-    };
+    let this = std::path::Path::new(worktree_path);
+    let Some(parent) = this.parent() else { return vec![] };
+    let Ok(entries) = std::fs::read_dir(parent) else { return vec![] };
     let mut subnets = vec![];
-    if let Ok(entries) = std::fs::read_dir(parent) {
-        for entry in entries.flatten() {
-            let override_file = entry.path().join("docker-compose.override.yml");
-            if override_file
-                == std::path::Path::new(worktree_path).join("docker-compose.override.yml")
-            {
-                continue; // skip the worktree we're about to write
-            }
-            if let Ok(content) = std::fs::read_to_string(override_file) {
-                for line in content.lines() {
-                    if let Some(rest) = line.trim().strip_prefix("subnet:") {
-                        subnets.push(rest.trim().to_string());
-                    }
-                }
-            }
+    for entry in entries.flatten() {
+        if entry.path() == this {
+            continue;
+        }
+        let mut files = vec![format!(".devcontainer/{BENTO_OVERRIDE}"), BENTO_OVERRIDE.to_string()];
+        for name in crate::environment::COMPOSE_NAMES {
+            files.push(crate::environment::override_of(name));
+        }
+        for file in files {
+            let Ok(content) = std::fs::read_to_string(entry.path().join(file)) else { continue };
+            subnets.extend(declared_subnets(&content));
         }
     }
     subnets
 }
 
-pub fn find_free_subnet_prefix(base_prefix: &str, worktree_path: &str) -> Option<String> {
-    let parts: Vec<&str> = base_prefix.split('.').collect();
-    if parts.len() != 3 {
-        return None;
+/// Every subnet a worktree's may not take: Docker's networks, the stacks
+/// of the folders beside it (stopped, Docker does not hold them) and the
+/// ledger's (`claimed`: other projects' worktrees and mains).
+pub fn used_subnets(worktree_path: &str, claimed: &[String]) -> Vec<crate::cidr::Cidr> {
+    let mut texts = get_docker_used_subnets();
+    texts.extend(get_sibling_override_subnets(worktree_path));
+    texts.extend(claimed.iter().cloned());
+    let mut used = Vec::new();
+    for text in texts {
+        let Some(cidr) = crate::cidr::Cidr::parse(&text) else { continue };
+        used.push(cidr);
     }
-    let base_third: u8 = parts[2].parse().ok()?;
-    let prefix16 = format!("{}.{}", parts[0], parts[1]);
-
-    let mut used = get_docker_used_subnets();
-    used.extend(get_sibling_override_subnets(worktree_path));
-
-    for delta in 1u8..=50 {
-        let new_third = base_third.checked_add(delta)?;
-        let candidate = format!("{}.{}", prefix16, new_third);
-        let candidate_subnet = format!("{}.0/24", candidate);
-        let in_use = used.iter().any(|s| {
-            let s = s.trim();
-            s == candidate_subnet || s.starts_with(&format!("{}.", candidate))
-        });
-        if !in_use {
-            return Some(candidate);
-        }
-    }
-    None
+    used
 }
 
-pub fn ensure_global_gitignore(pattern: &str) {
-    let path = login_shell_output("git config --global core.excludesFile")
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            let home = std::env::var("HOME").unwrap_or_default();
-            format!("{}/.config/git/ignore", home)
-        });
-    if path.is_empty() {
-        return;
+/// The subnets a compose file declares (`- subnet: 10.189.22.0/24`).
+pub fn declared_subnets(content: &str) -> Vec<String> {
+    let mut subnets = Vec::new();
+    for line in content.lines() {
+        let item = line.trim().trim_start_matches('-').trim();
+        let Some(subnet) = item.strip_prefix("subnet:") else { continue };
+        subnets.push(subnet.trim().trim_matches('"').to_string());
     }
-    let existing = std::fs::read_to_string(&path).unwrap_or_default();
-    if existing.lines().any(|l| l.trim() == pattern) {
-        return;
-    }
-    if let Some(parent) = std::path::Path::new(&path).parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let mut content = existing;
-    if !content.is_empty() && !content.ends_with('\n') {
-        content.push('\n');
-    }
-    content.push_str(pattern);
-    content.push('\n');
-    let _ = std::fs::write(&path, content);
+    subnets
 }
 
 #[cfg(test)]
@@ -131,4 +100,12 @@ mod subnets_in_tests {
         let output = "172.18.0.0/16|\n10.10.0.0/24|fd00::/64|\n\n|\n";
         assert_eq!(subnets_in(output), ["172.18.0.0/16", "10.10.0.0/24", "fd00::/64"]);
     }
+
+    #[test]
+    fn the_subnet_of_an_override_is_read_from_its_list_item() {
+        let content = "networks:\n  net:\n    ipam:\n      config:\n        - subnet: 10.189.22.0/24\n";
+        assert_eq!(declared_subnets(content), vec!["10.189.22.0/24".to_string()]);
+    }
+
+
 }

@@ -39,6 +39,14 @@ pub(crate) async fn run(args: &[String]) -> std::io::Result<()> {
             Ok(())
         }
 
+        // Starts the worktree's stack, as the desktop's ▶ does.
+        Some("up") => {
+            let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
+            request_data(json!({ "id": "1", "cmd": "docker.up", "cwd": cwd })).await?;
+            println!("{}", t("stack arrancado"));
+            Ok(())
+        }
+
         Some("devcontainers") => {
             let cwd = flag(args, "--cwd").unwrap_or_else(current_dir_string);
             let data = request_data(json!({ "id": "1", "cmd": "docker.devcontainers", "cwd": cwd })).await?;
@@ -192,8 +200,17 @@ fn print_preview(data: &Value) {
         println!("  {:<10} {}{tracked}", field("action"), field("path"));
     }
     for warning in data.get("warnings").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
-        println!("{}", tf("  aviso: {warning}", &[("warning", &warning.as_str().unwrap_or_default())]));
+        let field = |key: &str| text_field(warning, key);
+        let said = format!("{} {}{}", field("kind"), field("path"), field("message"));
+        let said = said.trim();
+        println!("{}", tf("  aviso: {warning}", &[("warning", &said)]));
     }
+}
+
+// A text field of a JSON answer; empty when it has none.
+fn text_field<'a>(value: &'a Value, key: &str) -> &'a str {
+    let Some(found) = value.get(key) else { return "" };
+    found.as_str().unwrap_or_default()
 }
 
 #[cfg(test)]

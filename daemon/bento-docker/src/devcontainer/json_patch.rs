@@ -31,7 +31,7 @@ fn add_postcreate_hook_to_devcontainer_json(json: &str, hook: &str) -> Result<St
 /// `Err` if the key is missing or the value is neither a string nor an array — never
 /// corrupts the file. Handles plain JSON (devcontainer.json is JSONC, but the common
 /// case has no comments around this key).
-fn add_override_to_devcontainer_json(json: &str, override_file: &str) -> Result<String, String> {
+pub(crate) fn add_override_to_devcontainer_json(json: &str, override_file: &str) -> Result<String, String> {
     if json.contains(override_file) {
         return Ok(json.to_string()); // already referenced — idempotent
     }
@@ -63,6 +63,27 @@ fn add_override_to_devcontainer_json(json: &str, override_file: &str) -> Result<
     } else {
         Err("dockerComposeFile is neither a string nor an array".into())
     }
+}
+
+/// `file` as the last of a devcontainer.json `dockerComposeFile`, so what it
+/// sets wins over every other compose file of the devcontainer.
+pub(crate) fn with_compose_last(json: &str, file: &str) -> Result<String, String> {
+    add_override_to_devcontainer_json(&without_entry(json, file), file)
+}
+
+// `json` with the `"file"` entry of its array taken out, with the comma that
+// joined it; unchanged when it is not there.
+pub(crate) fn without_entry(json: &str, file: &str) -> String {
+    let quoted = format!("\"{file}\"");
+    let Some(start) = json.find(&quoted) else { return json.to_string() };
+    let end = start + quoted.len();
+    let before = json[..start].trim_end();
+    if let Some(joined) = before.strip_suffix(',') {
+        return format!("{}{}", joined, &json[end..]);
+    }
+    let after = json[end..].trim_start();
+    let Some(rest) = after.strip_prefix(',') else { return json.to_string() };
+    format!("{}{}", &json[..start], rest.trim_start())
 }
 
 /// Wires recipe files belonging to the discovered devcontainer into its JSON.
@@ -106,6 +127,30 @@ pub fn wire_recipe_into_devcontainer(
 mod tests {
     use super::*;
     
+
+    #[test]
+    fn bentos_own_compose_goes_last_even_after_a_recipe_added_its_own() {
+        let json = "{\"dockerComposeFile\": [\"docker-compose.yml\", \"docker-compose.bento.yml\", \"docker-compose.override.yml\"]}";
+        assert_eq!(
+            with_compose_last(json, "docker-compose.bento.yml").unwrap(),
+            "{\"dockerComposeFile\": [\"docker-compose.yml\", \"docker-compose.override.yml\", \"docker-compose.bento.yml\"]}"
+        );
+    }
+
+    #[test]
+    fn bentos_own_compose_is_added_last_when_missing() {
+        let json = "{\"dockerComposeFile\": \"docker-compose.yml\"}";
+        assert_eq!(
+            with_compose_last(json, "docker-compose.bento.yml").unwrap(),
+            "{\"dockerComposeFile\": [\"docker-compose.yml\", \"docker-compose.bento.yml\"]}"
+        );
+    }
+
+    #[test]
+    fn bentos_own_compose_already_last_changes_nothing() {
+        let json = "{\"dockerComposeFile\": [\"docker-compose.yml\", \"docker-compose.bento.yml\"]}";
+        assert_eq!(with_compose_last(json, "docker-compose.bento.yml").unwrap(), json);
+    }
 
     #[test]
     fn override_json_string_to_array() {

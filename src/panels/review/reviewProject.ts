@@ -1,3 +1,4 @@
+import { folderName } from '../../core/folderName'
 import { invoke } from '@tauri-apps/api/core'
 import { followTaskRepos, loadTaskRepos, taskRepos } from '../../core/git/taskRepos'
 import { reviewT } from './i18n'
@@ -33,9 +34,7 @@ function registered(): string[] {
 }
 
 /** A project's name: the last part of its folder, whatever the slashes. */
-export function projectName(repo: string): string {
-  return repo.replace(/\\/g, '/').replace(/\/$/, '').split('/').pop() ?? repo
-}
+export const projectName = folderName
 
 export interface ReviewProjectDeps {
   getRepoPath: () => string

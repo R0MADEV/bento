@@ -33,7 +33,7 @@ pub fn save(folder: &str, settings: &ProjectSettings) -> Result<(), String> {
 /// (`store::project_identity`), so every task of it, every client and every
 /// clone of it, wherever it is, finds the same ones. Those still filed by the
 /// repo's folder, as they were, are moved over.
-fn key_of(dir: &Path, folder: &str) -> String {
+pub(crate) fn key_of(dir: &Path, folder: &str) -> String {
     let repo = main_folder(folder).unwrap_or_else(|| folder.trim_end_matches('/').to_string());
     let key = crate::store::project_identity(&repo);
     crate::store::moved_in(dir, &key, &repo, "json");
@@ -52,7 +52,7 @@ fn save_in(dir: &Path, repo: &str, settings: &ProjectSettings) -> Result<(), Str
 }
 
 /// The file of `repo`: the same project with or without a trailing slash.
-fn path_in(dir: &Path, repo: &str) -> std::path::PathBuf {
+pub(crate) fn path_in(dir: &Path, repo: &str) -> std::path::PathBuf {
     dir.join(format!("{}.json", crate::store::fnv1a(repo.trim_end_matches('/'))))
 }
 

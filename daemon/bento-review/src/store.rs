@@ -4,19 +4,14 @@
 
 use std::path::{Path, PathBuf};
 
-/// Stable FNV-1a 64-bit — no extra dependency for what is just a filename.
+/// A file name from `s` (`bento_core::fnv`): the same on every run.
 pub fn fnv1a(s: &str) -> String {
-    let mut h: u64 = 14695981039346656037;
-    for b in s.bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(1099511628211);
-    }
-    format!("{:016x}", h)
+    format!("{:016x}", bento_core::fnv::fnv1a(s.as_bytes()))
 }
 
 /// `~/.bento/<name>`, the directory a store lives in.
 pub fn store_dir(name: &str) -> Option<PathBuf> {
-    Some(bento_core::home_dir()?.join(".bento").join(name))
+    Some(bento_core::bento_home()?.join(name))
 }
 
 /// The file holding the state for `(cwd, reference)` inside `dir`: filed by

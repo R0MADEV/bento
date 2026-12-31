@@ -39,6 +39,8 @@ pub mod pr_comment;
 pub mod pr_discussion;
 pub mod pr_list;
 pub mod project_settings;
+pub mod devcontainer_env;
+pub mod web_routes;
 pub mod question;
 pub mod plan;
 pub mod prompt;
@@ -47,9 +49,11 @@ pub mod rebase_plan;
 pub mod rules;
 pub mod report;
 pub mod review_task;
+pub mod worktree_origin;
 pub mod recommend;
 pub mod status;
 pub mod store;
+pub mod submodules;
 #[cfg(test)]
 pub mod test_support;
 

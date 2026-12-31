@@ -12,11 +12,10 @@ use crate::worktree::git_output;
 /// by the repo's own exclude list, so no task ever commits it.
 pub const DIR: &str = ".bento-review";
 
-/// The folder a task for `branch` gets beside `repo`, as the app names them:
-/// the repo's name and the branch's, slashes made dashes.
+/// The folder a worktree for `branch` gets, as every worktree does
+/// (`bento_core::worktree_names::folder`).
 pub fn task_path_for(repo: &str, branch: &str) -> String {
-    let name = branch.strip_prefix("feat/").unwrap_or(branch).replace('/', "-");
-    format!("{}-{name}", repo.trim_end_matches('/'))
+    bento_core::worktree_names::folder(repo, branch)
 }
 
 fn has_ref(repo: &Path, reference: &str) -> bool {
@@ -55,7 +54,7 @@ pub fn ensure_task(repo: &str, branch: Option<&str>) -> Result<String, String> {
     let root = Path::new(repo);
     if has_ref(root, &format!("refs/heads/{branch}")) {
         git_output(root, &["worktree", "add", &path, branch])?;
-        return Ok(path);
+        return made_by_review(path);
     }
     // A colleague's branch, only on the remote: a local one that follows it,
     // so a fix can be pushed back to the pull request.
@@ -64,6 +63,14 @@ pub fn ensure_task(repo: &str, branch: Option<&str>) -> Result<String, String> {
         return Err(format!("la rama {branch} no existe ni en local ni en origin"));
     }
     git_output(root, &["worktree", "add", "--track", "-b", branch, &path, &remote])?;
+    made_by_review(path)
+}
+
+/// A worktree the review made is Tech Review's, listed there and not in
+/// Tasks (`crate::worktree_origin`).
+fn made_by_review(path: String) -> Result<String, String> {
+    crate::worktree_origin::mark_review(&path)?;
+    bento_core::local_files::bring(&path);
     Ok(path)
 }
 
@@ -179,8 +186,26 @@ mod tests {
     fn a_branch_without_a_task_gets_one_beside_the_repo() {
         let repo = repo_with_branches();
         let task = ensure_task(&text(&repo.0), Some("feat/login")).unwrap();
-        assert_eq!(task, format!("{}-login", text(&repo.0)));
+        assert_eq!(task, task_path_for(&text(&repo.0), "feat/login"));
         assert_eq!(test_support::run(Path::new(&task), &["branch", "--show-current"]).trim(), "feat/login");
+        let _ = std::fs::remove_dir_all(&task);
+    }
+
+    #[test]
+    fn the_worktree_a_review_makes_belongs_to_tech_review() {
+        let repo = repo_with_branches();
+        let made = ensure_task(&text(&repo.0), Some("feat/login")).unwrap();
+        assert_eq!(crate::worktree_origin::of(&made), crate::worktree_origin::Origin::Review);
+        let _ = std::fs::remove_dir_all(&made);
+    }
+
+    #[test]
+    fn a_task_reviewed_stays_in_tasks() {
+        let repo = repo_with_branches();
+        let task = format!("{}-mine", text(&repo.0));
+        test_support::run(&repo.0, &["worktree", "add", "-q", &task, "feat/login"]);
+        let reviewed = ensure_task(&text(&repo.0), Some("feat/login")).unwrap();
+        assert_eq!(crate::worktree_origin::of(&reviewed), crate::worktree_origin::Origin::Task);
         let _ = std::fs::remove_dir_all(&task);
     }
 
@@ -209,7 +234,7 @@ mod tests {
         test_support::run(&repo.0, &["push", "-q", "origin", "main:PROVIDER-1-x"]);
         test_support::run(&repo.0, &["fetch", "-q", "origin"]);
         let task = ensure_task(&text(&repo.0), Some("origin/PROVIDER-1-x")).unwrap();
-        assert_eq!(task, format!("{}-PROVIDER-1-x", text(&repo.0)));
+        assert_eq!(task, task_path_for(&text(&repo.0), "PROVIDER-1-x"));
         assert_eq!(test_support::run(Path::new(&task), &["branch", "--show-current"]).trim(), "PROVIDER-1-x");
         let again = ensure_task(&text(&repo.0), Some("origin/PROVIDER-1-x")).unwrap();
         assert_eq!(std::fs::canonicalize(&task).unwrap(), std::fs::canonicalize(&again).unwrap(), "and is found again");
@@ -225,8 +250,9 @@ mod tests {
 
     #[test]
     fn a_branch_with_slashes_makes_one_folder() {
-        assert_eq!(task_path_for("/r/app", "fix/a/b"), "/r/app-fix-a-b");
-        assert_eq!(task_path_for("/r/app/", "feat/x"), "/r/app-x");
+        let folder = |name: &str| std::path::Path::new("/r/app.worktrees").join(name).to_string_lossy().to_string();
+        assert_eq!(task_path_for("/r/app", "fix/a/b"), folder("fix-a-b"));
+        assert_eq!(task_path_for("/r/app/", "feat/x"), folder("feat-x"));
     }
 
     #[test]

@@ -1,59 +1,49 @@
 import { invoke } from '@tauri-apps/api/core'
-import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { confirm as askConfirm } from '@tauri-apps/plugin-dialog'
+import type { Container } from '../../core/docker/containers'
 import type { Worktree } from '../../core/git/worktree'
-import { icon } from '../../ui/helpers/icons'
+import type { DetailLifecycle } from '../docker/containerDetail'
+import { taskContainerList } from './taskContainerList'
+import { ownNamesNote } from './taskPageChecks'
+import type { IsolateResult } from '../../generated/bindings/IsolateResult'
+import type { RecipePreview } from '../../generated/bindings/RecipePreview'
+import type { RecipeWarning } from '../../generated/bindings/RecipeWarning'
+import type { PreparedDevcontainer } from '../../generated/bindings/PreparedDevcontainer'
+import type { DockerError } from '../../generated/bindings/DockerError'
+import type { Started } from '../../generated/bindings/Started'
 import { taskT } from './i18n'
+import { taskUrlList } from './taskUrlList'
+import { iconButton, note } from './tasksPanelHelpers'
 
-export interface IsolateResult {
-  subnet: string
-  urls: { service: string; url: string }[]
-  recipe?: RecipeApplyResult
+// What the core answers when VS Code's Dev Containers extension is missing.
+const NO_CLI: DockerError = 'no-devcontainer-cli'
+// How much of a container id is shown, as Docker shows it.
+const CONTAINER_ID_SHOWN = 12
+
+function warningText(warning: RecipeWarning): string {
+  switch (warning.kind) {
+    case 'multipleDevcontainers': return taskT('multipleDevcontainersWarning')
+    case 'postcreateNotExecutable': return taskT('postcreateExecutableWarning', { path: warning.path })
+    case 'invalidComposeOverride': return taskT('invalidOverrideWarning', { path: warning.path })
+    case 'other': return taskT('recipeWarning', { warning: warning.message })
+  }
 }
 
-export interface RecipeFilePreview {
-  path: string
-  action: 'create' | 'overwrite' | 'overwrite-tracked' | 'unchanged'
-  tracked: boolean
+// What the preview says of the recipe: where Bento looked when it is
+// missing at a configured path, else what it found.
+function recipeSummary(preview: RecipePreview, projectKey: string): HTMLElement {
+  const isMissingAtConfiguredPath = !preview.recipeExists && Boolean(preview.recipeDir)
+  if (isMissingAtConfiguredPath) return note(taskT('recipeMissingAt', { project: projectKey, path: preview.recipeDir ?? '' }), 'db-detail-error')
+  if (!preview.recipeExists) return note(taskT('recipeMissingGeneric', { project: projectKey }), 'db-detail-hint')
+  return note(taskT('recipePreviewSummary', { project: projectKey, count: preview.files.length }), 'db-detail-hint')
 }
-
-export interface RecipePreview {
-  projectKey: string
-  recipeDir?: string
-  recipeExists: boolean
-  devcontainerDirs: string[]
-  files: RecipeFilePreview[]
-  warnings: string[]
-}
-
-export interface RecipeApplyResult {
-  projectKey: string
-  recipeDir: string
-  devcontainerDir: string
-  applied: string[]
-  skipped: string[]
-  errors: string[]
-  appliedAt: number
-}
-
-function note(text: string, className = 'tasks-note'): HTMLElement {
-  return Object.assign(document.createElement('div'), { className, textContent: text })
-}
-
-function iconButton(name: string, title: string, onClick: () => void): HTMLButtonElement {
-  const button = document.createElement('button')
-  button.className = 'tasks-icon-btn'
-  button.title = title
-  button.setAttribute('aria-label', title)
-  button.innerHTML = icon(name)
-  button.addEventListener('click', onClick)
-  return button
-}
-
 
 export interface TaskDevcontainerDeps {
   showDetail: (...nodes: HTMLElement[]) => void
   resetDetail: () => void
+  setLifecycle: (lifecycle: DetailLifecycle) => void
+  openLogs: (container: Container, shortName: string, goBack: () => void) => void
+  openTerminal: (container: Container, shortName: string, goBack: () => void) => void
 }
 
 export function buildTaskDevcontainerView(deps: TaskDevcontainerDeps) {
@@ -65,6 +55,35 @@ export function buildTaskDevcontainerView(deps: TaskDevcontainerDeps) {
     wrap.appendChild(note(taskT('openInVscodeHint'), 'db-detail-hint'))
     const controls = document.createElement('div')
     controls.className = 'tasks-compose-controls'
+    const status = Object.assign(document.createElement('span'), { className: 'tasks-compose-status' })
+    const back = (): void => showDevcontainer(result, worktree, onReapply)
+    const containers = taskContainerList({
+      worktree,
+      openLogs: (container, shortName) => deps.openLogs(container, shortName, back),
+      openTerminal: (container, shortName) => deps.openTerminal(container, shortName, back),
+      setLifecycle: deps.setLifecycle,
+    })
+    const pending = note('', 'db-detail-error')
+    const readPending = async (): Promise<void> => {
+      const services = await invoke<string[]>('devcontainer_pending', { worktreePath: worktree.path }).catch(() => [] as string[])
+      pending.textContent = services.length ? taskT('devcontainerPending', { services: services.join(', ') }) : ''
+      pending.hidden = !services.length
+    }
+    void readPending()
+    const start = iconButton('play', taskT('startDevcontainer'), async () => {
+      start.disabled = true
+      status.textContent = taskT('starting')
+      try {
+        const started = await invoke<Started>('devcontainer_up', { worktreePath: worktree.path })
+        status.textContent = taskT('devcontainerStarted', { container: started.containerId.slice(0, CONTAINER_ID_SHOWN) })
+      } catch (error) {
+        status.textContent = String(error) === NO_CLI ? taskT('noDevcontainerCli') : String(error)
+      }
+      start.disabled = false
+      void readPending()
+      void containers.refresh()
+    })
+    controls.appendChild(start)
     controls.appendChild(iconButton('code', taskT('openEditor'), () => { invoke('open_in_editor', { path: worktree.path }).catch(console.error) }))
     if (onReapply) controls.appendChild(iconButton('refresh', taskT('reapplyRecipe'), onReapply))
     if (result.recipe?.recipeDir) {
@@ -72,7 +91,9 @@ export function buildTaskDevcontainerView(deps: TaskDevcontainerDeps) {
         invoke('open_in_editor', { path: result.recipe!.recipeDir }).catch(console.error)
       }))
     }
+    controls.appendChild(status)
     wrap.appendChild(controls)
+    wrap.appendChild(pending)
     if (result.recipe) {
       const recipe = document.createElement('div')
       recipe.className = 'tasks-recipe-result'
@@ -93,16 +114,9 @@ export function buildTaskDevcontainerView(deps: TaskDevcontainerDeps) {
       for (const error of result.recipe.errors) recipe.appendChild(note(error, 'db-detail-error'))
       wrap.appendChild(recipe)
     }
-    if (result.urls.length) {
-      const urls = document.createElement('div')
-      urls.className = 'tasks-url-list'
-      for (const entry of result.urls) {
-        const link = Object.assign(document.createElement('a'), { className: 'tasks-url-link', href: '#', textContent: `${entry.service} → ${entry.url}` })
-        link.addEventListener('click', event => { event.preventDefault(); openUrl(entry.url).catch(() => {}) })
-        urls.appendChild(link)
-      }
-      wrap.appendChild(urls)
-    }
+    if (result.urls.length) wrap.appendChild(taskUrlList(result.urls, worktree))
+    wrap.appendChild(ownNamesNote(worktree))
+    wrap.appendChild(containers.element)
     deps.showDetail(wrap)
   }
 
@@ -127,12 +141,7 @@ export function buildTaskDevcontainerView(deps: TaskDevcontainerDeps) {
       wrap.appendChild(Object.assign(document.createElement('h3'), { textContent: taskT('recipePreview') }))
       // With a recipes directory configured, a missing recipe is almost always a
       // wrong path, not a project without one — show where Bento looked.
-      const isRecipeMissingAtConfiguredPath = !preview.recipeExists && Boolean(preview.recipeDir)
-      wrap.appendChild(isRecipeMissingAtConfiguredPath
-        ? note(taskT('recipeMissingAt', { project: projectKey, path: preview.recipeDir ?? '' }), 'db-detail-error')
-        : note(preview.recipeExists
-          ? taskT('recipePreviewSummary', { project: projectKey, count: preview.files.length })
-          : taskT('recipeMissingGeneric', { project: projectKey }), 'db-detail-hint'))
+      wrap.appendChild(recipeSummary(preview, projectKey))
 
       const selected = document.createElement('select')
       selected.className = 'tasks-settings-input'
@@ -163,34 +172,21 @@ export function buildTaskDevcontainerView(deps: TaskDevcontainerDeps) {
         files.appendChild(row)
       }
       if (preview.files.length) wrap.appendChild(files)
-      for (const warning of preview.warnings) {
-        const [kind, ...pathParts] = warning.split(':')
-        const path = pathParts.join(':')
-        const message = kind === 'multiple-devcontainers'
-          ? taskT('multipleDevcontainersWarning')
-          : kind === 'postcreate-not-executable'
-            ? taskT('postcreateExecutableWarning', { path })
-            : kind === 'invalid-compose-override'
-              ? taskT('invalidOverrideWarning', { path })
-              : taskT('recipeWarning', { warning })
-        wrap.appendChild(note(message, 'db-detail-error'))
-      }
+      for (const warning of preview.warnings) wrap.appendChild(note(warningText(warning), 'db-detail-error'))
 
       const status = note('')
       const controls = document.createElement('div')
       controls.className = 'tasks-compose-controls'
       const apply = iconButton('play', taskT('applyRecipe'), () => {
         void (async () => {
-          const destructive = preview.files.filter(file => file.action === 'overwrite' || file.action === 'overwrite-tracked')
-          const tracked = destructive.filter(file => file.tracked)
-          if (destructive.length && !await askConfirm(
-            taskT('confirmRecipeOverwrite', { count: destructive.length }),
+          if (preview.overwrites && !await askConfirm(
+            taskT('confirmRecipeOverwrite', { count: preview.overwrites }),
             { title: taskT('applyRecipe'), kind: 'warning' },
           )) return
           let allowTracked = false
-          if (tracked.length) {
+          if (preview.trackedOverwrites) {
             allowTracked = await askConfirm(
-              taskT('confirmTrackedOverwrite', { count: tracked.length }),
+              taskT('confirmTrackedOverwrite', { count: preview.trackedOverwrites }),
               { title: taskT('trackedFiles'), kind: 'warning' },
             )
             if (!allowTracked) return
@@ -231,22 +227,17 @@ export function buildTaskDevcontainerView(deps: TaskDevcontainerDeps) {
 
   // Cheap re-display of a prepared task's URLs (reads .devcontainer/.env, no isolate).
   // Returns false when the task isn't a prepared devcontainer.
+  // A prepared devcontainer shows its pages; the core says whether the
+  // worktree has one (`bento_review::devcontainer_env::prepared`).
   const showDevcontainerUrls = async (worktree: Worktree, devcontainerDir?: string, shouldShow = () => true): Promise<boolean> => {
-    try {
-      const urls = await invoke<{ service: string; url: string }[]>('devcontainer_urls', {
-        worktreePath: worktree.path,
-        devcontainerDir: devcontainerDir || null,
-      })
-      const recipe = await invoke<RecipeApplyResult | null>('devcontainer_recipe_status', {
-        worktreePath: worktree.path,
-        devcontainerDir: devcontainerDir || null,
-      }).catch(() => null)
-      if (!shouldShow()) return true
-      showDevcontainer({ subnet: '', urls, recipe: recipe ?? undefined }, worktree)
-      return true
-    } catch {
-      return false
-    }
+    const prepared = await invoke<PreparedDevcontainer | null>('devcontainer_prepared', {
+      worktreePath: worktree.path,
+      devcontainerDir: devcontainerDir || null,
+    }).catch(() => null)
+    if (!prepared) return false
+    if (!shouldShow()) return true
+    showDevcontainer({ stack: '', subnet: '', urls: prepared.urls, sharedHost: [], recipe: prepared.recipe }, worktree)
+    return true
   }
 
   return { showDevcontainer, prepareDevcontainer, showDevcontainerUrls }

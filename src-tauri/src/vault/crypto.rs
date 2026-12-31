@@ -109,11 +109,7 @@ pub fn new_id() -> String {
 // ---- filesystem helpers ----
 
 pub(super) fn vault_path() -> Result<PathBuf, String> {
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .map_err(|_| "no home dir".to_string())?;
-    let dir = PathBuf::from(home).join(".config").join("bento");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = bento_core::bento_config_dir()?;
     Ok(dir.join("vault.json"))
 }
 

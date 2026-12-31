@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import type { TaskHub } from '../agents/taskHubs'
 import type { Worktree } from '../../core/git/worktree'
 import type { AppSettings } from '../../ports/AppSettingsRepository'
@@ -225,12 +226,15 @@ export function selectedRepository(ctx: TasksPanelCtx): string {
   return ctx.selectedRepositoryPath || ctx.repoPath
 }
 
-export function defaultProjectKey(repository: string): string {
-  return repository.replace(/\/$/, '').split('/').pop() ?? ''
+// The project key saved, if any: what the core is asked with; it fills in
+// the project's own when none is (`bento_review::devcontainer_env`).
+export function askedProjectKey(ctx: TasksPanelCtx): string {
+  return ctx.panelStore.projectKey() ?? ''
 }
 
-export function projectKey(ctx: TasksPanelCtx, repository = ctx.repoPath): string {
-  return ctx.panelStore.projectKey() || defaultProjectKey(repository)
+// The key the project's stacks are named with, as the core decides it.
+export function effectiveProjectKey(repository: string): Promise<string> {
+  return invoke<string>('project_key_of', { repo: repository }).catch(() => '')
 }
 
 export async function prepareTaskDevcontainer(ctx: TasksPanelCtx, worktree: Worktree): Promise<boolean> {
@@ -239,7 +243,7 @@ export async function prepareTaskDevcontainer(ctx: TasksPanelCtx, worktree: Work
   return ctx.dockerView.prepareDevcontainer(
     worktree,
     ctx.appSettings.devcontainerRecipesDir,
-    projectKey(ctx, repositoryFor(ctx, worktree)),
+    askedProjectKey(ctx),
     ctx.panelStore.devcontainerDir() ?? undefined,
     path => ctx.panelStore.setDevcontainerDir(path),
   )

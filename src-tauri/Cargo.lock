@@ -362,6 +362,7 @@ dependencies = [
  "bento-notes",
  "bento-review",
  "bento-sessions",
+ "block2",
  "futures",
  "hex",
  "libc",
@@ -410,10 +411,12 @@ dependencies = [
 name = "bento-docker"
 version = "0.1.0"
 dependencies = [
+ "bento-core",
  "hex",
  "serde",
  "serde_json",
  "ts-rs",
+ "yaml-rust",
 ]
 
 [[package]]
@@ -432,6 +435,7 @@ dependencies = [
 name = "bento-notes"
 version = "0.1.0"
 dependencies = [
+ "bento-core",
  "serde",
  "ts-rs",
 ]
@@ -441,6 +445,7 @@ name = "bento-review"
 version = "0.1.0"
 dependencies = [
  "bento-core",
+ "bento-docker",
  "futures",
  "serde",
  "serde_json",
@@ -452,6 +457,7 @@ dependencies = [
 name = "bento-sessions"
 version = "0.1.0"
 dependencies = [
+ "bento-core",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1017,7 +1023,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2406,6 +2412,12 @@ dependencies = [
  "pkg-config",
  "vcpkg",
 ]
+
+[[package]]
+name = "linked-hash-map"
+version = "0.5.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0717cef1bc8b636c6e1c1bbdefc09e6322da8a9321966e8928ef80d20f7f770f"
 
 [[package]]
 name = "linux-raw-sys"
@@ -6264,6 +6276,15 @@ dependencies = [
  "libc",
  "once_cell",
  "pkg-config",
+]
+
+[[package]]
+name = "yaml-rust"
+version = "0.4.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56c1936c4cc7a1c9ab21a1ebb602eb942ba868cbd44a99cb7cdc5892335e1c85"
+dependencies = [
+ "linked-hash-map",
 ]
 
 [[package]]

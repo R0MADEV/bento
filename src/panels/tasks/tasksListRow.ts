@@ -6,12 +6,13 @@ import { applyFilter } from './tasksListView'
 import { showContextMenu } from '../../ui/contextMenu'
 import { statusCategoryClass } from '../../core/jira/board'
 import { fetchTaskIssue, fetchTransitions, applyTransition } from './taskJiraClient'
-import type { RecipeApplyResult } from './TaskDockerView'
+import type { RecipeApplyResult } from '../../generated/bindings/RecipeApplyResult'
 import type { RewritePreflight } from '../../core/git/gitTypes'
 import { taskT } from './i18n'
 import { AGENTS_SLOT } from './taskAgents'
 import { badgeSlots, loadTaskBadges, paintBadges } from './taskRowBadges'
 import { taskGit } from './taskGitClient'
+import { showTaskPage } from './taskPage'
 import { taskRowActions } from './TaskRowActions'
 import type { TasksPanelCtx } from './tasksPanelContext'
 import {
@@ -317,7 +318,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     showBackups: worktree => void showBackupHistory(ctx, worktree), showOperations: worktree => void showOperationHistory(ctx, worktree),
     isolateDocker: wt => { void ctx.dockerView.isolate(wt) },
     prepareDevcontainer: wt => { if (ctx.repoPath) void prepareTaskDevcontainer(ctx, wt).then(ok => { if (!ok) showDetail(ctx, note(taskT('noDevcontainer'), 'db-detail-hint')) }) },
-    runSync, copyBranch, openJira: openInJira,
+    runSync, copyBranch, openJira: openInJira, openWeb: () => { selectWorktree(ctx, row, wt); void showTaskPage(ctx, wt) },
     changeJiraStatus, push: pushBranch, createPr: createPR, restoreBackup, rename: renameTask,
     deleteTask: () => void deleteWorktree(ctx, wt), setBase: branch => { ctx.baseBranch = branch; ctx.panelStore.setBase(branch) }, reload: () => void load(ctx),
   })
@@ -332,9 +333,15 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     showContextMenu(r.right - 4, r.bottom, menuItems())
   })
   menuBtn.dataset.testid = 'tasks-actions'
+  // Its environment in Bento's browser, right in the detail (also in the menu).
+  const webBtn = iconBtn('globe', taskT('openWeb'), () => {
+    selectWorktree(ctx, row, wt)
+    void showTaskPage(ctx, wt)
+  })
+  webBtn.dataset.testid = 'tasks-open-web'
   const actions = document.createElement('div')
   actions.className = 'tasks-actions'
-  actions.appendChild(menuBtn)
+  actions.append(webBtn, menuBtn)
 
   row.addEventListener('click', async () => {
     const version = selectWorktree(ctx, row, wt)

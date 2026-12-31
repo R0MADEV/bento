@@ -23,10 +23,18 @@ const held = new Map<string, Held>()
 
 async function createHub(path: string): Promise<TaskHub> {
   const { createAgentsPanel } = await import('./AgentsPanel')
-  return createAgentsPanel(path, { storageScope: `bento.agents.wt:${path}`, publishToDock: false, task: path })
+  return createAgentsPanel(path, { storageScope: taskAgentsScope(path), publishToDock: false, task: path })
 }
 
 /** The hub of the task at `path`, made the first time it is asked for; held until released. */
+// Where a task's agents keep their history, as the core names it
+// (`bento_core::task_agents_scope`).
+export function taskAgentsScope(path: string): string {
+  return `${TASK_AGENTS_PREFIX}${path}`
+}
+
+const TASK_AGENTS_PREFIX = 'bento.agents.wt:'
+
 export function acquireTaskHub(path: string, create: (path: string) => TaskHub | Promise<TaskHub> = createHub): Promise<TaskHub> {
   const existing = held.get(path)
   if (existing) {

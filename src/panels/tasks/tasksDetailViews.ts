@@ -16,7 +16,7 @@ import { buildGraphView } from './GraphView'
 import { buildCommitLogView } from './CommitLogView'
 import { buildSyncErrorView } from './TaskAuxiliaryViews'
 import type { TasksPanelCtx } from './tasksPanelContext'
-import { baseFor, disposeDetail, projectKey, defaultProjectKey, recordOperation, stopDiffRefresh } from './tasksPanelContext'
+import { askedProjectKey, baseFor, disposeDetail, effectiveProjectKey, recordOperation, stopDiffRefresh } from './tasksPanelContext'
 import { buildSubHead, iconBtn, note, showDetail } from './tasksPanelHelpers'
 import { load } from './tasksLifecycle'
 
@@ -32,7 +32,8 @@ export async function showTaskSettings(ctx: TasksPanelCtx): Promise<void> {
   wrap.className = 'tasks-settings-view'
   const title = Object.assign(document.createElement('h3'), { textContent: taskT('taskSettings') })
   const description = note(taskT('recipesDirHint'), 'db-detail-hint')
-  const recipeProject = projectKey(ctx) || taskT('recipesExampleProject')
+  const projectKey = await effectiveProjectKey(ctx.repoPath)
+  const recipeProject = projectKey || taskT('recipesExampleProject')
   const projectGuide = note(taskT('addProjectRecipeHint', { project: recipeProject }), 'db-detail-hint')
   const recipeExample = Object.assign(document.createElement('pre'), {
     className: 'tasks-settings-example',
@@ -64,11 +65,11 @@ export async function showTaskSettings(ctx: TasksPanelCtx): Promise<void> {
   const keyInput = Object.assign(document.createElement('input'), {
     className: 'tasks-settings-input',
     type: 'text',
-    value: projectKey(ctx),
-    placeholder: defaultProjectKey(ctx.repoPath),
+    value: askedProjectKey(ctx),
+    placeholder: projectKey,
   })
   keyInput.addEventListener('change', () => {
-    ctx.panelStore.setProjectKey(keyInput.value === defaultProjectKey(ctx.repoPath) ? '' : keyInput.value)
+    ctx.panelStore.setProjectKey(keyInput.value)
     void showTaskSettings(ctx)
   })
   keyLabel.appendChild(keyInput)
@@ -91,7 +92,7 @@ export async function showTaskSettings(ctx: TasksPanelCtx): Promise<void> {
       defaultPath: ctx.appSettings.devcontainerRecipesDir,
     }).then(async picked => {
       if (typeof picked !== 'string') return
-      const root = recipesRootFor(picked, projectKey(ctx))
+      const root = recipesRootFor(picked, projectKey)
       await persist(root)
       const usedParent = root !== picked && status.className === 'tasks-note'
       if (usedParent) status.textContent = taskT('recipesDirUsedParent', { path: root })
@@ -105,13 +106,13 @@ export async function showTaskSettings(ctx: TasksPanelCtx): Promise<void> {
   const recipeActions = document.createElement('div')
   recipeActions.className = 'tasks-compose-controls'
   const recipePath = (): string | null => ctx.appSettings.devcontainerRecipesDir
-    ? `${ctx.appSettings.devcontainerRecipesDir.replace(/\/$/, '')}/${projectKey(ctx)}`
+    ? `${ctx.appSettings.devcontainerRecipesDir.replace(/\/$/, '')}/${projectKey}`
     : null
   const createRecipe = iconBtn('plus', taskT('createRecipe'), () => {
     if (!ctx.appSettings.devcontainerRecipesDir) { status.textContent = taskT('selectRecipesDirFirst'); return }
     void invoke<string>('devcontainer_recipe_create', {
       recipesDir: ctx.appSettings.devcontainerRecipesDir,
-      projectKey: projectKey(ctx),
+      projectKey,
     }).then(path => {
       status.className = 'tasks-note'
       status.textContent = taskT('recipeCreated', { path })

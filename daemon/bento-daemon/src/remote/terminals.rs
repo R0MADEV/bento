@@ -180,6 +180,7 @@ pub(super) async fn new_terminal(
         id: Some(id.clone()),
         shell: Some(shell),
         cwd: Some(cwd),
+        env: crate::worktree_port::with_worktree_port(scope.as_deref(), Vec::new()),
         scope,
         rows: 24,
         cols: 80,
@@ -235,16 +236,17 @@ async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
 
     // The size first: the replay only makes sense drawn at it.
     let size_message = |rows: u16, cols: u16| Message::Text(FromDaemon::Size { rows, cols }.text());
-    if let Some((rows, cols)) = manager.size(&id) {
-        if sender.send(size_message(rows, cols)).await.is_err() {
-            return;
-        }
+    let size_sent = match manager.size(&id) {
+        Some((rows, cols)) => sender.send(size_message(rows, cols)).await.is_ok(),
+        None => true,
+    };
+    if !size_sent {
+        return;
     }
 
-    if let Some(scrollback) = manager.scrollback(&id) {
-        if !scrollback.is_empty() && sender.send(Message::Text(scrollback)).await.is_err() {
-            return;
-        }
+    let scrollback = manager.scrollback(&id).unwrap_or_default();
+    if !scrollback.is_empty() && sender.send(Message::Text(scrollback)).await.is_err() {
+        return;
     }
 
     let catching_up = manager.clone();

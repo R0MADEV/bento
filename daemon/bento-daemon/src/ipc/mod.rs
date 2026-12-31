@@ -212,6 +212,13 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
             send(ok(&req.id, json!(list)));
         }
 
+        // What a worktree run without Docker serves: the ports its terminals'
+        // processes listen on, for its pages (`bento_core::listening`).
+        "terminals.ports" => match &req.cwd {
+            Some(worktree) => send(ok(&req.id, json!(manager.listening_ports_of(worktree)))),
+            None => send(fail(&req.id, "cwd (worktree) required".into())),
+        },
+
         // Notes are the user's files: they're read and written over this
         // socket, which is local. Not over HTTP — see docs/remote-exposure.md.
         "notes.list" => match bento_notes::list() {
@@ -246,13 +253,20 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
         "projects.list" => send(ok(&req.id, json!(crate::remote::inventory::list_projects(manager)))),
 
         "terminal.open" => {
+            // A task's terminal learns its worktree's own port (`PORT`), so its
+            // servers run beside every other worktree's without clashing.
+            let mut given: Vec<(String, String)> = Vec::new();
+            for (key, value) in req.env.clone().unwrap_or_default() {
+                given.push((key, value));
+            }
+            let env = crate::worktree_port::with_worktree_port(req.scope.as_deref(), given);
             let opts = OpenOptions {
                 id: req.pty_id.clone(),
                 title: req.title.clone(),
                 shell: req.shell.clone(),
                 command: req.command.clone(),
                 cwd: req.cwd.clone(),
-                env: req.env.clone().map(|m| m.into_iter().collect()).unwrap_or_default(),
+                env,
                 rows: req.rows.unwrap_or(0),
                 cols: req.cols.unwrap_or(0),
                 scope: req.scope.clone(),
@@ -359,11 +373,14 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
                     if let Some((rows, cols)) = manager.size(id) {
                         send(json!({ "event": "terminal.size", "pty_id": id, "rows": rows, "cols": cols }).to_string());
                     }
-                    if let Some(scrollback) = manager.scrollback(id) {
-                        if !scrollback.is_empty() {
-                            if let Some(flow) = &flow { flow.sent(scrollback.encode_utf16().count()) }
-                            send(json!({ "event": "terminal.output", "pty_id": id, "data": scrollback }).to_string());
-                        }
+                    let scrollback = manager.scrollback(id).unwrap_or_default();
+                    let counted = |text: &str| {
+                        let Some(flow) = &flow else { return };
+                        flow.sent(text.encode_utf16().count());
+                    };
+                    if !scrollback.is_empty() {
+                        counted(&scrollback);
+                        send(json!({ "event": "terminal.output", "pty_id": id, "data": scrollback }).to_string());
                     }
                     send(ok(&req.id, json!({ "subscribed": id })));
                     let forwarder = forward::forward(rx, out.clone(), id.clone(), flow, subscribed.backlog.clone(), manager.clone());

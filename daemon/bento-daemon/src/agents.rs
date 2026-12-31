@@ -75,6 +75,7 @@ pub fn restore(manager: &PtyManager) {
             title: Some(record.title.clone()),
             // Where its conversation lives, which `--resume` needs to find it.
             cwd: resume_folder(&record),
+            env: crate::worktree_port::with_worktree_port(record.scope.as_deref(), Vec::new()),
             scope: record.scope.clone(),
             ..Default::default()
         };
@@ -147,10 +148,8 @@ fn refresh(manager: &PtyManager) {
     if next == previous {
         return;
     }
-    if let Ok(path) = registry_path() {
-        if let Err(error) = save_records(&path, &next) {
-            eprintln!("bento-daemon: could not save the agents: {error}");
-        }
+    if let Err(error) = save_to_registry(&next) {
+        eprintln!("bento-daemon: could not save the agents: {error}");
     }
     if let Ok(mut current) = records().lock() {
         *current = next;
@@ -189,6 +188,11 @@ fn fill_opencode_sessions(records: &mut [AgentRecord]) {
         claimed.push(found.clone());
         record.session_id = Some(found);
     }
+}
+
+fn save_to_registry(records: &[AgentRecord]) -> Result<(), String> {
+    let path = registry_path()?;
+    save_records(&path, records)
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ import { showTaskSettings } from './tasksDetailViews'
 import { load } from './tasksLifecycle'
 import { createTerminalDock, releaseWorktreeHubs } from './tasksTerminalDock'
 import { followTaskAgents } from './taskAgents'
+import { disposeTaskPages } from './taskPage'
 import { markZoomRegion } from '../../ui/helpers/zoomRegions'
 
 // A task's mini-sidebar dot: an agent running in it wins over pending changes.
@@ -229,6 +230,7 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
     stopFollowingAgents()
     stopDiffRefresh(ctx)
     disposeDetail(ctx)
+    disposeTaskPages(ctx)
     releaseWorktreeHubs(ctx)
   }
   return {

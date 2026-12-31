@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn file() -> Option<PathBuf> {
-    let home = std::env::var("HOME").ok()?;
-    Some(PathBuf::from(home).join(".bento").join("tui-selected.json"))
+    Some(bento_core::bento_home()?.join("tui-selected.json"))
 }
 
 fn read_in(path: &Path) -> BTreeMap<String, String> {

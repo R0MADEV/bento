@@ -584,5 +584,7 @@
   "✓ Hecho": "✓ Done",
   "✓ Regla eliminada": "✓ Rule deleted",
   "✓ Regla guardada": "✓ Rule saved",
-  "✓ Reglas escritas en {count} tareas": "✓ Rules written into {count} tasks"
+  "✓ Reglas escritas en {count} tareas": "✓ Rules written into {count} tasks",
+  "arranca el stack del worktree, como ▶ en el escritorio": "starts the worktree's stack, like ▶ on the desktop",
+  "stack arrancado": "stack started"
 }

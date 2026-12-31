@@ -31,6 +31,7 @@ import { setBackend, tauriBackend } from './core/transport'
 import { adoptCoreLocale } from './i18n/coreLocale'
 import { autoStartRemote } from './panels/remote/autoStart'
 import { startFrameTrace } from './ui/helpers/frameTrace'
+import { startPulseClock } from './ui/helpers/pulseClock'
 import { followCiTurns } from './core/git/ciNotices'
 import { showOsNotification } from './adapters/osNotification'
 
@@ -46,9 +47,12 @@ followCiTurns(notice => { void showOsNotification(notice) })
 // Auto-start remote control on every launch (Tailscale if available)
 void autoStartRemote()
 void startFrameTrace()
+startPulseClock()
 
 // Web panels live in Rust state and survive a frontend reload as orphans — clean them up
 invoke('web_panel_close_all').catch(() => {})
+// The browser data of worktrees deleted while Bento was closed (CLI, phone) goes.
+invoke('web_sessions_prune').catch(() => {})
 
 // Terminal scrollback is no longer persisted; drop any old history keys to free localStorage.
 for (const key of Object.keys(localStorage)) {

@@ -211,6 +211,7 @@ const HELP: &[(&str, &str)] = &[
     ("bento docker logs <name> [--tail <n>] [-f]", n_("lee los logs de un contenedor; con -f los sigue en vivo")),
     ("bento docker start|stop|restart <name>", n_("arranca, para o reinicia un contenedor")),
     ("bento docker isolate [--cwd <dir>]", n_("da al compose del worktree su propia subred y puertos")),
+    ("bento docker up [--cwd <dir>]", n_("arranca el stack del worktree, como ▶ en el escritorio")),
     ("bento docker devcontainers [--cwd <dir>]", n_("lista los .devcontainer de un worktree")),
     ("bento docker prepare [--cwd <dir>] [--project <key>] [--recipes <dir>] [--devcontainer <dir>] [--allow-tracked]", n_("aísla un devcontainer y aplica la receta del proyecto")),
     ("bento docker urls [--cwd <dir>] [--devcontainer <dir>]", n_("puertos publicados de un devcontainer preparado")),

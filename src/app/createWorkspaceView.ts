@@ -8,6 +8,7 @@ import { isMac, shortcutLabel } from '../ui/helpers/platform'
 import { currentPanelIndex } from '../core/workspace/currentPanel'
 import { appT } from '../core/i18n'
 import { markPanelZoomRegion } from '../ui/helpers/zoomRegions'
+import { OPEN_WEB_EVENT } from '../core/web/openRequests'
 
 export interface WorkspaceView {
   element: HTMLElement
@@ -259,6 +260,11 @@ export function createWorkspaceView(panels: PanelRegistry, options: WorkspaceOpt
   }
   window.addEventListener('bento:cycle-panel', onCyclePanel)
 
+  // Another panel opened a page in Bento (a task's stack): show the web panel,
+  // creating it if there is none; the panel picks the request up itself.
+  const onOpenWeb = (): void => focusOrAddPanel('web')
+  window.addEventListener(OPEN_WEB_EVENT, onOpenWeb)
+
   const onCyclePanelKeydown = (e: KeyboardEvent) => {
     const isCycleShortcut = e.ctrlKey && e.key === 'Tab' && isFocused()
     if (!isCycleShortcut) return
@@ -321,6 +327,7 @@ export function createWorkspaceView(panels: PanelRegistry, options: WorkspaceOpt
       window.removeEventListener('keydown', onKeydown)
       window.removeEventListener('keydown', onCyclePanelKeydown)
       window.removeEventListener('bento:cycle-panel', onCyclePanel)
+      window.removeEventListener(OPEN_WEB_EVENT, onOpenWeb)
       api.dispose()
     },
   }

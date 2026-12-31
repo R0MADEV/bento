@@ -19,7 +19,14 @@ pub mod shared;
 pub mod task_of;
 pub mod task_repos;
 pub mod wire;
+pub mod worktree_names;
 pub mod gather;
+pub mod listening;
+pub mod local_files;
+pub mod local_host;
+pub mod web_url;
+pub mod web_sessions;
+pub mod fnv;
 mod pty;
 mod screen_state;
 mod shared_size;
@@ -36,3 +43,32 @@ pub fn home_dir() -> Option<std::path::PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     Some(std::path::PathBuf::from(home))
 }
+
+/// Bento's own folder in the user's home (`~/.bento`): its plans, ledgers
+/// and settings, never inside a project.
+pub fn bento_home() -> Option<std::path::PathBuf> {
+    Some(home_dir()?.join(BENTO_FOLDER))
+}
+
+/// Where the agents of the task at `path` keep their history, in every client.
+pub fn task_agents_scope(path: &str) -> String {
+    format!("{TASK_AGENTS_PREFIX}{path}")
+}
+
+const TASK_AGENTS_PREFIX: &str = "bento.agents.wt:";
+
+/// Bento's folder, in the home and in a checkout.
+pub const BENTO_FOLDER: &str = ".bento";
+/// What a planned port is offered to a compose as (`BENTO_HOST_<container>`).
+pub const HOST_PORT_PREFIX: &str = "BENTO_HOST_";
+
+/// Bento's config folder (`~/.config/bento`: accounts, notes, scrollback,
+/// the vault), made if missing.
+pub fn bento_config_dir() -> Result<std::path::PathBuf, String> {
+    let dir = home_dir().ok_or("no home dir")?.join(CONFIG_FOLDER).join(CONFIG_NAME);
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    Ok(dir)
+}
+
+const CONFIG_FOLDER: &str = ".config";
+const CONFIG_NAME: &str = "bento";

@@ -13,13 +13,37 @@ use serde::Serialize;
 
 pub mod bin_cache;
 pub mod compose;
+pub mod cidr;
+pub mod compose_config;
+mod compose_canonical;
 pub mod compose_yaml;
 pub mod devcontainer;
+pub mod environment;
+pub mod errors;
+pub mod gateway;
+pub mod host_names;
+pub mod host_names_discovery;
+pub mod gateway_docker;
 pub mod isolate;
+mod isolate_resolved;
+pub mod isolate_ports;
+pub mod isolate_redirect;
 pub mod log_filter;
 pub mod log_follow;
+pub mod stack_proxy;
+mod stack_proxy_routes;
+pub mod own_names;
+pub mod page_state;
+pub mod pages;
+pub mod pages_cache;
 pub mod port_probe;
+pub mod ps_ports;
+pub mod routes;
+pub mod routes_view;
+pub mod stopped;
+pub mod stack_files;
 pub mod subnet;
+pub mod tools_image;
 #[cfg(test)]
 pub mod test_support;
 
@@ -36,6 +60,11 @@ pub struct Container {
     pub status: String,
     pub ports: String,
     pub project: String,
+    /// The compose service it runs, empty when it is not compose's.
+    pub service: String,
+    /// The tag of the Bento plan it was made from (`environment::PLAN_LABEL`).
+    #[serde(skip)]
+    pub plan: String,
 }
 
 impl Container {
@@ -76,12 +105,23 @@ pub fn task_is_running(path: &str, containers: &[Container]) -> bool {
     task_containers(path, containers).iter().any(Container::is_running)
 }
 
-/// The containers of the task at `path`: named after its folder.
+/// The containers of the task at `path`: its compose project's, or named
+/// after its stack (`bento_core::worktree_names::stack_name`).
 pub fn task_containers(path: &str, containers: &[Container]) -> Vec<Container> {
-    let folder = path.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
-    let prefix = format!("{folder}-");
-    let is_its = |container: &&Container| !folder.is_empty() && container.name.starts_with(&prefix);
-    containers.iter().filter(is_its).cloned().collect()
+    let stack = bento_core::worktree_names::stack_name(path);
+    if stack.is_empty() {
+        return Vec::new();
+    }
+    let project = bento_core::worktree_names::compose_project(path);
+    let prefix = format!("{stack}-");
+    let mut found = Vec::new();
+    for container in containers {
+        let is_its = container.project == project || container.name.starts_with(&prefix);
+        if is_its {
+            found.push(container.clone());
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -113,11 +153,8 @@ mod running_tests {
 
 /// The format we ask the list in: one field per column, separated by
 /// `|`, so we don't have to parse the table docker draws.
-const PS_FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.Label \"com.docker.compose.project\"}}";
+const PS_FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.Ports}}|{{.Label \"com.docker.compose.project\"}}|{{.Label \"com.docker.compose.service\"}}|{{.Label \"bento.plan\"}}";
 
-/// macOS doesn't pass the shell PATH to GUI apps, so a Homebrew docker
-/// is invisible to the app even if it's installed. Resolved once
-/// per process.
 /// Runs something in a login shell, which is the only way to see the real
 /// PATH from a GUI app on macOS.
 pub fn login_shell_output(cmd: &str) -> Option<String> {
@@ -129,7 +166,9 @@ pub fn login_shell_output(cmd: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-/// Where docker is, looked for once (`bin_cache`).
+/// Where docker is, looked for once (`bin_cache`): macOS doesn't pass the
+/// shell PATH to GUI apps, so a Homebrew docker is invisible to the app
+/// even if it's installed.
 pub fn docker_bin() -> Option<String> {
     static BIN: std::sync::OnceLock<bin_cache::BinCache> = std::sync::OnceLock::new();
     BIN.get_or_init(bin_cache::BinCache::default).get(std::time::Instant::now(), find_docker)
@@ -162,6 +201,21 @@ pub fn docker_output(args: &[&str]) -> Option<String> {
 /// The leading dash matters: docker doesn't let a name start with `-`, and
 /// neither do we, because `docker stop --volumes` stops nothing — it reads it as
 /// an option.
+/// The command that opens a shell inside `container` (run in a terminal):
+/// bash when the image has it (Tab completion via readline), else sh.
+pub fn exec_shell_argv(docker: &str, container: &str) -> Result<Vec<String>, String> {
+    if !is_safe_container(container) {
+        return Err("contenedor inválido".into());
+    }
+    let mut argv = vec![docker.to_string()];
+    for arg in ["exec", "-it", container, "sh", "-c", BASH_OR_SH] {
+        argv.push(arg.to_string());
+    }
+    Ok(argv)
+}
+
+const BASH_OR_SH: &str = "command -v bash >/dev/null 2>&1 && exec bash || exec sh";
+
 pub fn is_safe_container(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('-')
@@ -171,23 +225,27 @@ pub fn is_safe_container(name: &str) -> bool {
 /// Turns `docker ps` output into containers. Pure: without this, each
 /// client parses the same text its own way.
 pub fn parse_containers(raw: &str) -> Vec<Container> {
-    raw.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            let mut parts = line.split('|').map(str::trim);
-            let mut next = || parts.next().unwrap_or("").to_string();
-            Container {
-                id: next(),
-                name: next(),
-                image: next(),
-                state: next(),
-                status: next(),
-                ports: next(),
-                project: next(),
-            }
-        })
-        .collect()
+    let mut containers = Vec::new();
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.split('|');
+        let mut next = || parts.next().unwrap_or("").trim().to_string();
+        containers.push(Container {
+            id: next(),
+            name: next(),
+            image: next(),
+            state: next(),
+            status: next(),
+            ports: next(),
+            project: next(),
+            service: next(),
+            plan: next(),
+        });
+    }
+    containers
 }
 
 /// Every container, running or not.
@@ -268,9 +326,17 @@ pub fn logs(id: &str, tail: u32) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_container_s_shell_prefers_bash_and_refuses_odd_names() {
+        let argv = exec_shell_argv("/usr/bin/docker", "app-1").unwrap();
+        assert_eq!(argv[..5], ["/usr/bin/docker", "exec", "-it", "app-1", "sh"]);
+        assert!(argv[6].contains("bash") && argv[6].contains("exec sh"), "{argv:?}");
+        assert!(exec_shell_argv("/usr/bin/docker", "a; rm -rf /").is_err());
+    }
+
     use super::*;
 
-    const PS: &str = "abc123|web|nginx:latest|running|Up 2 hours|0.0.0.0:8080->80/tcp|mi-proyecto\ndef456|db|postgres:16|exited|Exited (0) 1 hour ago||mi-proyecto\n";
+    const PS: &str = "abc123|web|nginx:latest|running|Up 2 hours|0.0.0.0:8080->80/tcp|mi-proyecto|web\ndef456|db|postgres:16|exited|Exited (0) 1 hour ago||mi-proyecto\n";
 
     #[test]
     fn each_column_lands_in_its_field() {
@@ -280,6 +346,8 @@ mod tests {
         assert_eq!(containers[0].image, "nginx:latest");
         assert_eq!(containers[0].ports, "0.0.0.0:8080->80/tcp");
         assert_eq!(containers[0].project, "mi-proyecto");
+        assert_eq!(containers[0].service, "web");
+        assert_eq!(containers[1].service, "", "a line without the column");
     }
 
     #[test]

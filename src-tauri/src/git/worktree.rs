@@ -16,6 +16,25 @@ pub async fn git_worktree_list(repo: String) -> Result<Vec<WorktreeInfo>, String
     blocking(move || Ok(bento_review::worktrees::list(&repo))).await
 }
 
+/// The worktree of `repo` that has `branch` checked out
+/// (`bento_review::worktrees::worktree_of_branch`).
+#[tauri::command]
+pub async fn git_worktree_of_branch(repo: String, branch: String) -> Result<Option<WorktreeInfo>, String> {
+    blocking(move || Ok(bento_review::worktrees::worktree_of_branch(&repo, &branch))).await
+}
+
+/// The worktrees Tasks lists: without the ones a review made.
+#[tauri::command]
+pub async fn git_task_worktrees(repo: String) -> Result<Vec<WorktreeInfo>, String> {
+    blocking(move || Ok(bento_review::worktrees::tasks(&repo))).await
+}
+
+/// The worktrees Tech Review lists: the ones its reviews made.
+#[tauri::command]
+pub async fn git_review_worktrees(repo: String) -> Result<Vec<WorktreeInfo>, String> {
+    blocking(move || Ok(bento_review::worktrees::reviews(&repo))).await
+}
+
 #[tauri::command]
 pub async fn git_worktree_add(
     repo: String,
@@ -45,7 +64,8 @@ pub async fn task_delete(
     force: bool,
     daemon: tauri::State<'_, std::sync::Arc<crate::pty::PtyManager>>,
 ) -> Result<(), String> {
-    // The branch it is on goes too: the daemon reads it from the task.
+    // The daemon deletes it as every client does (`tasks::delete_task`): its
+    // stack, data and own images go, its branch stays.
     let request = serde_json::json!({ "cmd": "tasks.delete", "cwd": repo, "path": path, "force": force });
     daemon.request_within(request, std::time::Duration::from_secs(180)).await.map(|_| ())
 }

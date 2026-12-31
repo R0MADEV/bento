@@ -52,20 +52,15 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, manager: &bento_core::PtyManage
         },
 
         // Deleting a task, for every client: its stack stopped, the worktree
-        // and the branch it is on gone, its terminals closed (they have no
+        // gone (its branch stays as it is), Bento's plan for it dropped, its terminals closed (they have no
         // folder left) and its agents' history dropped. `cwd` is the repo;
         // `force` deletes it with uncommitted changes.
         "tasks.delete" => match (&req.cwd, &req.path) {
             (Some(repo), Some(path)) => {
-                if let Some(refused) = bento_review::tasks::refused_without_force(path, req.force.unwrap_or(false)) {
-                    send(fail(&req.id, refused));
-                    return;
-                }
-                let _ = bento_docker::compose::down_task(path);
-                match bento_review::tasks::delete(repo, path, req.force.unwrap_or(false)) {
+                match bento_review::tasks::delete_task(repo, path, req.force.unwrap_or(false)) {
                     Ok(()) => {
                         manager.close_scope(&bento_core::task_scope(path));
-                        let _ = bento_sessions::history_clear(&format!("bento.agents.wt:{path}"));
+                        let _ = bento_sessions::history_clear(&bento_core::task_agents_scope(path));
                         send(ok(&req.id, Value::Null))
                     }
                     Err(e) => send(fail(&req.id, e)),
@@ -271,7 +266,7 @@ fn created_with<T: serde::Serialize>(path: String, isolated: Result<T, String>) 
         Ok(result) => (json!(result), None),
         Err(error) => (Value::Null, Some(error)),
     };
-    let no_compose = error.as_deref() == Some("no-compose");
+    let no_compose = error.as_deref() == Some(bento_docker::errors::DockerError::NoCompose.as_str());
     json!({ "path": path, "isolate": isolate, "noCompose": no_compose, "isolateError": error.filter(|_| !no_compose) })
 }
 

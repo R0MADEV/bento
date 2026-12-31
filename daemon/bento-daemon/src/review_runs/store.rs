@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use super::registry::Saved;
 
 fn path() -> Option<PathBuf> {
-    Some(bento_core::home_dir()?.join(".bento").join("review-runs.json"))
+    Some(bento_core::bento_home()?.join("review-runs.json"))
 }
 
 pub(super) fn load() -> Vec<Saved> {

@@ -1,12 +1,12 @@
 import { t as i18nT } from '../../i18n'
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
 import { normalizeUrl, resolveTargetUrl } from '../../core/web/normalizeUrl'
 import { isWebviewVisible } from '../../core/web/webviewVisibility'
-import { createBoundsSync } from '../../core/web/boundsSync'
-import { followedUrl } from '../../core/web/followedUrl'
+import { onWebTabRequest } from '../../core/web/openRequests'
+import type { WebTab } from '../../core/web/webTabs'
+import { createWebTabsView } from './webTabsView'
 import { resolveUserAgent, hostOf, getUaMode, setUaMode, type UaMode } from '../../core/web/userAgent'
 import { addHistory, searchHistory, type HistoryEntry } from '../../core/web/history'
+import { historyUrl, scrubHistory } from '../../core/web/historyUrl'
 import { addBookmark, removeBookmark, isBookmarked, groupBookmarks, type Bookmark } from '../../core/web/bookmarks'
 import { icon } from '../../ui/helpers/icons'
 
@@ -22,7 +22,7 @@ const saveUaPrefs = (prefs: Record<string, UaMode>): void =>
   localStorage.setItem(UA_KEY, JSON.stringify(prefs))
 
 const HISTORY_KEY = 'bento.web.history'
-const loadHistory = (): HistoryEntry[] => readJson(HISTORY_KEY, [])
+const loadHistory = (): HistoryEntry[] => scrubHistory(readJson(HISTORY_KEY, []))
 const saveHistory = (h: HistoryEntry[]): void => localStorage.setItem(HISTORY_KEY, JSON.stringify(h))
 
 const BOOKMARKS_KEY = 'bento.web.bookmarks'
@@ -75,7 +75,12 @@ export function createWebPanel() {
   bmBtn.title = i18nT('web.favorites')
   bmBtn.innerHTML = icon('bookmark')
 
-  bar.append(input, uaSelect, starBtn, bmBtn, reloadBtn, goBtn)
+  const inspectBtn = document.createElement('button')
+  inspectBtn.className = 'web-bar-btn'
+  inspectBtn.title = i18nT('web.inspect')
+  inspectBtn.innerHTML = icon('code')
+
+  bar.append(input, uaSelect, starBtn, bmBtn, reloadBtn, inspectBtn, goBtn)
 
   // Autocomplete from history, anchored under the URL input.
   const suggest = document.createElement('div')
@@ -108,10 +113,9 @@ export function createWebPanel() {
   empty.className = 'web-empty'
 
   content.appendChild(empty)
-  root.append(bar, content)
 
+  // The URL of the active tab ('' on a blank one).
   let currentUrl = ''
-  let isVisible = true
   let lastGroup = 'General'
 
   // Viewport-relative rect — add_child positions the webview window-relatively, no conversion needed
@@ -122,32 +126,42 @@ export function createWebPanel() {
 
   const refreshStar = () => starBtn.classList.toggle('active', !!currentUrl && isBookmarked(loadBookmarks(), currentUrl))
 
-  const navigate = (raw: string) => {
-    const url = normalizeUrl(raw)
+  const navigate = async (raw: string): Promise<void> => {
+    const url = await normalizeUrl(raw)
     currentUrl = url
     input.value = url
     suggest.classList.add('hidden')
     empty.classList.add('hidden')
-    saveHistory(addHistory(loadHistory(), url, Date.now()))
+    saveHistory(addHistory(loadHistory(), historyUrl(url), Date.now()))
     refreshStar()
     const mode = getUaMode(loadUaPrefs(), hostOf(url))
     uaSelect.value = mode
-    invoke('web_panel_navigate', { id: panelId, url, ...getRect(), userAgent: resolveUserAgent(mode) }).catch(() => {})
-    // Navigating places the native view itself.
-    bounds.reset()
+    tabs.navigate(url, resolveUserAgent(mode))
+  }
+
+  // Switching tabs: the bar, the engine and the bookmarks grid follow the tab.
+  const onActive = (tab: WebTab): void => {
+    currentUrl = tab.url
+    input.value = tab.url
+    suggest.classList.add('hidden')
+    empty.classList.toggle('hidden', tab.url !== '')
+    if (tab.url) uaSelect.value = getUaMode(loadUaPrefs(), hostOf(tab.url))
+    refreshStar()
   }
 
   // A link or redirect inside the web: the bar, history and star follow it.
-  const onLoaded = (loaded: { id: string; url: string }): void => {
-    if (loaded.id !== panelId) return
-    const next = followedUrl(currentUrl, loaded.url)
-    if (!next) return
-    currentUrl = next
-    if (document.activeElement !== input) input.value = next
-    saveHistory(addHistory(loadHistory(), next, Date.now()))
+  const onFollowed = (tab: WebTab): void => {
+    saveHistory(addHistory(loadHistory(), historyUrl(tab.url), Date.now()))
+    if (tab.id !== tabs.active().id) return
+    currentUrl = tab.url
+    if (document.activeElement !== input) input.value = tab.url
     refreshStar()
   }
-  const unlistenLoaded = listen<{ id: string; url: string }>('web-panel://loaded', e => onLoaded(e.payload))
+
+  const tabs = createWebTabsView({ panelId, getRect, onActive, onFollowed, load: url => navigate(url) })
+  root.append(tabs.strip, bar, content)
+  // Other panels (a task's stack) open their pages here, each in its tab.
+  const stopRequests = onWebTabRequest(request => tabs.open(request))
 
   // Changing the engine saves it for this host and reloads (Rust recreates the webview).
   uaSelect.addEventListener('change', () => {
@@ -156,7 +170,7 @@ export function createWebPanel() {
     navigate(currentUrl)
   })
 
-  const targetUrl = (): string => resolveTargetUrl(currentUrl, input.value)
+  const targetUrl = (): Promise<string> => resolveTargetUrl(currentUrl, input.value)
 
   const closeOverlays = (): void => {
     savePop.classList.add('hidden')
@@ -165,9 +179,9 @@ export function createWebPanel() {
     reevaluate()
   }
 
-  starBtn.addEventListener('click', e => {
+  starBtn.addEventListener('click', async e => {
     e.stopPropagation()
-    const url = targetUrl()
+    const url = await targetUrl()
     if (!url) return
     const bookmarks = loadBookmarks()
     const existing = bookmarks.find(b => b.url === url)
@@ -187,8 +201,8 @@ export function createWebPanel() {
     groupInput.select()
   })
 
-  const confirmSave = (): void => {
-    const url = targetUrl()
+  const confirmSave = async (): Promise<void> => {
+    const url = await targetUrl()
     const group = groupInput.value.trim() || 'General'
     if (url) {
       saveBookmarks(addBookmark(loadBookmarks(), { id: Date.now().toString(36), url, title: hostOf(url), group }))
@@ -272,15 +286,7 @@ export function createWebPanel() {
   window.addEventListener('click', onDocClick)
 
   // One native move per frame at most, and only when the rect really changed.
-  const bounds = createBoundsSync({
-    read: getRect,
-    send: rect => { invoke('web_panel_set_bounds', { id: panelId, ...rect }).catch(() => {}) },
-    schedule: frame => { requestAnimationFrame(frame) },
-  })
-  const updateBounds = () => {
-    if (!currentUrl) return
-    bounds.request()
-  }
+  const updateBounds = () => tabs.requestBounds()
 
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); navigate(input.value) }
@@ -288,10 +294,8 @@ export function createWebPanel() {
     e.stopPropagation()
   })
   goBtn.addEventListener('click', () => { if (input.value) navigate(input.value) })
-  reloadBtn.addEventListener('click', () => {
-    if (!currentUrl) return
-    invoke('web_panel_reload', { id: panelId }).catch(() => {})
-  })
+  reloadBtn.addEventListener('click', () => tabs.reload())
+  inspectBtn.addEventListener('click', () => tabs.inspect())
 
   // The native webview floats above the DOM, immune to CSS — it must be hidden
   // explicitly when the panel isn't visible. checkVisibility is computed from the
@@ -301,7 +305,6 @@ export function createWebPanel() {
   let menuOpen = false
   let dockviewVisible = true
   const reevaluate = () => {
-    if (!currentUrl) return
     const style = getComputedStyle(content)
     const visible = dockviewVisible && isWebviewVisible({
       intersecting,
@@ -310,9 +313,15 @@ export function createWebPanel() {
       opacity: style.opacity,
       suppressed: suppressed || menuOpen,
     })
-    if (visible === isVisible) return
-    isVisible = visible
-    invoke('web_panel_set_visible', { id: panelId, visible }).catch(() => {})
+    tabs.setShown(visible)
+    // Out of sight is the panel off screen, not a menu over it.
+    tabs.setOnScreen(dockviewVisible && isWebviewVisible({
+      intersecting,
+      visibility: style.visibility,
+      display: style.display,
+      opacity: style.opacity,
+      suppressed: false,
+    }))
   }
 
   // DOM overlays (session popover, menus) must paint above the native webview;
@@ -357,10 +366,10 @@ export function createWebPanel() {
       resizeObserver.disconnect()
       intersectionObserver.disconnect()
       sessionObserver?.disconnect()
-      unlistenLoaded.then(unlisten => unlisten()).catch(() => {})
+      stopRequests()
       window.removeEventListener('bento:web-overlay', onOverlay)
       window.removeEventListener('click', onDocClick)
-      invoke('web_panel_close', { id: panelId }).catch(() => {})
+      tabs.dispose()
     },
   }
 }

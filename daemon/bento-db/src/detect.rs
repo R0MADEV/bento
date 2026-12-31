@@ -125,17 +125,11 @@ struct Port {
     published: Option<u16>,
 }
 
-/// Docker's `0.0.0.0:3307->3306/tcp, 33060/tcp`.
+/// Docker's `0.0.0.0:3307->3306/tcp, 33060/tcp` (`bento_docker::ps_ports`).
 fn ports_of(listed: &str) -> Vec<Port> {
     let mut ports = Vec::new();
-    for entry in listed.split(',') {
-        let entry = entry.split('/').next().unwrap_or_default().trim();
-        let (outside, inside) = match entry.split_once("->") {
-            Some((outside, inside)) => (outside.rsplit(':').next(), inside),
-            None => (None, entry),
-        };
-        let Ok(inside) = inside.parse() else { continue };
-        ports.push(Port { inside, published: outside.and_then(|port| port.parse().ok()) });
+    for port in bento_docker::ps_ports::ps_ports(listed) {
+        ports.push(Port { inside: port.container, published: port.host });
     }
     ports
 }

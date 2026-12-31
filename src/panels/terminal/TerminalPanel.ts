@@ -14,6 +14,8 @@ import { getTheme, themeNames } from '../../core/terminal/themes'
 import { mix, isDark } from '../../core/terminal/color'
 import { dimsChanged, gridToDraw, needsClaim, type Dims } from '../../core/terminal/dims'
 import { createFrameBuffer } from '../../core/terminal/frameBuffer'
+import { attachTerminalGpu } from './terminalGpu'
+import { attachTerminalFeed } from './terminalFeed'
 import { trailing } from '../../ui/helpers/trailing'
 import { noteTerminalOutput } from '../../ui/helpers/frameTrace'
 import { getThemeName, onThemeChange } from './themePreference'
@@ -160,6 +162,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   }))
 
   term.open(root)
+  // WebGL while on screen, the DOM renderer otherwise (core/terminal/gpuRenderer).
+  const gpu = attachTerminalGpu(term, root)
 
   fitAddon.fit()
 
@@ -315,6 +319,12 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     frames.stop()
     term.reset()
   })
+  // Off screen for a while, its output is no longer followed (terminalFeed).
+  const feed = attachTerminalFeed(id, root, {
+    ready: spawned,
+    onHiddenOutput: () => tracker.onOutput(false),
+    onHiddenDone: () => showCommandDoneToast(root),
+  })
 
   term.onData(data => {
     claimSize()
@@ -463,7 +473,11 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     root.removeEventListener('focusin', onRootFocus)
     stopActivity()
     store?.unregister(id)
-    invoke(ending, { id }).catch(() => {})
+    // A panel that already let go of its output has nothing left to detach.
+    const isLetGo = ending === 'pty_detach' && !feed.following()
+    feed.dispose()
+    if (!isLetGo) invoke(ending, { id }).catch(() => {})
+    gpu.dispose()
     try { term.dispose() } catch { /* ignore */ }
   }
 

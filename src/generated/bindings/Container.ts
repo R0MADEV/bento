@@ -3,4 +3,8 @@
 /**
  * A container as `docker ps` reports it.
  */
-export type Container = { id: string, name: string, image: string, state: string, status: string, ports: string, project: string, };
+export type Container = { id: string, name: string, image: string, state: string, status: string, ports: string, project: string, 
+/**
+ * The compose service it runs, empty when it is not compose's.
+ */
+service: string, };

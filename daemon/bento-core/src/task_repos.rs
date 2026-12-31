@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 fn repos_path() -> Option<PathBuf> {
-    Some(crate::home_dir()?.join(".bento").join("task-repos.json"))
+    Some(crate::bento_home()?.join("task-repos.json"))
 }
 
 /// The list in a file. None when it was never written, which is not the same

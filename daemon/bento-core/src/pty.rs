@@ -12,6 +12,8 @@ mod handoff;
 mod naming;
 mod activity_of;
 mod replay;
+mod scope;
+pub use scope::{belongs, task_scope};
 use naming::{default_title, is_foreign_session_var, next_free_id};
 #[cfg(unix)]
 pub use handoff::{keep_across_exec, set_cloexec, HandedTerminal, Handoff};
@@ -35,18 +37,6 @@ pub struct OpenOptions {
     /// docked terminal is `task_scope(<worktree>)`. Clients list a terminal
     /// with a scope only where it belongs, never in their general lists.
     pub scope: Option<String>,
-}
-
-/// The scope of the terminal docked to a task: one string for every client,
-/// whatever trailing slash the path came with.
-pub fn task_scope(path: &str) -> String {
-    format!("task:{}", path.trim_end_matches('/'))
-}
-
-/// Whether a terminal of `scope` is the task's at `task`; with no task,
-/// whether it is a general one, opened for nothing in particular.
-pub fn belongs(scope: Option<&str>, task: Option<&str>) -> bool {
-    scope == task.map(task_scope).as_deref()
 }
 
 /// A moment in a terminal's life: a chunk of output, or the process exiting.
@@ -161,15 +151,23 @@ impl PtyManager {
         }
     }
 
+    // A terminal asked for by the id of one still open is that one, renamed
+    // when a title is given.
+    fn reattach(&self, opts: &OpenOptions) -> Option<String> {
+        let id = opts.id.as_deref()?;
+        if id.is_empty() {
+            return None;
+        }
+        let mut guard = self.instances.lock().unwrap();
+        let instance = guard.get_mut(id)?;
+        let Some(title) = &opts.title else { return Some(id.to_string()) };
+        instance.title = title.clone();
+        Some(id.to_string())
+    }
+
     pub fn open(&self, opts: OpenOptions) -> Result<(String, bool), String> {
-        if let Some(id) = opts.id.as_deref().filter(|id| !id.is_empty()) {
-            let mut guard = self.instances.lock().unwrap();
-            if let Some(instance) = guard.get_mut(id) {
-                if let Some(title) = &opts.title {
-                    instance.title = title.clone();
-                }
-                return Ok((id.to_string(), true));
-            }
+        if let Some(id) = self.reattach(&opts) {
+            return Ok((id, true));
         }
         let rows = if opts.rows == 0 { 24 } else { opts.rows };
         let cols = if opts.cols == 0 { 80 } else { opts.cols };
@@ -399,6 +397,25 @@ impl PtyManager {
             .collect()
     }
 
+    /// The TCP ports the processes of a worktree's terminals listen on (the
+    /// shell and all it launched): what a project run without Docker serves.
+    pub fn listening_ports_of(&self, worktree: &str) -> Vec<u16> {
+        let scope = task_scope(worktree);
+        let mut roots = Vec::new();
+        for instance in self.instances.lock().unwrap().values() {
+            if !crate::listening::in_worktree(&instance.cwd, instance.scope.as_deref(), worktree, &scope) {
+                continue;
+            }
+            let Some(pid) = instance.child.process_id() else { continue };
+            roots.push(pid);
+        }
+        if roots.is_empty() {
+            return Vec::new();
+        }
+        let owned = crate::listening::descendants(&roots, &crate::listening::process_parents());
+        crate::listening::listening_ports(&owned)
+    }
+
     /// The process in the terminal's foreground (the shell, or whatever it is
     /// running): its pid, argv, environment and working directory.
     pub fn foreground_process(&self, id: &str) -> Option<ForegroundProcess> {
@@ -464,9 +481,7 @@ fn default_shell() -> String {
 }
 
 fn dirs_home() -> Option<String> {
-    std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .ok()
+    Some(crate::home_dir()?.to_string_lossy().into_owned())
 }
 
 fn terminate_instance(mut instance: Instance) {

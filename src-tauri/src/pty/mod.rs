@@ -10,6 +10,7 @@ pub use client::PtyManager;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
+use tauri::Emitter;
 
 #[tauri::command]
 pub async fn pty_spawn(
@@ -38,7 +39,7 @@ pub async fn pty_spawn(
     let data = manager.request(open).await?;
     let reattached = data.get("reattached").and_then(Value::as_bool).unwrap_or(false);
     manager.send(subscribed::subscribe_line(&id))?;
-    manager.subscribed.remember(&id);
+    manager.subscribed.follow(&id);
     Ok(reattached)
 }
 
@@ -123,12 +124,27 @@ pub fn pty_resize(id: String, rows: u16, cols: u16, state: tauri::State<Arc<PtyM
     state.send(json!({ "cmd": "terminal.resize", "pty_id": id, "rows": rows, "cols": cols }).to_string())
 }
 
-/// Stop drawing a terminal without killing it: it keeps running in the
-/// daemon and a later `pty_spawn` with its id reattaches.
+/// A panel stops drawing a terminal without killing it: it keeps running in
+/// the daemon, and a later `pty_spawn` or `pty_follow` with its id draws it
+/// again. The connection unsubscribes once no panel follows it.
 #[tauri::command]
 pub fn pty_detach(id: String, state: tauri::State<Arc<PtyManager>>) -> Result<(), String> {
-    state.subscribed.forget(&id);
+    if !state.subscribed.unfollow(&id) {
+        return Ok(());
+    }
     state.send(json!({ "cmd": "terminal.unsubscribe", "pty_id": id }).to_string())
+}
+
+/// A panel draws again a terminal it let go of with `pty_detach`. When no
+/// other panel followed it, the daemon replays its scrollback: the panels
+/// showing it are cleared first, or it would be painted twice.
+#[tauri::command]
+pub fn pty_follow(id: String, app: tauri::AppHandle, state: tauri::State<Arc<PtyManager>>) -> Result<(), String> {
+    if !state.subscribed.follow(&id) {
+        return Ok(());
+    }
+    let _ = app.emit(&format!("pty-reset-{id}"), ());
+    state.send(subscribed::subscribe_line(&id))
 }
 
 #[tauri::command]

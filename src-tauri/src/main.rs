@@ -26,13 +26,6 @@ use std::sync::{
 };
 use tauri::Manager;
 
-// The E2E runner checks this before touching UI state. This prevents an
-// accidentally supplied production binary from sharing the user's WebView data.
-#[tauri::command]
-fn app_identifier(app: tauri::AppHandle) -> String {
-    app.config().identifier.clone()
-}
-
 #[cfg(not(test))]
 fn main() {
     let context = tauri::generate_context!();
@@ -86,18 +79,17 @@ fn main() {
                     if changed_screen_or_came_back {
                         app::window_fit::keep_on_screen(&fit_window);
                     }
-                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                        if closing.swap(true, Ordering::SeqCst) {
-                            return;
-                        }
-                        api.prevent_close();
-                        let manager = manager.clone();
-                        let window = close_window.clone();
-                        tauri::async_runtime::spawn(async move {
-                            agent::cancel_all(&manager).await;
-                            let _ = window.close();
-                        });
+                    let tauri::WindowEvent::CloseRequested { api, .. } = event else { return };
+                    if closing.swap(true, Ordering::SeqCst) {
+                        return;
                     }
+                    api.prevent_close();
+                    let manager = manager.clone();
+                    let window = close_window.clone();
+                    tauri::async_runtime::spawn(async move {
+                        agent::cancel_all(&manager).await;
+                        let _ = window.close();
+                    });
                 });
             }
             Ok(())
@@ -112,7 +104,7 @@ fn main() {
             http::http_get,
             http::http_request,
             http::http_fetch_base64,
-            app_identifier,
+            app::app_identifier,
             app::system_metrics::app_memory_usage,
             app::frame_trace::frame_trace_enabled,
             app::frame_trace::frame_trace_write,
@@ -178,6 +170,7 @@ fn main() {
             pty::pty_ack,
             pty::pty_resize,
             pty::pty_detach,
+            pty::pty_follow,
             pty::pty_kill,
             pty::remote_start,
             pty::remote_stop,
@@ -187,6 +180,9 @@ fn main() {
             app::window_prefs::set_decorations,
             app::web_panel::web_panel_navigate,
             app::web_panel::web_panel_reload,
+            app::web_panel::web_panel_inspect,
+            app::web_panel::web_panel_set_hidden,
+            app::web_sessions::web_sessions_prune,
             app::web_panel::web_panel_set_bounds,
             app::web_panel::web_panel_set_visible,
             app::web_panel::web_panel_close,
@@ -291,12 +287,16 @@ fn main() {
             vault::vault_update,
             docker::docker_list,
             docker::docker_task_containers,
+            docker::docker_task_pages,
+            docker::web_routes_get,
+            docker::web_routes_set,
             docker::docker_groups,
             docker::docker_start,
             docker::docker_group_action,
             docker::docker_stop,
             docker::docker_restart,
             docker::docker_logs,
+            docker::docker_stopped_reason,
             docker::docker_logs_follow,
             docker::docker_logs_stop,
             docker::docker_exec_argv,
@@ -306,10 +306,22 @@ fn main() {
             docker::devcontainer::devcontainer_recipe_git,
             docker::devcontainer::devcontainer_recipe_status,
             docker::devcontainer::devcontainer_isolate,
+            docker::devcontainer::devcontainer_up,
+            docker::devcontainer::devcontainer_pending,
+            docker::devcontainer::devcontainer_prepared,
+            docker::devcontainer::project_key_of,
+            git::worktree::git_worktree_of_branch,
+            docker::worktree_page_states,
+            app::web_panel::web_normalize_url,
+            app::web_panel::web_target_url,
+            docker::docker_compose_logs,
+            docker::worktree_own_names,
             docker::devcontainer::devcontainer_urls,
             docker::docker_compose_up,
             docker::docker_compose_down,
             git::worktree::git_worktree_list,
+            git::worktree::git_task_worktrees,
+            git::worktree::git_review_worktrees,
             git::status::git_status,
             git::status::git_rewrite_preflight,
             git::branches::git_default_branch,

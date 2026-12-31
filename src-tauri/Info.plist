@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Merged by Tauri into the app's Info.plist. Without these keys macOS denies
+  Bento the microphone and the camera without asking, and a page in the web
+  panel (a webphone, a video call) cannot place a call: it can only receive one.
+-->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Pages you open in Bento's browser (a webphone, a video call) use the microphone so you can talk.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Pages you open in Bento's browser (a video call) use the camera so others can see you.</string>
+</dict>
+</plist>

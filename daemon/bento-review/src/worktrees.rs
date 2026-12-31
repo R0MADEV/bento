@@ -5,6 +5,7 @@
 use serde::Serialize;
 
 use crate::vcs::git_cmd;
+use crate::worktree_origin::{self, Origin};
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -18,6 +19,9 @@ pub struct WorktreeInfo {
     /// The repo's own folder, which git lists first: not a task, so it has
     /// nothing to delete. Every client asks this rather than comparing paths.
     pub is_main: bool,
+    /// The panel it belongs to: Tasks, or Tech Review when a review made it
+    /// (`crate::worktree_origin`).
+    pub origin: Origin,
 }
 
 
@@ -75,6 +79,7 @@ fn parse_block(index: usize, block: &str) -> Option<WorktreeInfo> {
         branch,
         bare,
         is_main: index == 0,
+        origin: Origin::Task,
     })
 }
 
@@ -92,16 +97,78 @@ pub fn needs_pruning(raw: &str) -> bool {
 /// `cwd`'s worktrees. Dead references (folders deleted by hand) are pruned
 /// first, but only when there is one: pruning on every listing wrote to the
 /// repo every few seconds for nothing.
+/// The worktree among `worktrees` that has `branch` checked out, the main
+/// checkout included; a remote's name of it (`origin/feat/x`) is the branch.
+pub fn worktree_of_branch_in(worktrees: &[WorktreeInfo], branch: &str) -> Option<WorktreeInfo> {
+    if branch.is_empty() {
+        return None;
+    }
+    let wanted = local_name(branch);
+    let found = worktrees.iter().find(|worktree| worktree.branch.as_deref() == Some(wanted))?;
+    Some(found.clone())
+}
+
+/// What a remote calls a branch (`origin/feat/x`, `remotes/origin/feat/x`).
+const REMOTE_PREFIXES: [&str; 2] = ["remotes/origin/", "origin/"];
+
+fn local_name(branch: &str) -> &str {
+    for prefix in REMOTE_PREFIXES {
+        if let Some(local) = branch.strip_prefix(prefix) {
+            return local;
+        }
+    }
+    branch
+}
+
+/// The worktree of the repo at `repo` that has `branch` checked out.
+pub fn worktree_of_branch(repo: &str, branch: &str) -> Option<WorktreeInfo> {
+    worktree_of_branch_in(&list(repo), branch)
+}
+
 pub fn list(cwd: &str) -> Vec<WorktreeInfo> {
     let Ok(raw) = git_cmd(cwd, &["worktree", "list", "--porcelain"]) else { return Vec::new() };
     let listed = parse_worktrees(&raw);
     if !needs_pruning(&raw) && !any_missing(&listed) {
-        return listed;
+        return with_origins(listed);
     }
     let _ = git_cmd(cwd, &["worktree", "prune"]);
-    git_cmd(cwd, &["worktree", "list", "--porcelain"])
+    let listed = git_cmd(cwd, &["worktree", "list", "--porcelain"])
         .map(|raw| parse_worktrees(&raw))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    with_origins(listed)
+}
+
+/// Each worktree with the panel it belongs to: one small read per worktree.
+fn with_origins(mut listed: Vec<WorktreeInfo>) -> Vec<WorktreeInfo> {
+    for worktree in &mut listed {
+        if worktree.is_main {
+            continue;
+        }
+        worktree.origin = worktree_origin::of(&worktree.path);
+    }
+    listed
+}
+
+/// `cwd`'s worktrees that are Tasks': the repo's own folder and every task,
+/// without the ones a review made.
+pub fn tasks(cwd: &str) -> Vec<WorktreeInfo> {
+    of_origin(cwd, Origin::Task)
+}
+
+/// The worktrees reviews in Tech Review made for the branches they review.
+pub fn reviews(cwd: &str) -> Vec<WorktreeInfo> {
+    of_origin(cwd, Origin::Review)
+}
+
+fn of_origin(cwd: &str, wanted: Origin) -> Vec<WorktreeInfo> {
+    let mut found = Vec::new();
+    for worktree in list(cwd) {
+        if worktree.origin != wanted {
+            continue;
+        }
+        found.push(worktree);
+    }
+    found
 }
 
 /// A git too old to say "prunable" still lists the dead folder.
@@ -116,6 +183,17 @@ fn any_missing(listed: &[WorktreeInfo]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_branch_is_found_in_the_worktree_that_has_it_by_any_of_its_names() {
+        let worktree = |path: &str, branch: Option<&str>| WorktreeInfo { path: path.into(), branch: branch.map(str::to_string), head: String::new(), bare: false, is_main: false, origin: Origin::Task };
+        let listed = [worktree("/r", Some("main")), worktree("/r.worktrees/feat-x", Some("feat/x")), worktree("/r.worktrees/d", None)];
+        assert_eq!(worktree_of_branch_in(&listed, "feat/x").map(|found| found.path), Some("/r.worktrees/feat-x".to_string()));
+        assert_eq!(worktree_of_branch_in(&listed, "origin/feat/x").map(|found| found.path), Some("/r.worktrees/feat-x".to_string()));
+        assert_eq!(worktree_of_branch_in(&listed, "remotes/origin/main").map(|found| found.path), Some("/r".to_string()));
+        assert!(worktree_of_branch_in(&listed, "feat/y").is_none());
+        assert!(worktree_of_branch_in(&listed, "").is_none());
+    }
+
     use super::*;
 
     const PORCELAIN: &str = "worktree /repo\nHEAD abc123\nbranch refs/heads/main\n\nworktree /repo/tarea\nHEAD def456\nbranch refs/heads/feat/x\n\n";
@@ -193,6 +271,34 @@ mod tests {
 
         assert_eq!(listed.len(), 1);
         assert!(listed[0].is_main);
+    }
+
+    #[test]
+    fn a_worktree_a_review_made_is_listed_in_reviews_not_in_tasks() {
+        let repo = crate::test_support::repo("wt-origin");
+        crate::test_support::commit_file(&repo.0, "base\n", "base");
+        let name = repo.0.file_name().unwrap().to_string_lossy().to_string();
+        let task = repo.0.with_file_name(format!("{name}-task"));
+        let review = repo.0.with_file_name(format!("{name}-review"));
+        crate::test_support::run(&repo.0, &["worktree", "add", "-q", "-b", "task", task.to_str().unwrap()]);
+        crate::test_support::run(&repo.0, &["worktree", "add", "-q", "-b", "review", review.to_str().unwrap()]);
+        crate::worktree_origin::mark_review(review.to_str().unwrap()).unwrap();
+        let cwd = repo.0.to_str().unwrap();
+
+        let mut tasks_branches = Vec::new();
+        for worktree in tasks(cwd) {
+            tasks_branches.push(worktree.branch);
+        }
+        let tasks = tasks_branches;
+        let reviews = reviews(cwd);
+
+        assert_eq!(tasks.len(), 2, "{tasks:?}");
+        assert!(!tasks.contains(&Some("review".to_string())));
+        assert_eq!(reviews.len(), 1);
+        assert_eq!(reviews[0].branch.as_deref(), Some("review"));
+        assert_eq!(reviews[0].origin, Origin::Review);
+        let _ = std::fs::remove_dir_all(task);
+        let _ = std::fs::remove_dir_all(review);
     }
 
     #[test]

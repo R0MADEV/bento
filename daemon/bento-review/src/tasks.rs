@@ -124,7 +124,7 @@ const TASKS_AT_ONCE: usize = 8;
 /// The repo's tasks, each with what it has pending: one git per task
 /// (`task_state`), the tasks read side by side, in git's order.
 pub fn list(cwd: &str) -> Vec<Task> {
-    let worktrees = worktrees::list(cwd);
+    let worktrees = worktrees::tasks(cwd);
     let mut tasks = Vec::new();
     for group in worktrees.chunks(TASKS_AT_ONCE) {
         let states = std::thread::scope(|scope| {
@@ -148,20 +148,19 @@ pub fn list(cwd: &str) -> Vec<Task> {
     tasks
 }
 
-/// Creates a task: a new branch from `base` in its own worktree, next to the
-/// repo. Returns where it ended up.
+/// Creates a task: a new branch from `base` in its own worktree, named after
+/// the branch in the repo's worktrees folder. Returns where it ended up.
 pub fn create(repo: &str, name: &str, base: &str) -> Result<String, String> {
     check_task_name(name)?;
-    let parent = std::path::Path::new(repo)
-        .parent()
-        .ok_or_else(|| "el repo no tiene carpeta padre".to_string())?;
-    let path_text = parent
-        .join(name.replace('/', "-"))
-        .to_string_lossy()
-        .to_string();
+    let path_text = bento_core::worktree_names::folder(repo, name);
     create_at(repo, &path_text, name, base)?;
     Ok(path_text)
 }
+
+/// A repository with no commit yet: there is nothing to branch a task off.
+pub const NO_COMMITS: &str = "el repositorio aún no tiene ningún commit";
+/// The base branch asked for is not in the repository.
+pub const NO_BASE: &str = "no existe la rama base";
 
 /// Creates a task at a specific path: the panel's, chosen by whoever
 /// creates it instead of derived from the name.
@@ -176,7 +175,18 @@ pub fn create_at(repo: &str, path: &str, branch: &str, base: &str) -> Result<(),
     if std::path::Path::new(path).exists() {
         return Err(format!("ya existe {path}"));
     }
+    if git_cmd(repo, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_err() {
+        return Err(NO_COMMITS.into());
+    }
+    let base_commit = format!("{base}^{{commit}}");
+    if git_cmd(repo, &["rev-parse", "--verify", "--quiet", &base_commit]).is_err() {
+        return Err(format!("{NO_BASE}: {base}"));
+    }
     git_cmd(repo, &["worktree", "add", path, "-b", branch, base])?;
+    crate::submodules::bring(repo, path);
+    // What git does not carry: the main checkout's local configs and
+    // installed dependencies (`bento_core::local_files`).
+    bento_core::local_files::bring(path);
     // The project's rules for its agents (`crate::rules`): a task is made
     // even when they cannot be written.
     let _ = crate::rules::apply(repo, std::path::Path::new(path), crate::rules::Kind::Task);
@@ -203,8 +213,23 @@ pub fn remove(repo: &str, path: &str, force: bool) -> Result<(), String> {
             let _ = git_cmd(repo, &["worktree", "repair", path]);
             attempt(true)
         }
+        // Git refuses any worktree holding submodules, clean or not: one
+        // with nothing unsaved, its submodules' work included, goes anyway.
+        Err(e) if e.contains(HOLDS_SUBMODULES) && is_clean_with_submodules(path) => attempt(true),
         result => result,
     }
+}
+
+const HOLDS_SUBMODULES: &str = "containing submodules";
+
+// Nothing unsaved in the worktree at `path`, nor in its submodules.
+fn is_clean_with_submodules(path: &str) -> bool {
+    let Ok(status) = git_cmd(path, &["status", "--porcelain", "--ignore-submodules=none"]) else { return false };
+    if !status.trim().is_empty() {
+        return false;
+    }
+    let Ok(inside) = git_cmd(path, &["submodule", "foreach", "--quiet", "--recursive", "git status --porcelain"]) else { return false };
+    inside.trim().is_empty()
 }
 
 /// Git refuses for two very different reasons: the worktree's link is
@@ -214,19 +239,15 @@ fn is_broken_link(error: &str) -> bool {
     error.contains("not a working tree") || error.contains("validation failed")
 }
 
-/// Removes the task and, if asked, also deletes its branch: removing the
-/// worktree doesn't touch it, and if nobody deletes it it stays there forever.
-pub fn remove_with_branch(
-    repo: &str,
-    path: &str,
-    force: bool,
-    branch: Option<&str>,
-) -> Result<(), String> {
-    remove(repo, path, force)?;
-    if let Some(branch) = branch.filter(|name| is_safe_branch(name)) {
-        let _ = git_cmd(repo, &["branch", "-D", branch]);
+/// The repo's worktrees folder goes with its last worktree: `remove_dir`
+/// only takes an empty folder, so one still holding another stays.
+fn remove_empty_holder(path: &str) {
+    let Some(holder) = std::path::Path::new(path).parent() else { return };
+    let name = bento_core::worktree_names::name_of(holder);
+    if !name.ends_with(bento_core::worktree_names::WORKTREES_SUFFIX) {
+        return;
     }
-    Ok(())
+    let _ = std::fs::remove_dir(holder);
 }
 
 /// Why the task at `path` can't be deleted without `force`, if it can't: it
@@ -243,14 +264,27 @@ pub fn refused_without_force(path: &str, force: bool) -> Option<String> {
     Some(format!("la tarea tiene {} cambio(s) sin guardar: bórrala forzando para perderlos", status.total))
 }
 
-/// Deletes the task at `path` with the branch it is on, read from the task
-/// itself: no client has to know it (`bento tasks rm` only has the folder).
+/// Deletes a task as every client does: refused with unsaved changes unless
+/// `force`, its stack taken away with its own data and images
+/// (`compose::remove_task_stack`), the worktree gone (its branch stays as it
+/// is) and Bento's plan for it dropped.
+pub fn delete_task(repo: &str, path: &str, force: bool) -> Result<(), String> {
+    if let Some(refused) = refused_without_force(path, force) {
+        return Err(refused);
+    }
+    let _ = bento_docker::compose::remove_task_stack(path);
+    delete(repo, path, force)?;
+    bento_docker::stack_files::forget(path);
+    Ok(())
+}
+
+/// Deletes the worktree at `path`, only it: its branch, with whatever it
+/// holds, stays as it is.
 pub fn delete(repo: &str, path: &str, force: bool) -> Result<(), String> {
-    // A detached task is on no branch: there is none to take.
-    let branch = crate::vcs::current_branch(path).ok().filter(|name| name != "HEAD");
     // Read while the folder is still there; a task made in it later starts clean.
     let filed_under = crate::operations::task_of(path);
-    remove_with_branch(repo, path, force, branch.as_deref())?;
+    remove(repo, path, force)?;
+    remove_empty_holder(path);
     let _ = crate::operations::clear(&filed_under);
     Ok(())
 }
@@ -290,6 +324,20 @@ pub fn push(cwd: &str, force: bool) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ivozproviderFull: a repository with no commit yet answered git's
+    /// "invalid reference: master", which said nothing of why.
+    #[test]
+    fn a_task_of_a_repository_without_commits_says_so() {
+        let repo = crate::test_support::repo("no-commits");
+        let root = repo.0.to_str().unwrap();
+        let path = repo.0.with_file_name(format!("{}-task", repo.0.file_name().unwrap().to_string_lossy()));
+        let error = create_at(root, path.to_str().unwrap(), "feat/x", "master").unwrap_err();
+        assert_eq!(error, NO_COMMITS);
+        crate::test_support::commit_file(&repo.0, "base\n", "base");
+        let error = create_at(root, path.to_str().unwrap(), "feat/x", "nope").unwrap_err();
+        assert_eq!(error, format!("{NO_BASE}: nope"));
+    }
 
     /// Each task's state was asked one task after the other; they are asked
     /// side by side now, and still come in git's order with their own state.
@@ -389,6 +437,7 @@ mod tests {
         assert!(check_message("").is_err());
     }
 
+
     #[test]
     fn creating_a_task_at_a_chosen_path_refuses_unsafe_names_and_taken_paths() {
         use crate::test_support::{commit_file, repo};
@@ -409,13 +458,13 @@ mod tests {
         // The second time the path is already taken.
         assert!(create_at(root, task_path, "otra", &base).is_err());
 
-        remove_with_branch(root, task_path, true, Some("tarea")).unwrap();
+        remove(root, task_path, true).unwrap();
         assert!(!task.exists());
-        assert!(!crate::vcs::list_branches(root).contains(&"tarea".to_string()));
     }
 
+    /// Only the worktree goes: its branch, with whatever it holds, stays as it is.
     #[test]
-    fn deleting_a_task_takes_its_branch_with_it_without_being_told_which() {
+    fn deleting_a_worktree_leaves_its_branch_as_it_is() {
         use crate::test_support::{commit_file, repo, run};
         let repo = repo("task-delete");
         commit_file(&repo.0, "root\n", "root");
@@ -426,7 +475,42 @@ mod tests {
         delete(root, task.to_str().unwrap(), false).unwrap();
 
         assert!(!task.exists());
-        assert!(!crate::vcs::list_branches(root).contains(&"borrable".to_string()));
+        assert!(crate::vcs::list_branches(root).contains(&"borrable".to_string()));
+    }
+
+    #[test]
+    fn the_repo_s_worktrees_folder_goes_with_its_last_worktree() {
+        use crate::test_support::{commit_file, repo, run};
+        let repo = repo("task-holder");
+        commit_file(&repo.0, "root\n", "root");
+        let root = repo.0.to_str().unwrap();
+        let first = bento_core::worktree_names::folder(root, "feat/a");
+        let second = bento_core::worktree_names::folder(root, "feat/b");
+        run(&repo.0, &["worktree", "add", "-q", "-b", "feat/a", &first]);
+        run(&repo.0, &["worktree", "add", "-q", "-b", "feat/b", &second]);
+        let holder = std::path::Path::new(&first).parent().unwrap().to_path_buf();
+
+        delete(root, &first, false).unwrap();
+        assert!(holder.exists(), "it still holds feat/b");
+        delete(root, &second, false).unwrap();
+
+        assert!(!holder.exists());
+    }
+
+    #[test]
+    fn a_task_with_unsaved_changes_is_kept_unless_forced() {
+        use crate::test_support::{commit_file, repo, run};
+        let repo = repo("task-delete-guard");
+        commit_file(&repo.0, "root\n", "root");
+        let root = repo.0.to_str().unwrap();
+        let task = bento_core::worktree_names::folder(root, "feat/dirty");
+        run(&repo.0, &["worktree", "add", "-q", "-b", "feat/dirty", &task]);
+        std::fs::write(std::path::Path::new(&task).join("wip.txt"), "wip").unwrap();
+
+        assert!(delete_task(root, &task, false).is_err());
+        assert!(std::path::Path::new(&task).exists(), "nothing was lost");
+        delete_task(root, &task, true).unwrap();
+        assert!(!std::path::Path::new(&task).exists());
     }
 
     #[test]

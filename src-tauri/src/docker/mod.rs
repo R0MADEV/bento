@@ -13,7 +13,7 @@ pub(crate) mod isolate;
 
 
 
-pub use bento_docker::{docker_bin, is_safe_container};
+pub use bento_docker::docker_bin;
 
 // These shell out to docker, which can take seconds (restart stops + starts the
 // container). They're `async` + run on a blocking pool so the UI thread never
@@ -26,12 +26,45 @@ pub async fn docker_list() -> Vec<bento_docker::Container> {
     tauri::async_runtime::spawn_blocking(bento_docker::list).await.unwrap_or_default()
 }
 
-/// For each task path, whether its stack is up, by the rule every client
-/// uses (`bento_docker::task_is_running`).
 /// The containers by compose project, as every client lists them.
 #[tauri::command]
 pub fn docker_groups(containers: Vec<bento_docker::Container>) -> Vec<bento_docker::ProjectGroup> {
     bento_docker::group_by_project(&containers)
+}
+
+/// The pages the task at `path` serves now and the routes they are reached
+/// by (`bento_docker::pages`), the project's own routes first. Nothing of the
+/// project is started.
+#[tauri::command]
+pub async fn docker_task_pages(
+    path: String,
+    terminals: tauri::State<'_, std::sync::Arc<crate::pty::PtyManager>>,
+) -> Result<bento_docker::routes_view::TaskPages, String> {
+    // What the worktree's terminals serve without Docker, as the daemon sees it.
+    let ask = serde_json::json!({ "cmd": "terminals.ports", "cwd": path });
+    let answer = terminals.request_within(ask, LOCAL_PORTS_WAIT).await.unwrap_or_default();
+    let local: Vec<u16> = serde_json::from_value(answer).unwrap_or_default();
+    let pages = tauri::async_runtime::spawn_blocking(move || bento_review::web_routes::task_pages(&path, &local))
+    .await
+    .unwrap_or_default();
+    Ok(pages)
+}
+
+// Finding the listening ports runs a system tool (lsof, netstat): a daemon
+// slower than this leaves only the stack's pages.
+const LOCAL_PORTS_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The routes saved for the project `folder` is in.
+#[tauri::command]
+pub fn web_routes_get(folder: String) -> Vec<bento_review::web_routes::WebRoute> {
+    bento_review::web_routes::load(&folder)
+}
+
+/// Saves the project's routes, each checked by the core first; none goes
+/// back to what Bento detects.
+#[tauri::command]
+pub fn web_routes_set(folder: String, routes: Vec<bento_review::web_routes::WebRoute>) -> Result<(), bento_review::web_routes::RouteProblem> {
+    bento_review::web_routes::save_checked(&folder, &routes)
 }
 
 /// The containers of the task at `path`, by the same rule.
@@ -76,6 +109,31 @@ pub async fn docker_logs(id: String, tail: u32) -> Result<String, String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Why a stopped container stopped (`bento_docker::stopped`): its exit code
+/// and the log lines that tell why.
+#[tauri::command]
+pub async fn docker_stopped_reason(id: String, status: String) -> Result<bento_docker::stopped::Stopped, String> {
+    tauri::async_runtime::spawn_blocking(move || bento_docker::stopped::why(&id, &status))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The state of each page a worktree's list shows, in its order.
+#[tauri::command]
+pub async fn worktree_page_states(worktree_path: String, pages: Vec<bento_docker::port_probe::ServiceUrl>) -> Result<Vec<bento_docker::page_state::PageState>, String> {
+    tauri::async_runtime::spawn_blocking(move || bento_docker::page_state::page_states(&worktree_path, &pages))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Main's names as the worktree's own addresses (`bento_docker::own_names`).
+#[tauri::command]
+pub async fn worktree_own_names(worktree_path: String) -> Result<Vec<bento_docker::own_names::OwnName>, String> {
+    tauri::async_runtime::spawn_blocking(move || bento_docker::own_names::worktree_own_names(&worktree_path))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 // --- Live logs, followed by the core (`bento_docker::log_follow`) and sent as events ---
 
 /// The logs being followed, by container or stack: taking one out stops it.
@@ -112,20 +170,8 @@ pub fn docker_logs_stop(id: String, state: tauri::State<LogStreams>) -> Result<(
 
 #[tauri::command]
 pub fn docker_exec_argv(container: String) -> Result<Vec<String>, String> {
-    if !is_safe_container(&container) {
-        return Err("contenedor inválido".into());
-    }
-    let bin = docker_bin().ok_or("docker no encontrado")?;
-    // Prefer bash (Tab completion via readline); fall back to sh when it's absent.
-    Ok(vec![
-        bin,
-        "exec".into(),
-        "-it".into(),
-        container,
-        "sh".into(),
-        "-c".into(),
-        "command -v bash >/dev/null 2>&1 && exec bash || exec sh".into(),
-    ])
+    let docker = docker_bin().ok_or("docker no encontrado")?;
+    bento_docker::exec_shell_argv(&docker, &container)
 }
 
 // --- docker-compose isolation: per-worktree override with remapped subnet + container names ---
@@ -134,7 +180,9 @@ pub fn docker_exec_argv(container: String) -> Result<Vec<String>, String> {
 /// (`bento_docker::compose::up_task`): `no-compose` when it has none.
 #[tauri::command]
 pub async fn docker_compose_up(worktree_path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || bento_docker::compose::up_task(&worktree_path))
+    tauri::async_runtime::spawn_blocking(move || {
+        bento_docker::compose::up_task(&worktree_path)
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -159,7 +207,7 @@ pub fn docker_error_lines(text: String) -> Vec<String> {
 }
 
 /// Follows the log of every service of a task's stack, as the event
-/// `docker-compose-logs-<dir>`.
+/// `docker-compose-logs-<stack>` (`bento_core::worktree_names::stack_name`).
 #[tauri::command]
 pub fn docker_compose_logs_follow(
     worktree_path: String,
@@ -169,13 +217,18 @@ pub fn docker_compose_logs_follow(
 ) -> Result<(), String> {
     let key = format!("compose:{worktree_path}");
     state.0.lock().unwrap().remove(&key);
-    let dir = std::path::Path::new(&worktree_path)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "compose".into());
+    let dir = bento_core::worktree_names::stack_name(&worktree_path);
     let follow = log_follow::stack(&worktree_path, tail, emitting(app, format!("docker-compose-logs-{dir}")))?;
     state.0.lock().unwrap().insert(key, follow);
     Ok(())
+}
+
+/// The last lines of every service of a worktree's stack.
+#[tauri::command]
+pub async fn docker_compose_logs(worktree_path: String, tail: u32) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || log_follow::stack_logs(&worktree_path, tail))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

@@ -51,16 +51,28 @@ pub fn git_file_is_tracked(worktree: &str, relative: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// What applying the recipe of `project_key` would do to the worktree at
+/// `worktree`: refused for a folder that is not there or a key that is not one.
+pub fn checked_recipe_preview(recipes_dir: Option<&str>, project_key: &str, worktree: &str) -> Result<RecipePreview, String> {
+    if !Path::new(worktree).is_dir() {
+        return Err("invalid worktree".into());
+    }
+    if !crate::compose_yaml::valid_project_key(project_key) {
+        return Err("invalid project key".into());
+    }
+    Ok(recipe_preview(recipes_dir, project_key, worktree))
+}
+
 pub fn recipe_preview(recipes_dir: Option<&str>, project_key: &str, worktree: &str) -> RecipePreview {
     let devcontainer_dirs = find_devcontainer_dirs(worktree);
     let mut warnings = Vec::new();
     if devcontainer_dirs.len() > 1 {
-        warnings.push("multiple-devcontainers".into());
+        warnings.push(RecipeWarning::MultipleDevcontainers);
     }
     let Some(recipes_dir) = recipes_dir.filter(|path| !path.trim().is_empty()) else {
         return RecipePreview {
             project_key: project_key.into(), recipe_dir: None, recipe_exists: false,
-            devcontainer_dirs, files: vec![], warnings,
+            devcontainer_dirs, files: vec![], warnings, overwrites: 0, tracked_overwrites: 0,
         };
     };
     let recipe_dir = Path::new(recipes_dir).join(project_key);
@@ -71,26 +83,26 @@ pub fn recipe_preview(recipes_dir: Option<&str>, project_key: &str, worktree: &s
             let destination = Path::new(worktree).join(&relative);
             let tracked = git_file_is_tracked(worktree, &relative);
             let action = if !destination.exists() {
-                "create"
+                RecipeAction::Create
             } else if std::fs::read(&source).ok() == std::fs::read(&destination).ok() {
-                "unchanged"
+                RecipeAction::Unchanged
             } else if tracked {
-                "overwrite-tracked"
+                RecipeAction::OverwriteTracked
             } else {
-                "overwrite"
+                RecipeAction::Overwrite
             };
-            files.push(RecipeFilePreview { path: relative, action: action.into(), tracked });
+            files.push(RecipeFilePreview { path: relative, action, tracked });
 
             if files.last().map(|file| file.path.ends_with("docker-compose.override.yml")).unwrap_or(false) {
                 let valid = std::fs::read_to_string(&source)
                     .map(|content| content.lines().any(|line| line.trim_end() == "services:"))
                     .unwrap_or(false);
                 if !valid {
-                    warnings.push(format!("invalid-compose-override:{}", files.last().unwrap().path));
+                    warnings.push(RecipeWarning::InvalidComposeOverride { path: files.last().unwrap().path.clone() });
                 }
             }
         },
-        Err(error) => warnings.push(error),
+        Err(error) => warnings.push(RecipeWarning::Other { message: error }),
     }
     #[cfg(unix)]
     {
@@ -99,10 +111,11 @@ pub fn recipe_preview(recipes_dir: Option<&str>, project_key: &str, worktree: &s
             if relative.ends_with("bento-postcreate.sh")
                 && source.metadata().map(|m| m.permissions().mode() & 0o111 == 0).unwrap_or(false)
             {
-                warnings.push(format!("postcreate-not-executable:{relative}"));
+                warnings.push(RecipeWarning::PostcreateNotExecutable { path: relative });
             }
         }
     }
+    let (overwrites, tracked_overwrites) = overwrites_of(&files);
     RecipePreview {
         project_key: project_key.into(),
         recipe_dir: Some(recipe_dir.to_string_lossy().into_owned()),
@@ -110,6 +123,8 @@ pub fn recipe_preview(recipes_dir: Option<&str>, project_key: &str, worktree: &s
         devcontainer_dirs,
         files,
         warnings,
+        overwrites,
+        tracked_overwrites,
     }
 }
 
@@ -249,6 +264,15 @@ pub fn run_recipe_git(recipes_dir: &str, action: &str, message: Option<&str>) ->
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_preview_is_refused_for_a_missing_folder_or_an_odd_key() {
+        let here = std::env::temp_dir();
+        let here = here.to_str().unwrap();
+        assert_eq!(checked_recipe_preview(None, "ok-key", "/no/such/worktree").err().as_deref(), Some("invalid worktree"));
+        assert_eq!(checked_recipe_preview(None, "../escape", here).err().as_deref(), Some("invalid project key"));
+        assert!(checked_recipe_preview(None, "ok-key", here).is_ok());
+    }
+
     use super::*;
     
     use crate::test_support::*;
@@ -298,7 +322,7 @@ mod tests {
         std::fs::write(recipes.join("project/config.local"), "recipe\n").unwrap();
 
         let preview = recipe_preview(Some(recipes.to_str().unwrap()), "project", worktree.to_str().unwrap());
-        assert_eq!(preview.files[0].action, "overwrite-tracked");
+        assert_eq!(preview.files[0].action, RecipeAction::OverwriteTracked);
         assert!(preview.files[0].tracked);
 
         let denied = overlay_recipe_detailed(recipes.to_str().unwrap(), "project", worktree.to_str().unwrap(), false);

@@ -1,6 +1,6 @@
 //! "Eliminar tarea", as the app's task menu has it: asked first, with a
 //! warning when there is uncommitted work, then done by the daemon
-//! (`tasks.delete`: stack stopped, worktree and branch gone, its terminals
+//! (`tasks.delete`: stack stopped, worktree gone (its branch stays), its terminals
 //! closed, agents' history dropped).
 
 use crossterm::event::KeyCode;

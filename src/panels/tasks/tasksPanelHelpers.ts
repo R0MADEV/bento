@@ -1,4 +1,4 @@
-import { icon } from '../../ui/helpers/icons'
+import { rowAction as iconBtn } from '../../ui/helpers/iconButton'
 import { taskT } from './i18n'
 import type { TasksPanelCtx } from './tasksPanelContext'
 
@@ -6,14 +6,7 @@ export function note(text: string, cls = 'tasks-note'): HTMLElement {
   return Object.assign(document.createElement('div'), { className: cls, textContent: text })
 }
 
-export function iconBtn(name: string, title: string, onClick: () => void): HTMLButtonElement {
-  const b = document.createElement('button')
-  b.className = 'docker-action'
-  b.title = title
-  b.innerHTML = icon(name)
-  b.addEventListener('click', e => { e.stopPropagation(); onClick() })
-  return b
-}
+export { rowAction as iconBtn, toolButton as iconButton } from '../../ui/helpers/iconButton'
 
 export function buildSubHead(title: string, goBack: () => void, ...extra: HTMLElement[]): HTMLElement {
   const head = document.createElement('div')

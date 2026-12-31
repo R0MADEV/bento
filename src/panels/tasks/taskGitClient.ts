@@ -14,7 +14,7 @@ export const taskGit = {
   fixupTargets: (path: string, base: string, patch: string, files?: string[]): Promise<FixupTarget[]> =>
     invoke<FixupTarget[]>('git_fixup_targets', { path, base, patch, files: files ?? null }),
 
-  worktrees: (repo: string): Promise<WorktreeInfo[]> => invoke<WorktreeInfo[]>('git_worktree_list', { repo }),
+  worktrees: (repo: string): Promise<WorktreeInfo[]> => invoke<WorktreeInfo[]>('git_task_worktrees', { repo }),
   status: (path: string): Promise<GitStatus> => invoke<GitStatus>('git_status', { path }),
   safeStatus: (path: string): Promise<GitStatus> => invoke<GitStatus>('git_status', { path }).catch(emptyStatus),
   // Counted by the core; nothing to count when origin has no such base.

@@ -61,10 +61,35 @@ pub fn container(id: &str, tail: u32, on_lines: impl FnMut(Vec<LogLine>) -> bool
 
 /// Follows the log of every service of a worktree's stack.
 pub fn stack(worktree: &str, tail: u32, on_lines: impl FnMut(Vec<LogLine>) -> bool + Clone + Send + 'static) -> Result<Follow, String> {
-    let mut command = Command::new(docker_bin().ok_or("docker no encontrado")?);
-    command.args(["compose", "logs", "-f", "--tail", &tail.to_string()]).current_dir(worktree);
-    start(command, on_lines)
+    start(stack_command(worktree, tail, true)?, on_lines)
 }
+
+/// The last `tail` lines of every service of a worktree's stack, at once.
+pub fn stack_logs(worktree: &str, tail: u32) -> Result<String, String> {
+    let out = stack_command(worktree, tail, false)?.output().map_err(|e| e.to_string())?;
+    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.push_str(&String::from_utf8_lossy(&out.stderr));
+    Ok(text)
+}
+
+// `docker compose logs` of the worktree's own stack, as it runs.
+fn stack_command(worktree: &str, tail: u32, follow: bool) -> Result<Command, String> {
+    let mut command = Command::new(docker_bin().ok_or("docker no encontrado")?);
+    command.args(stack_log_args(tail, follow)).current_dir(worktree);
+    command.envs(crate::isolate::stack_env(worktree));
+    Ok(command)
+}
+
+/// `compose logs` for the last `tail` lines, following them when `follow`.
+pub fn stack_log_args(tail: u32, follow: bool) -> Vec<String> {
+    let mut args = vec!["compose".to_string(), "logs".into(), "--tail".into(), tail.to_string()];
+    if follow {
+        args.push(FOLLOW.into());
+    }
+    args
+}
+
+const FOLLOW: &str = "-f";
 
 /// Docker keeps what a container wrote to each stream apart, and both are its log.
 fn start(mut command: Command, on_lines: impl FnMut(Vec<LogLine>) -> bool + Clone + Send + 'static) -> Result<Follow, String> {
@@ -110,6 +135,12 @@ fn read(stream: impl Read, mut on_lines: impl FnMut(Vec<LogLine>) -> bool) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stack_s_log_is_its_compose_log_followed_or_not() {
+        assert_eq!(super::stack_log_args(500, false), ["compose", "logs", "--tail", "500"]);
+        assert_eq!(super::stack_log_args(200, true), ["compose", "logs", "--tail", "200", "-f"]);
+    }
+
     use super::*;
 
     fn lines_of(bytes: &[u8]) -> Vec<LogLine> {

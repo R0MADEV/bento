@@ -1,3 +1,6 @@
+import { buildReviewPage } from './reviewOpenPage'
+import { buildReviewWorktrees, reviewProjects } from './reviewWorktrees'
+import { buildReviewEnvironment } from './reviewEnvironment'
 import { invoke } from '@tauri-apps/api/core'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { icon } from '../../ui/helpers/icons'
@@ -80,6 +83,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     Object.assign(document.createElement('button'), { className: `review-icon-btn ${cls}`.trim(), title, innerHTML: icon(ic) })
 
   const refreshBtn = mkIconBtn('review-refresh-btn', reviewT('refresh'), 'refresh')
+  const openPageBtn = mkIconBtn('', reviewT('openPage'), 'globe')
   const autoBtn = mkIconBtn('', reviewT('autoRefresh'), 'eye')
   const expandAllBtn = mkIconBtn('', reviewT('expandAll'), 'chevron-down')
   const collapseAllBtn = mkIconBtn('', reviewT('collapseAll'), 'chevron-up')
@@ -131,7 +135,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   const tools = Object.assign(document.createElement('div'), { className: 'review-settings-tools' })
   tools.append(autoBtn, reviewLastBtn, reviewAgentBadge)
   const settings = buildReviewSettings([baseRow, reviewAgentSelect, reviewCompareAgentsLabel, reviewAgentHint, reviewSecondaryRow, reviewTertiaryRow, tools])
-  cs.actions.append(settings.button, refreshBtn)
+  cs.actions.append(settings.button, openPageBtn, refreshBtn)
 
   // Every project's reviews, as Tasks lists the tasks: several at once, each
   // shown (its project opened, its report, its terminal) when picked.
@@ -140,9 +144,16 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     showRun: run => aiRun.showRun(run),
     showTerminal: (task, ptyId) => { void terminalDock.show(task, ptyId) },
     openProject: project => { void openRepo(project) },
-    onSummary: summary => { foot.progress.replaceChildren(...renderReviewSummary(summary)) },
+    onSummary: summary => { foot.progress.replaceChildren(...renderReviewSummary(summary)); void reviewWorktrees.refresh() },
   })
-  cs.list.append(settings.panel, runsController.element)
+  // The worktrees its reviews made: listed here, never in Tasks.
+  const reviewWorktrees = buildReviewWorktrees({
+    projects: () => reviewProjects(repoPath),
+    openPage: (worktree, label) => { reviewEnvironment.close(); void reviewPage.openWorktree(worktree, label) },
+    openEnvironment: (worktree, label) => { reviewPage.close(); void reviewEnvironment.open(worktree, label) },
+  })
+  cs.list.append(settings.panel, runsController.element, reviewWorktrees.element)
+  void reviewWorktrees.refresh()
 
   // At the foot, as Tasks: the project, what to review and the ★ that
   // launches it, the bars; the diff's tools under them keep the detail free.
@@ -256,7 +267,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
       openPrs: () => openPrs,
       setOpenPrs: prs => { openPrs = prs },
       currentPrNumber: () => currentPrNumber,
-      selectBranch: branch => selectBranch(branch),
+      selectBranch: branch => { reviewPage.close(); reviewEnvironment.close(); return selectBranch(branch) },
       loadDiff: () => loadDiff(),
     },
   )
@@ -391,8 +402,14 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   }
 
   emptyOpenBtn.addEventListener('click', pickRepo)
-  refreshBtn.addEventListener('click', () => { loadBranches(); if (selectedBranch) loadDiff() })
+  refreshBtn.addEventListener('click', () => { loadBranches(); void reviewWorktrees.refresh(); if (selectedBranch) loadDiff() })
   autoBtn.addEventListener('click', () => setAutoRefresh(!autoRefresh))
+  const reviewPage = buildReviewPage({
+    getRepoPath: () => repoPath, getSelectedBranch: () => selectedBranch, detail,
+    tell: message => { diffView.prepend(Object.assign(document.createElement('div'), { className: 'review-error', textContent: message })) },
+  })
+  openPageBtn.addEventListener('click', () => { reviewEnvironment.close(); void reviewPage.open() })
+  const reviewEnvironment = buildReviewEnvironment(detail)
 
   const aiRun = buildReviewAiRun(
     { aiReviewBtn, reviewCompareAgentsToggle, reviewDrawer, reviewDrawerMeta, reviewDrawerBody, diffView },
@@ -434,6 +451,8 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
       runsController.dispose()
       projectSelect.dispose()
       terminalDock.dispose()
+      reviewPage.dispose()
+      reviewEnvironment.close()
       document.removeEventListener('keydown', onKeydown)
     },
     onVisibilityChange: (visible: boolean) => {

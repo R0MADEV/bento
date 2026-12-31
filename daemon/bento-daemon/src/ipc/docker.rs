@@ -42,6 +42,15 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
             None => send(fail(&req.id, "cwd (worktree) required".into())),
         },
 
+        // Starts the task's stack as the desktop does (`compose::up_task`).
+        "docker.up" => match &req.cwd {
+            Some(worktree) => match bento_docker::compose::up_task(worktree) {
+                Ok(()) => send(ok(&req.id, Value::Null)),
+                Err(e) => send(fail(&req.id, e)),
+            },
+            None => send(fail(&req.id, "cwd (worktree) required".into())),
+        },
+
         "docker.devcontainers" => match &req.cwd {
             Some(worktree) => send(ok(
                 &req.id,
@@ -54,20 +63,13 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
         "docker.devcontainer_isolate" => match &req.cwd {
             Some(worktree) => {
                 // What the request leaves out is the project's own
-                // (`bento_review::project_settings`): `bento docker prepare` then
-                // needs no flags.
-                let saved = bento_review::project_settings::load(worktree);
-                let asked_key = req.data.clone().filter(|key| !key.is_empty());
-                let project_key = asked_key.unwrap_or_else(|| bento_review::project_settings::project_key(&bento_review::project_settings::main_folder(worktree).unwrap_or_default(), &saved));
-                let devcontainer = req.path.clone().or(saved.devcontainer_dir);
-                if !bento_docker::compose_yaml::valid_project_key(&project_key) {
-                    return send(fail(&req.id, "invalid project key".into()));
-                }
-                match bento_docker::devcontainer::isolate::isolate_devcontainer(
+                // (`bento_review::devcontainer_env`): `bento docker prepare`
+                // then needs no flags.
+                match bento_review::devcontainer_env::isolate(
                     worktree,
                     req.recipes_dir.as_deref(),
-                    &project_key,
-                    devcontainer,
+                    req.data.as_deref(),
+                    req.path.clone(),
                     req.force.unwrap_or(false),
                 ) {
                     Ok(result) => send(ok(&req.id, json!(result))),
@@ -77,10 +79,44 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
             None => send(fail(&req.id, "cwd (worktree) required".into())),
         },
 
+        // Starts a prepared devcontainer as "Reopen in Container" would, with
+        // VS Code's own tool, isolated and touching no file of the project.
+        "docker.devcontainer_up" => match &req.cwd {
+            Some(worktree) => match bento_docker::devcontainer::launch::up(worktree) {
+                Ok(started) => send(ok(&req.id, json!(started))),
+                Err(e) => send(fail(&req.id, e)),
+            },
+            None => send(fail(&req.id, "cwd (worktree) required".into())),
+        },
+
+        // Whether each page of a worktree opens, and why not.
+        "docker.page_checks" => match &req.cwd {
+            Some(worktree) => send(ok(&req.id, json!(bento_docker::page_state::page_checks(worktree)))),
+            None => send(fail(&req.id, "cwd (worktree) required".into())),
+        },
+
+        // Main's names as the worktree's own addresses.
+        "docker.own_names" => match &req.cwd {
+            Some(worktree) => send(ok(&req.id, json!(bento_docker::own_names::worktree_own_names(worktree)))),
+            None => send(fail(&req.id, "cwd (worktree) required".into())),
+        },
+
+        // The services of a devcontainer that do not run its plan now.
+        "docker.devcontainer_pending" => match &req.cwd {
+            Some(worktree) => send(ok(&req.id, json!(bento_docker::devcontainer::applied::pending(worktree)))),
+            None => send(fail(&req.id, "cwd (worktree) required".into())),
+        },
+
+        // The names this machine's proxy answers that the worktree's own
+        // browser takes to the worktree's services (`host_names`).
+        "docker.host_names" => match &req.cwd {
+            Some(worktree) => send(ok(&req.id, json!(bento_docker::host_names_discovery::worktree_named_routes(worktree)))),
+            None => send(fail(&req.id, "cwd (worktree) required".into())),
+        },
+
         "docker.devcontainer_urls" => match &req.cwd {
             Some(worktree) => {
-                let devcontainer = req.path.clone().or(bento_review::project_settings::load(worktree).devcontainer_dir);
-                match bento_docker::devcontainer::isolate::devcontainer_urls(worktree, devcontainer) {
+                match bento_review::devcontainer_env::urls(worktree, req.path.clone()) {
                     Ok(urls) => send(ok(&req.id, json!(urls))),
                     Err(e) => send(fail(&req.id, e)),
                 }
@@ -103,25 +139,43 @@ pub(crate) fn dispatch(cmd: &str, req: &Request, send: &impl Fn(String)) {
 
         "docker.recipe_preview" => match &req.cwd {
             Some(worktree) => {
-                let project_key = req.data.clone().unwrap_or_default();
-                if !std::path::Path::new(worktree).is_dir() {
-                    return send(fail(&req.id, "invalid worktree".into()));
+                match bento_review::devcontainer_env::preview(worktree, req.recipes_dir.as_deref(), req.data.as_deref()) {
+                    Ok(preview) => send(ok(&req.id, json!(preview))),
+                    Err(e) => send(fail(&req.id, e)),
                 }
-                if !bento_docker::compose_yaml::valid_project_key(&project_key) {
-                    return send(fail(&req.id, "invalid project key".into()));
-                }
-                send(ok(
-                    &req.id,
-                    json!(bento_docker::devcontainer::recipe::recipe_preview(
-                        req.recipes_dir.as_deref(),
-                        &project_key,
-                        worktree,
-                    )),
-                ))
             }
             None => send(fail(&req.id, "cwd (worktree) required".into())),
         },
 
         other => send(fail(&req.id, format!("unknown command: {other}"))),
+    }
+}
+
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer(request: Value) -> Value {
+        let req: Request = serde_json::from_value(request).expect("request");
+        let cmd = req.cmd.clone();
+        let answers = std::cell::RefCell::new(Vec::new());
+        dispatch(&cmd, &req, &|line: String| answers.borrow_mut().push(line));
+        let line = answers.into_inner().pop().expect("an answer");
+        serde_json::from_str(&line).expect("json")
+    }
+
+    /// Starting a task's stack is the same for every client: the CLI and the
+    /// phone start it as the desktop does.
+    #[test]
+    fn a_task_without_a_compose_has_no_stack_to_start() {
+        let missing = answer(json!({ "id": "1", "cmd": "docker.up" }));
+        assert_eq!(missing["error"], "cwd (worktree) required");
+        let folder = std::env::temp_dir().join(format!("bento-up-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let reply = answer(json!({ "id": "1", "cmd": "docker.up", "cwd": folder }));
+        assert_eq!(reply["error"], "no-compose");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

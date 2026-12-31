@@ -102,16 +102,13 @@ fn asset_of(path: &str) -> Option<(&'static str, &'static str)> {
 
 /// A short hash of `parts` (FNV-1a): what names one build's assets.
 fn version_of(parts: &[&str]) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mix = |hash: u64, byte: u8| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    let mut hash = bento_core::fnv::Fnv1a::default();
     for part in parts {
-        for byte in part.bytes() {
-            hash = mix(hash, byte);
-        }
+        hash.write(part.as_bytes());
         // Between parts, so "ab"+"c" and "a"+"bc" differ.
-        hash = mix(hash, 0);
+        hash.write_byte(0);
     }
-    format!("{hash:016x}")
+    format!("{:016x}", hash.finish())
 }
 
 /// This build's assets, named by their content: a daemon upgraded in place

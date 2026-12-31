@@ -30,10 +30,7 @@ pub struct Session {
 }
 
 fn home() -> Option<PathBuf> {
-    std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .ok()
-        .map(PathBuf::from)
+    bento_core::home_dir()
 }
 
 /// What Claude Code names the project folder inside
@@ -172,15 +169,14 @@ fn dir_has_session(dir: &Path, session_id: &str, depth: usize) -> bool {
     };
     for entry in entries.flatten() {
         let path = entry.path();
+        if path.is_dir() && dir_has_session(&path, session_id, depth + 1) {
+            return true;
+        }
         if path.is_dir() {
-            if dir_has_session(&path, session_id, depth + 1) {
-                return true;
-            }
-        } else if path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.contains(session_id))
-        {
+            continue;
+        }
+        let Some(name) = path.file_name() else { continue };
+        if name.to_string_lossy().contains(session_id) {
             return true;
         }
     }
@@ -210,8 +206,7 @@ fn opencode_query(sql: &str, params: &[&dyn rusqlite::ToSql]) -> Option<Vec<(Str
 }
 
 /// The most recent OpenCode session created at or after `since_ms` for a
-/// directory. Claude and Codex report their id over Bento's socket (their herdr
-/// hooks); OpenCode has no hook, so its session is found by creation date: a
+/// directory, found by creation date: a
 /// new session is *created* right after launching it, whereas another agent
 /// already running in the same directory is only *modified*.
 pub fn find_opencode_session(cwd: &str, since_ms: u64, exclude: &[String]) -> Option<String> {

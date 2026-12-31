@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 fn bento_dir() -> Option<PathBuf> {
-    Some(bento_core::home_dir()?.join(".bento"))
+    bento_core::bento_home()
 }
 
 /// Whether slow frames are being traced.

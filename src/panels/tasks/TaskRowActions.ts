@@ -31,6 +31,7 @@ export function taskRowActions(options: {
   prepareDevcontainer: (wt: Worktree) => void
   runSync: (mode: 'fetch' | 'merge' | 'rebase') => void
   copyBranch: () => void
+  openWeb: () => void
   openJira: () => void
   changeJiraStatus: () => void
   push: () => void
@@ -51,6 +52,7 @@ export function taskRowActions(options: {
     { label: taskT('interactiveRebase'), onClick: () => { select(row); options.showInteractiveRebase(wt) } },
     { label: taskT('openEditor'), onClick: () => { invoke('open_in_editor', { path: wt.path }).catch(console.error) } },
     { label: taskT('terminal'), onClick: () => { select(row); options.showTerminal(wt) } },
+    { label: taskT('openWeb'), onClick: options.openWeb },
     { label: taskT('copyBranch'), onClick: options.copyBranch },
   ]
   if (issue) items.push({ label: taskT('openJira'), onClick: options.openJira }, { label: taskT('changeStatus'), onClick: options.changeJiraStatus })
