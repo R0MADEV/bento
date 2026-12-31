@@ -13,6 +13,9 @@ mod naming;
 mod activity_of;
 mod replay;
 mod scope;
+mod sizes;
+pub use sizes::size_client;
+use sizes::bounded;
 pub use scope::{belongs, task_scope};
 use naming::{default_title, is_foreign_session_var, next_free_id};
 #[cfg(unix)]
@@ -90,6 +93,8 @@ struct Instance {
     scope: Option<String>,
     /// (rows, cols). One size for every client: the last one to ask sets it.
     size: (u16, u16),
+    /// What each client asked for, to give the size back when one goes.
+    wishes: sizes::SizeWishes,
 }
 
 /// What a running terminal is made of, before the manager takes it in
@@ -118,10 +123,6 @@ pub struct PtyManager {
 /// on the local socket) made the screen model reserve billions of cells.
 pub const MAX_ROWS: u16 = 1000;
 pub const MAX_COLS: u16 = 1000;
-
-fn bounded((rows, cols): (u16, u16)) -> (u16, u16) {
-    (rows.min(MAX_ROWS), cols.min(MAX_COLS))
-}
 
 // Bounded so a slow subscriber can't grow memory without limit; a lagging
 // subscriber loses the oldest output (RecvError::Lagged) rather than blocking.
@@ -281,6 +282,7 @@ impl PtyManager {
                     cwd,
                     scope,
                     size: (rows, cols),
+                    wishes: sizes::SizeWishes::default(),
                 },
             );
         }

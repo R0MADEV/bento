@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { dimsChanged, gridToDraw, needsClaim } from '../../../src/core/terminal/dims'
+import { dimsChanged, gridToDraw, needsClaim, sizeToAsk } from '../../../src/core/terminal/dims'
 
 describe('dimsChanged', () => {
   it('same dimensions → false', () => {
@@ -48,5 +48,19 @@ describe('gridToDraw', () => {
 
   it('draws at its own size until the terminal reports one', () => {
     expect(gridToDraw({ rows: 50, cols: 200 }, null)).toEqual({ rows: 50, cols: 200 })
+  })
+})
+
+// A panel hidden behind others (an agent in a hub's stack keeps its box) sized
+// the terminal another panel was showing, and that one was drawn in part of
+// its space. Only a panel on screen asks; shown again, it asks for its own.
+describe('sizeToAsk', () => {
+  const own = { rows: 56, cols: 205 }
+
+  it('asks for its own size only while on screen', () => {
+    expect(sizeToAsk(own, { rows: 46, cols: 168 }, true)).toEqual(own)
+    expect(sizeToAsk(own, { rows: 46, cols: 168 }, false)).toBeNull()
+    expect(sizeToAsk(own, own, true)).toBeNull()
+    expect(sizeToAsk({ rows: 0, cols: 0 }, null, true)).toBeNull()
   })
 })

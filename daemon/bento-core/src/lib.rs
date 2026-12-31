@@ -33,7 +33,7 @@ mod shared_size;
 
 pub use flow::FlowClient;
 pub use shared_size::size_to_claim;
-pub use pty::{belongs, task_scope, ForegroundProcess, OpenOptions, PtyEvent, PtyInfo, PtyManager};
+pub use pty::{belongs, size_client, task_scope, ForegroundProcess, OpenOptions, PtyEvent, PtyInfo, PtyManager};
 #[cfg(unix)]
 pub use pty::{keep_across_exec, set_cloexec, HandedTerminal, Handoff};
 

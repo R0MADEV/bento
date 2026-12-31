@@ -136,8 +136,12 @@ describe('the zoom scales a region content, not its box', () => {
   const css = readFileSync('src/styles.css', 'utf8')
   it('zooms the children of a region and keeps terminals at their own scale', () => {
     expect(css).toMatch(/\[data-zoom-region\]\s*>\s*\*\s*\{[^}]*zoom:\s*var\(--region-zoom,\s*1\)/)
-    expect(css).toMatch(/\[data-zoom-region\][^{]*\.xterm\s*\{[^}]*zoom:\s*var\(--region-unzoom,\s*1\)/)
-    expect(css).toMatch(/\[data-zoom-region\]\s*>\s*\.xterm\s*\{\s*zoom:\s*1;/)
+    // Undone on the terminal's panel, the element its columns are measured
+    // on: undone on the xterm inside it, the panel stayed zoomed and a 1.22
+    // zoom fitted 168 columns where 205 fit.
+    expect(css).toMatch(/\[data-zoom-region\][^{]*\.terminal-panel\s*\{[^}]*zoom:\s*var\(--region-unzoom,\s*1\)/)
+    expect(css).toMatch(/\[data-zoom-region\]\s*>\s*\.terminal-panel\s*\{\s*zoom:\s*1;/)
+    expect(css).not.toMatch(/\.xterm\s*\{\s*zoom:\s*var\(--region-unzoom/)
     expect(css).toMatch(/\[data-zoom-region\]\[data-zoomed\]\s*\{[^}]*overflow:\s*auto/)
     expect(css).not.toMatch(/panel-zoom-host/)
   })

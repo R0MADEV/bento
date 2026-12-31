@@ -4362,8 +4362,10 @@ button.tasks-rebase-drag { border: 0; background: transparent; font: inherit; }
    content scales, percentages keep the region's box as it was, and what no
    longer fits scrolls. Terminals undo it and grow their font instead. */
 [data-zoom-region] > * { zoom: var(--region-zoom, 1); }
-[data-zoom-region] > * .xterm { zoom: var(--region-unzoom, 1); }
-[data-zoom-region] > .xterm { zoom: 1; }
+/* Undone on the terminal's panel, the box its columns are measured on: the
+   measure and the drawing share one scale, and the font grows instead. */
+[data-zoom-region] > * .terminal-panel { zoom: var(--region-unzoom, 1); }
+[data-zoom-region] > .terminal-panel { zoom: 1; }
 [data-zoom-region][data-zoomed] { overflow: auto; }
 
 /* Bento's browser inside another panel's detail (a task's page, the page of

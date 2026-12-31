@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DETACH_AFTER_MS, feedAction, hiddenSignal } from '../../../src/core/terminal/hiddenFeed'
+import { DETACH_AFTER_MS, feedAction, hiddenSignal, isOnScreen, intersectsViewport } from '../../../src/core/terminal/hiddenFeed'
 
 describe('feed of a terminal off screen', () => {
   it('keeps following a terminal on screen', () => {
@@ -51,5 +51,30 @@ describe('what an unfollowed terminal still tells, from the daemon', () => {
 
   it('leaves a terminal waiting on the user to its attention dot', () => {
     expect(hiddenSignal('working', 'waiting')).toBe('none')
+  })
+})
+
+// A terminal adopted into a hub that is not in the page (an agent opened
+// from the phone) was followed forever: the intersection observer never told
+// about it, so its output kept reaching the desktop. Out of the page, it is
+// not on screen, whatever the observer said last.
+describe('isOnScreen', () => {
+  const look = { connected: true, intersecting: true, visibility: 'visible' }
+
+  it('is on screen only in the page, in the viewport and not hidden', () => {
+    expect(isOnScreen(look)).toBe(true)
+    expect(isOnScreen({ ...look, connected: false })).toBe(false)
+    expect(isOnScreen({ ...look, intersecting: false })).toBe(false)
+    expect(isOnScreen({ ...look, visibility: 'hidden' })).toBe(false)
+  })
+})
+
+describe('intersectsViewport', () => {
+  const viewport = { width: 1000, height: 800 }
+
+  it('measures it when the observer has not told yet', () => {
+    expect(intersectsViewport({ top: 10, left: 10, bottom: 200, right: 300, width: 290, height: 190 }, viewport)).toBe(true)
+    expect(intersectsViewport({ top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0 }, viewport)).toBe(false)
+    expect(intersectsViewport({ top: 900, left: 10, bottom: 1000, right: 300, width: 290, height: 100 }, viewport)).toBe(false)
   })
 })

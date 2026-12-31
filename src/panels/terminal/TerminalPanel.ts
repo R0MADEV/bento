@@ -12,7 +12,7 @@ import { createListenerScope } from '../../adapters/listenerScope'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { getTheme, themeNames } from '../../core/terminal/themes'
 import { mix, isDark } from '../../core/terminal/color'
-import { dimsChanged, gridToDraw, needsClaim, type Dims } from '../../core/terminal/dims'
+import { dimsChanged, gridToDraw, needsClaim, sizeToAsk, type Dims } from '../../core/terminal/dims'
 import { createFrameBuffer } from '../../core/terminal/frameBuffer'
 import { attachTerminalGpu } from './terminalGpu'
 import { attachTerminalFeed } from './terminalFeed'
@@ -324,6 +324,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
     ready: spawned,
     onHiddenOutput: () => tracker.onOutput(false),
     onHiddenDone: () => showCommandDoneToast(root),
+    // Hidden, it asked for no size (`sizeToAsk`): back on screen, its own.
+    onShown: () => claimSize(),
   })
 
   term.onData(data => {
@@ -414,6 +416,8 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
   // user clicks or types in it. The daemon ignores a size it already has, so no
   // SIGWINCH (and no full repaint of a TUI) is sent for nothing.
   let ownDims: Dims = { rows: 0, cols: 0 }
+  // The size it last asked for while on screen.
+  let askedDims: Dims | null = null
   let sharedDims: Dims | null = null
   const drawAtSharedSize = () => {
     const grid = gridToDraw(ownDims, sharedDims)
@@ -447,11 +451,13 @@ export function createTerminalPanel(panelId = '', projectPath = '', onExit?: () 
       const fitting = fitAddon.proposeDimensions()
       const fits = fitting !== undefined && fitting.rows > 0 && fitting.cols > 0
       if (!fits) return
-      const dims: Dims = { rows: fitting.rows, cols: fitting.cols }
-      if (dimsChanged(ownDims, dims)) {
-        ownDims = dims
-        // Ask even if the daemon last reported this very size to someone else.
-        askSize.call(dims)
+      ownDims = { rows: fitting.rows, cols: fitting.cols }
+      // Ask even if the daemon last reported this very size to someone else.
+      const onScreen = getComputedStyle(root).visibility === 'visible'
+      const toAsk = sizeToAsk(ownDims, askedDims, onScreen)
+      if (toAsk) {
+        askedDims = toAsk
+        askSize.call(toAsk)
       }
       drawAtSharedSize()
     })

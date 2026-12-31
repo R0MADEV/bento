@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { DETACH_AFTER_MS, feedAction, hiddenSignal } from '../../core/terminal/hiddenFeed'
+import { DETACH_AFTER_MS, feedAction, hiddenSignal, intersectsViewport, isOnScreen } from '../../core/terminal/hiddenFeed'
 import { followActivity, type Activity } from '../../core/terminal/terminalActivity'
 
 // Follows a terminal's output only while it is on screen, or was moments ago
@@ -14,6 +14,8 @@ export interface TerminalFeedHooks {
   onHiddenOutput: () => void
   // A command finished while unfollowed.
   onHiddenDone: () => void
+  // It came back on screen.
+  onShown?: () => void
 }
 
 export interface TerminalFeed {
@@ -55,7 +57,7 @@ export function attachTerminalFeed(id: string, root: HTMLElement, hooks: Termina
   // and which the intersection observer alone does not see.
   let intersecting = false
   const decide = (): void => {
-    const shown = intersecting && getComputedStyle(root).visibility === 'visible'
+    const shown = isOnScreen({ connected: root.isConnected, intersecting, visibility: getComputedStyle(root).visibility })
     const isSame = known && shown === visible
     if (isSame) return
     known = true
@@ -66,6 +68,7 @@ export function attachTerminalFeed(id: string, root: HTMLElement, hooks: Termina
     hiddenSince = visible ? null : Date.now()
     if (!visible) timer = setTimeout(apply, DETACH_AFTER_MS)
     apply()
+    if (visible) hooks.onShown?.()
   }
 
   // An ancestor changing its class or style may hide or show it: watched on
@@ -75,7 +78,8 @@ export function attachTerminalFeed(id: string, root: HTMLElement, hooks: Termina
   const watchAncestors = (): void => {
     ancestors.disconnect()
     for (let node = root.parentElement; node && node !== document.documentElement; node = node.parentElement) {
-      ancestors.observe(node, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] })
+      // childList too: a panel taken out of the page is no longer on screen.
+      ancestors.observe(node, { attributes: true, attributeFilter: ['class', 'style', 'hidden'], childList: true })
     }
   }
 
@@ -94,7 +98,18 @@ export function attachTerminalFeed(id: string, root: HTMLElement, hooks: Termina
     if (signal === 'done') hooks.onHiddenDone()
   })
 
-  void hooks.ready.then(() => { ready = true; apply() })
+  // Ready before the observer told (a hub never put in the page, which it
+  // may never tell about): measured here, or it would be followed forever.
+  void hooks.ready.then(() => {
+    ready = true
+    if (!known) {
+      intersecting = root.isConnected && intersectsViewport(root.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight })
+      watchAncestors()
+      decide()
+      return
+    }
+    apply()
+  })
 
   return {
     following: () => following,

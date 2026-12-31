@@ -301,6 +301,9 @@ async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
     // The size this client asked for: typing takes it back when someone else
     // resized the terminal (`bento_core::pty::size_to_claim`).
     let mut own: Option<(u16, u16)> = None;
+    // Its name for those asks: closed, the terminal goes back to the size of
+    // the client still showing it (`bento_core::size_client`).
+    let client = bento_core::size_client();
     // A phone that slept or lost its network says nothing more, not even to
     // the pings: after a while of that the bridge ends instead of holding the
     // terminal's output for it forever.
@@ -316,24 +319,25 @@ async fn bridge(mut socket: WebSocket, manager: PtyManager, id: String) {
             Message::Text(text) => match ToDaemon::read(&text) {
                 Some(ToDaemon::Resize { rows, cols }) => {
                     own = Some((rows, cols));
-                    let _ = manager.resize(&id, rows, cols);
+                    let _ = manager.resize_for(&id, client, rows, cols);
                 }
-                None => type_in(&manager, &id, own, text).await,
+                None => type_in(&manager, &id, (client, own), text).await,
             },
             Message::Binary(bytes) => {
-                if let Ok(text) = String::from_utf8(bytes) { type_in(&manager, &id, own, text).await; }
+                if let Ok(text) = String::from_utf8(bytes) { type_in(&manager, &id, (client, own), text).await; }
             }
             Message::Close(_) => break,
             _ => {}
         }
     }
     outgoing.abort();
+    manager.leave_size_of(&id, client);
 }
 /// Types what the phone sent. The write waits on a blocking thread: a program
 /// that doesn't read its input would otherwise hold a runtime thread.
-async fn type_in(manager: &PtyManager, id: &str, own: Option<(u16, u16)>, text: String) {
+async fn type_in(manager: &PtyManager, id: &str, (client, own): (u64, Option<(u16, u16)>), text: String) {
     if let Some((rows, cols)) = bento_core::size_to_claim(own, manager.size(id)) {
-        let _ = manager.resize(id, rows, cols);
+        let _ = manager.resize_for(id, client, rows, cols);
     }
     let manager = manager.clone();
     let id = id.to_string();

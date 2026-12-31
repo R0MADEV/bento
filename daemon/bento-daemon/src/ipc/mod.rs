@@ -174,11 +174,14 @@ pub(crate) struct Subscriptions {
     pub(crate) backlog: Arc<std::sync::atomic::AtomicUsize>,
     /// What this client types, per terminal (`typing`).
     pub(crate) typing: typing::Typing,
+    /// Its name for the sizes it asks (`bento_core::size_client`): going, it
+    /// gives each terminal it sized back to the clients still showing it.
+    pub(crate) client: u64,
 }
 
 impl Subscriptions {
     pub(crate) fn new() -> Self {
-        Self { by_id: std::collections::HashMap::new(), backlog: Arc::default(), typing: typing::Typing::default() }
+        Self { by_id: std::collections::HashMap::new(), backlog: Arc::default(), typing: typing::Typing::default(), client: bento_core::size_client() }
     }
 }
 
@@ -318,7 +321,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
         }
 
         "terminal.resize" => match &req.pty_id {
-            Some(id) => match manager.resize(id, req.rows.unwrap_or(24), req.cols.unwrap_or(80)) {
+            Some(id) => match manager.resize_for(id, subscribed.client, req.rows.unwrap_or(24), req.cols.unwrap_or(80)) {
                 Ok(()) => send(ok(&req.id, Value::Null)),
                 Err(error) => send(fail(&req.id, error)),
             },
@@ -349,6 +352,7 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
         "terminal.unsubscribe" => match &req.pty_id {
             Some(id) => {
                 subscribed.remove(id);
+                manager.leave_size_of(id, subscribed.client);
                 send(ok(&req.id, Value::Null));
             }
             None => send(fail(&req.id, "pty_id required".into())),

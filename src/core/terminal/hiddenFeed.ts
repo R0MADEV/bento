@@ -40,3 +40,32 @@ export function hiddenSignal(before: Activity | null, now: Activity): HiddenSign
   if (before === 'working' && now === 'idle') return 'done'
   return 'none'
 }
+
+export interface Look {
+  // In the page at all: a panel taken out of it (a tab behind another, a hub
+  // never shown) is not on screen, whatever the observer said last.
+  connected: boolean
+  intersecting: boolean
+  visibility: string
+}
+
+export function isOnScreen(look: Look): boolean {
+  return look.connected && look.intersecting && look.visibility === 'visible'
+}
+
+export interface Box {
+  top: number
+  left: number
+  bottom: number
+  right: number
+  width: number
+  height: number
+}
+
+// Whether a box laid out in the page meets the viewport: what the observer
+// would say, measured when it has not said it yet.
+export function intersectsViewport(box: Box, viewport: { width: number; height: number }): boolean {
+  if (box.width <= 0 || box.height <= 0) return false
+  if (box.bottom <= 0 || box.right <= 0) return false
+  return box.top < viewport.height && box.left < viewport.width
+}

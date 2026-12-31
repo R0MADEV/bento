@@ -26,3 +26,13 @@ export function needsClaim(own: Dims, shared: Dims | null): boolean {
 export function gridToDraw(own: Dims, shared: Dims | null): Dims {
   return shared ?? own
 }
+
+// The size a panel asks the terminal for: its own, while it is on screen and
+// has not asked for it already. One hidden behind others (an agent in a hub's
+// stack keeps its box) asks nothing, or it would size the terminal another
+// panel is showing.
+export function sizeToAsk(own: Dims, asked: Dims | null, onScreen: boolean): Dims | null {
+  if (!onScreen || !hasSize(own)) return null
+  if (asked !== null && !dimsChanged(asked, own)) return null
+  return own
+}

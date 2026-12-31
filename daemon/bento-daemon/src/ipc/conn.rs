@@ -99,6 +99,8 @@ pub(super) async fn handle_conn(socket: TcpStream, manager: PtyManager, remote: 
     for task in review_tasks {
         task.abort();
     }
+    // The terminals it sized go back to the clients still showing them.
+    manager.leave_size(subscribed.client);
     // Each forwarder holds a sender too: while one lived, the writer below
     // never ended and the socket stayed open.
     drop(subscribed);
