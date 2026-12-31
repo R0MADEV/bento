@@ -1,3 +1,5 @@
+import { coverWeb } from './helpers/webOverlay'
+
 export interface MenuItem {
   label: string
   onClick: () => void
@@ -8,9 +10,14 @@ export interface ContextMenuOptions {
   align?: 'left' | 'right'
 }
 
+// The menu open now: one more closes it first.
+let closeOpen: (() => void) | null = null
+
 export function showContextMenu(x: number, y: number, items: MenuItem[], options: ContextMenuOptions = {}): void {
-  // Close any previous menu that might still be open
-  document.querySelectorAll('.context-menu').forEach(m => m.remove())
+  // Over a web page, the page steps aside while it is open: covered before
+  // the menu open now closes, so it does not flash back in between.
+  const uncover = coverWeb()
+  closeOpen?.()
 
   const menu = document.createElement('div')
   menu.className = 'context-menu'
@@ -19,9 +26,12 @@ export function showContextMenu(x: number, y: number, items: MenuItem[], options
 
   const close = (): void => {
     menu.remove()
+    uncover()
+    if (closeOpen === close) closeOpen = null
     document.removeEventListener('mousedown', onOutside, true)
     document.removeEventListener('keydown', onKey, true)
   }
+  closeOpen = close
 
   const onOutside = (e: MouseEvent): void => {
     if (!menu.contains(e.target as Node)) close()

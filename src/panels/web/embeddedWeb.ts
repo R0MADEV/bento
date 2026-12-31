@@ -1,4 +1,5 @@
 import { open as openUrl } from '@tauri-apps/plugin-shell'
+import { WEB_OVERLAY } from '../../ui/helpers/webOverlay'
 import { t as i18nT } from '../../i18n'
 import { isWebviewVisible } from '../../core/web/webviewVisibility'
 import { requestWebTab } from '../../core/web/openRequests'
@@ -117,7 +118,7 @@ export function createEmbeddedWeb(host: string, worktree?: EmbeddedWorktree): Em
     suppressed = (event as CustomEvent<boolean>).detail
     reevaluate()
   }
-  window.addEventListener('bento:web-overlay', onOverlay)
+  window.addEventListener(WEB_OVERLAY, onOverlay)
 
   const resizeObserver = new ResizeObserver(() => tabs.requestBounds())
   resizeObserver.observe(content)
@@ -152,7 +153,7 @@ export function createEmbeddedWeb(host: string, worktree?: EmbeddedWorktree): Em
       resizeObserver.disconnect()
       intersectionObserver.disconnect()
       sessionObserver?.disconnect()
-      window.removeEventListener('bento:web-overlay', onOverlay)
+      window.removeEventListener(WEB_OVERLAY, onOverlay)
       tabs.dispose()
     },
   }

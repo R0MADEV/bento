@@ -1,4 +1,5 @@
 import { filterCommands, type Command } from '../core/command/command'
+import { coverWeb } from './helpers/webOverlay'
 import { appT } from '../core/i18n'
 
 // Command palette (Cmd/Ctrl+K). getCommands is called on open, so it reflects
@@ -35,9 +36,13 @@ export function createCommandPalette(getCommands: () => Command[]): HTMLElement 
   let lastX = -1
   let lastY = -1
 
+  // Over a web page, the page steps aside while the palette is open.
+  let uncover: (() => void) | null = null
   const close = (): void => {
     overlay.classList.add('hidden')
     input.value = ''
+    uncover?.()
+    uncover = null
   }
 
   const run = (cmd: Command | undefined): void => {
@@ -90,6 +95,7 @@ export function createCommandPalette(getCommands: () => Command[]): HTMLElement 
 
   const open = (): void => {
     selected = 0
+    uncover ??= coverWeb()
     overlay.classList.remove('hidden')
     render()
     input.focus()

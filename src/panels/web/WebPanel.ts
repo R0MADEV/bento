@@ -1,4 +1,5 @@
 import { t as i18nT } from '../../i18n'
+import { WEB_OVERLAY } from '../../ui/helpers/webOverlay'
 import { normalizeUrl, resolveTargetUrl } from '../../core/web/normalizeUrl'
 import { isWebviewVisible } from '../../core/web/webviewVisibility'
 import { onWebTabRequest } from '../../core/web/openRequests'
@@ -330,7 +331,7 @@ export function createWebPanel() {
     suppressed = (e as CustomEvent<boolean>).detail
     reevaluate()
   }
-  window.addEventListener('bento:web-overlay', onOverlay)
+  window.addEventListener(WEB_OVERLAY, onOverlay)
 
   const resizeObserver = new ResizeObserver(updateBounds)
   resizeObserver.observe(content)
@@ -367,7 +368,7 @@ export function createWebPanel() {
       intersectionObserver.disconnect()
       sessionObserver?.disconnect()
       stopRequests()
-      window.removeEventListener('bento:web-overlay', onOverlay)
+      window.removeEventListener(WEB_OVERLAY, onOverlay)
       window.removeEventListener('click', onDocClick)
       tabs.dispose()
     },
