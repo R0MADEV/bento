@@ -18,6 +18,7 @@ import { ownNamesNote } from './taskPageChecks'
 
 // What the core answers for a worktree without a compose.
 const NO_COMPOSE: DockerError = 'no-compose'
+const MAIN_CHECKOUT: DockerError = 'main-checkout'
 
 // How far back the stack's log is read, at once and when followed.
 const STACK_LOG_LINES = 500
@@ -27,6 +28,13 @@ interface TaskDockerViewOptions {
   showDetail: (...nodes: HTMLElement[]) => void
   resetDetail: () => void
   setLifecycle: (lifecycle: DetailLifecycle) => void
+}
+
+// What an environment refused for a reason of its own says, instead of an error.
+function hintOf(message: string): string | null {
+  if (message === NO_COMPOSE) return taskT('noCompose')
+  if (message === MAIN_CHECKOUT) return taskT('mainCheckout')
+  return null
 }
 
 export function createTaskDockerView(options: TaskDockerViewOptions) {
@@ -178,8 +186,9 @@ export function createTaskDockerView(options: TaskDockerViewOptions) {
       show(await invoke<IsolateResult>('docker_compose_isolate', { worktreePath: worktree.path }), worktree)
     } catch (error) {
       const message = String(error)
-      if (message === NO_COMPOSE) {
-        options.showDetail(note(taskT('noCompose'), 'db-detail-hint'))
+      const hint = hintOf(message)
+      if (hint) {
+        options.showDetail(note(hint, 'db-detail-hint'))
         return
       }
       options.showDetail(note(message, 'db-detail-error'))

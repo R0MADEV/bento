@@ -114,6 +114,9 @@ const REMOVE_EXISTING: &str = "--remove-existing-container";
 /// Starts the devcontainer of the worktree at `worktree`, prepared already,
 /// running the plan Bento has for it now.
 pub fn up(worktree: &str) -> Result<Started, String> {
+    if !crate::isolate::is_linked_worktree(worktree) {
+        return Err(crate::errors::DockerError::MainCheckout.into());
+    }
     let cli = super::vscode_cli::find().ok_or(crate::errors::DockerError::NoDevcontainerCli.as_str())?;
     let config = crate::stack_files::devcontainer_config(worktree).filter(|file| file.is_file()).ok_or("devcontainer-not-prepared")?;
     let plan = crate::stack_files::devcontainer_plan_text(worktree).unwrap_or_default();

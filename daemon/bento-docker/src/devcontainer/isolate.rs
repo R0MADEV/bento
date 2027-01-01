@@ -48,6 +48,9 @@ pub fn isolate_devcontainer(
     devcontainer_dir: Option<String>,
     allow_tracked: bool,
 ) -> Result<IsolateResult, String> {
+    if !crate::isolate::is_linked_worktree(worktree_path) {
+        return Err(crate::errors::DockerError::MainCheckout.into());
+    }
     let candidates = find_devcontainer_dirs(worktree_path);
     if candidates.is_empty() {
         return Err(crate::errors::DockerError::NoDevcontainer.into());
@@ -224,7 +227,7 @@ mod tests {
     fn devcontainer_fixture(name: &str, relative: &str) -> PathBuf {
         let worktree = temporary_directory(name);
         let directory = worktree.join(relative);
-        init_test_git_repo(&worktree);
+        init_linked_worktree(&worktree);
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(directory.join("devcontainer.json"), "{\n  \"dockerComposeFile\": \"docker-compose.yml\"\n}").unwrap();
         std::fs::write(directory.join("docker-compose.yml"), SAMPLE_NO_SUBNET).unwrap();
@@ -268,6 +271,20 @@ mod tests {
 
     fn absolute(path: &Path) -> String {
         std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).to_string_lossy().to_string()
+    }
+
+    #[test]
+    fn the_main_checkout_s_devcontainer_is_never_planned() {
+        let worktree = temporary_directory("dc-main-never");
+        init_test_git_repo(&worktree);
+        std::fs::create_dir_all(worktree.join(".devcontainer")).unwrap();
+        std::fs::write(worktree.join(".devcontainer/devcontainer.json"), "{\n  \"dockerComposeFile\": \"docker-compose.yml\"\n}").unwrap();
+        std::fs::write(worktree.join(".devcontainer/docker-compose.yml"), SAMPLE_NO_SUBNET).unwrap();
+        let path = worktree.to_str().unwrap();
+        let error = isolate_devcontainer(path, None, "project", None, false).unwrap_err();
+        assert_eq!(error, String::from(crate::errors::DockerError::MainCheckout));
+        assert!(!crate::stack_files::devcontainer_plan(path).unwrap().exists());
+        let _ = std::fs::remove_dir_all(worktree);
     }
 
     /// Preparing a worktree's devcontainer touches no file of the project:
@@ -339,7 +356,7 @@ mod tests {
     fn a_devcontainer_naming_its_compose_compose_yaml_is_isolated_too() {
         let worktree = temporary_directory("isolate-compose-yaml");
         let directory = worktree.join(".devcontainer");
-        init_test_git_repo(&worktree);
+        init_linked_worktree(&worktree);
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(directory.join("devcontainer.json"), "{\n  \"dockerComposeFile\": \"compose.yaml\"\n}").unwrap();
         std::fs::write(directory.join("compose.yaml"), SAMPLE_NO_SUBNET).unwrap();

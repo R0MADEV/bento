@@ -3,4 +3,4 @@
 /**
  * The codes, as they travel (their text) and as TypeScript checks them.
  */
-export type DockerError = "no-compose" | "no-devcontainer" | "no-devcontainer-cli";
+export type DockerError = "no-compose" | "no-devcontainer" | "no-devcontainer-cli" | "main-checkout";

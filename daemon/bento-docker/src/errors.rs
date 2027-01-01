@@ -13,6 +13,8 @@ pub enum DockerError {
     NoDevcontainer,
     /// VS Code's Dev Containers extension is not on this machine.
     NoDevcontainerCli,
+    /// The main checkout: its environment is main's, never planned by Bento.
+    MainCheckout,
 }
 
 impl DockerError {
@@ -22,6 +24,7 @@ impl DockerError {
             DockerError::NoCompose => "no-compose",
             DockerError::NoDevcontainer => "no-devcontainer",
             DockerError::NoDevcontainerCli => "no-devcontainer-cli",
+            DockerError::MainCheckout => "main-checkout",
         }
     }
 }
@@ -38,7 +41,7 @@ mod tests {
 
     #[test]
     fn each_code_travels_as_its_serialized_name() {
-        for error in [DockerError::NoCompose, DockerError::NoDevcontainer, DockerError::NoDevcontainerCli] {
+        for error in [DockerError::NoCompose, DockerError::NoDevcontainer, DockerError::NoDevcontainerCli, DockerError::MainCheckout] {
             assert_eq!(serde_json::to_string(&error).unwrap(), format!("\"{}\"", error.as_str()));
         }
         assert_eq!(DockerError::NoCompose.as_str(), "no-compose");

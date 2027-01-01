@@ -466,6 +466,7 @@
     "errorIn": "Error en {mode}",
     "conflictFiles": "{count} archivo(s) en conflicto:",
     "noCompose": "No hay docker-compose.yml en este worktree.",
+    "mainCheckout": "Este es el checkout principal: su entorno es el de main y Bento no lo toca. Los entornos propios son de los worktrees.",
     "startStack": "Arrancar stack",
     "stopStack": "Parar stack",
     "starting": "Arrancando…",

@@ -22,7 +22,7 @@ use crate::subnet::*;
 use super::devcontainer::RecipeApplyResult;
 
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
 pub struct IsolateResult {
@@ -50,6 +50,10 @@ pub struct IsolateResult {
 /// Returns the "no-compose" error if the worktree has no compose (under any of
 /// Docker's names), which the caller treats as "nothing to isolate here".
 pub fn isolate(worktree_path: &str) -> Result<IsolateResult, String> {
+    // Main keeps its environment as the project has it: only a worktree is planned.
+    if !is_linked_worktree(worktree_path) {
+        return Err(crate::errors::DockerError::MainCheckout.into());
+    }
     // A worktree made before Bento brought the main checkout's local files
     // and dependencies (`bento_core::local_files`) gets them first.
     bento_core::local_files::bring(worktree_path);
@@ -257,7 +261,9 @@ const COMPOSE_PROJECT_KEY: &str = crate::environment::PROJECT_NAME_VAR;
 // folder; a worktree an earlier Bento planned in place keeps its files.
 fn files_env(worktree_path: &str, compose: &str) -> Vec<(String, String)> {
     let root = Path::new(worktree_path);
-    let Some(plan) = crate::stack_files::stack_file(worktree_path).filter(|file| file.is_file()) else {
+    // Main never loads a plan of Bento's, even one left for it.
+    let plan = crate::stack_files::stack_file(worktree_path).filter(|file| file.is_file() && is_linked_worktree(worktree_path));
+    let Some(plan) = plan else {
         let has_own = root.join(BENTO_COMPOSE).exists();
         return compose_env(&own_file(has_own, compose), compose);
     };
@@ -268,7 +274,7 @@ fn files_env(worktree_path: &str, compose: &str) -> Vec<(String, String)> {
 
 /// A linked worktree has a `.git` file naming its folder in the repo's git
 /// folder; the main checkout has the git folder itself.
-fn is_linked_worktree(worktree_path: &str) -> bool {
+pub(crate) fn is_linked_worktree(worktree_path: &str) -> bool {
     Path::new(worktree_path).join(".git").is_file()
 }
 
@@ -464,7 +470,7 @@ mod tests {
     #[test]
     fn a_worktree_s_plan_is_kept_outside_it_and_its_files_stay_untouched() {
         let root = crate::test_support::temporary_directory("compose-yaml");
-        crate::test_support::init_test_git_repo(&root);
+        crate::test_support::init_linked_worktree(&root);
         std::fs::write(root.join("compose.yaml"), "services:\n  web:\n    image: nginx\n    ports:\n      - \"3000:3000\"\n").unwrap();
         let path = root.to_str().unwrap();
         assert_eq!(task_compose(path), Some("compose.yaml"));
@@ -484,7 +490,7 @@ mod tests {
     #[test]
     fn a_project_keeping_its_own_override_keeps_it_and_bento_s_plan_comes_after() {
         let root = crate::test_support::temporary_directory("own-override");
-        crate::test_support::init_test_git_repo(&root);
+        crate::test_support::init_linked_worktree(&root);
         let base = "services:\n  web:\n    image: nginx\n    ports:\n      - \"3000:3000\"\n";
         let own = "services:\n  worker:\n    image: busybox\n    ports:\n      - \"9000:9000\"\n";
         std::fs::write(root.join("docker-compose.yml"), base).unwrap();
@@ -515,7 +521,7 @@ mod tests {
     #[test]
     fn a_plan_an_earlier_bento_left_in_the_worktree_moves_out_with_its_ports() {
         let root = crate::test_support::temporary_directory("legacy-override");
-        crate::test_support::init_test_git_repo(&root);
+        crate::test_support::init_linked_worktree(&root);
         std::fs::write(root.join("docker-compose.yml"), "services:\n  web:\n    image: nginx\n    ports:\n      - \"3000:3000\"\n").unwrap();
         let legacy = "services:\n  web:\n    container_name: x-web\n    ports: !override\n      - \"127.0.0.1:23456:3000\"\n    environment:\n      BENTO_SERVICE_WEB: \"web\"\n";
         std::fs::write(root.join("docker-compose.override.yml"), legacy).unwrap();
@@ -543,6 +549,28 @@ mod tests {
         let found = main_checkout(worktree.to_str().unwrap()).unwrap();
 
         assert_eq!(std::fs::canonicalize(found).unwrap(), std::fs::canonicalize(&main).unwrap());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Tech Review opened the environment of the branch the main checkout
+    /// is on, and main got a plan of Bento's: ▶ on main would have loaded it,
+    /// renaming main's containers. Main is never planned, and a plan left
+    /// for it is never loaded.
+    #[test]
+    fn the_main_checkout_is_never_planned_nor_started_with_a_plan() {
+        let root = crate::test_support::temporary_directory("main-never");
+        crate::test_support::init_test_git_repo(&root);
+        std::fs::write(root.join("docker-compose.yml"), "services:\n  web:\n    image: nginx\n    ports:\n      - \"3000:3000\"\n").unwrap();
+        let path = root.to_str().unwrap();
+
+        assert_eq!(isolate(path).unwrap_err(), String::from(crate::errors::DockerError::MainCheckout));
+        let plan = crate::stack_files::stack_file(path).unwrap();
+        assert!(!plan.exists(), "no plan written for main");
+
+        std::fs::create_dir_all(plan.parent().unwrap()).unwrap();
+        std::fs::write(&plan, "services: {}\n").unwrap();
+        assert!(!compose_files(path).contains(&plan.to_string_lossy().to_string()), "a stale plan is not loaded for main");
+        crate::stack_files::forget(path);
         let _ = std::fs::remove_dir_all(root);
     }
 

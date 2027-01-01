@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn a_devcontainer_running_the_repo_s_root_compose_is_isolated() {
         let worktree = temporary_directory("dc-root-compose");
-        init_test_git_repo(&worktree);
+        init_linked_worktree(&worktree);
         std::fs::create_dir_all(worktree.join(".devcontainer")).unwrap();
         std::fs::write(worktree.join(".devcontainer/devcontainer.json"), "{\n  \"dockerComposeFile\": \"../docker-compose.yml\",\n  \"service\": \"web\"\n}").unwrap();
         std::fs::write(worktree.join("docker-compose.yml"), SAMPLE_NO_SUBNET).unwrap();
@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn a_devcontainer_of_an_image_has_no_stack_to_keep_apart() {
         let worktree = temporary_directory("dc-image");
-        init_test_git_repo(&worktree);
+        init_linked_worktree(&worktree);
         std::fs::create_dir_all(worktree.join(".devcontainer")).unwrap();
         std::fs::write(worktree.join(".devcontainer/devcontainer.json"), "{\"image\": \"mcr.microsoft.com/devcontainers/base\", \"forwardPorts\": [3000]}").unwrap();
 
