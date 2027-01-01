@@ -95,7 +95,8 @@ fn fetch(url: &str) -> Option<String> {
     reading.join().ok().flatten()
 }
 
-fn is_this_machine(url: &str) -> bool {
+/// Whether `url` is a service on this machine, which may use a certificate of its own.
+pub(crate) fn is_this_machine(url: &str) -> bool {
     let base = crate::http_envs::base_of(url);
     let host = base.split_once("://").map(|(_, host)| host).unwrap_or("");
     let name = host.rsplit_once(':').map(|(name, _)| name).unwrap_or(host);

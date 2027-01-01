@@ -855,7 +855,22 @@
       "fieldValueOtherValue": "campo=valor&otro=valor",
       "importFailed": "No se pudo importar: {error}",
       "fillUrlParameters": "Rellena los parámetros de la URL: {parameters}",
-      "urlPlaceholder": "https://api.example.com/…"
+      "title": "HTTP",
+      "urlPlaceholder": "https://api.example.com/…",
+      "project": "Proyecto",
+      "environment": "Entorno",
+      "service": "Servicio",
+      "mainGroup": "Main",
+      "tasksGroup": "Tareas",
+      "reviewGroup": "Tech Review",
+      "stopped": "{name} (parado)",
+      "noServices": "Sin servicios en marcha",
+      "refreshEnvironments": "Actualizar entornos y servicios",
+      "discoverApi": "Buscar la API de este servicio (OpenAPI)",
+      "searchingApi": "Buscando la API…",
+      "apiFound": "{title}: {count} endpoints",
+      "noApiFound": "Este servicio no sirve un OpenAPI en las rutas habituales: impórtalo con su URL",
+      "noCollections": "Sin colecciones: elige un servicio y busca su API, o importa un OpenAPI con su URL"
     },
     "jira": {
       "laneTodo": "Por hacer",

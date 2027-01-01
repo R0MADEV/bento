@@ -7,12 +7,13 @@ mod discover;
 mod example;
 mod parse;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use discover::{candidates, discover, discover_with, import, CANDIDATES};
-pub use parse::parse;
+pub(crate) use discover::is_this_machine;
+pub use parse::{parse, path_part};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
 #[serde(rename_all = "camelCase")]
@@ -27,7 +28,7 @@ pub struct ApiEndpoint {
     pub headers: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "ts", ts(export, export_to = "../../../src/generated/bindings/"))]
 #[serde(rename_all = "camelCase")]

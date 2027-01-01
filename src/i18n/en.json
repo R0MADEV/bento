@@ -855,7 +855,22 @@
       "fieldValueOtherValue": "field=value&other=value",
       "importFailed": "Could not import: {error}",
       "fillUrlParameters": "Fill in the URL parameters: {parameters}",
-      "urlPlaceholder": "https://api.example.com/…"
+      "title": "HTTP",
+      "urlPlaceholder": "https://api.example.com/…",
+      "project": "Project",
+      "environment": "Environment",
+      "service": "Service",
+      "mainGroup": "Main",
+      "tasksGroup": "Tasks",
+      "reviewGroup": "Tech Review",
+      "stopped": "{name} (stopped)",
+      "noServices": "No services running",
+      "refreshEnvironments": "Refresh environments and services",
+      "discoverApi": "Find this service's API (OpenAPI)",
+      "searchingApi": "Looking for the API…",
+      "apiFound": "{title}: {count} endpoints",
+      "noApiFound": "This service serves no OpenAPI at the usual paths: import it by its URL",
+      "noCollections": "No collections: pick a service and find its API, or import an OpenAPI by its URL"
     },
     "jira": {
       "laneTodo": "To do",

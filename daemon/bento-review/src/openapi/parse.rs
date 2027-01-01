@@ -49,7 +49,7 @@ fn prefix_of(spec: &Value) -> String {
 }
 
 /// `url` without its scheme and host: `https://api.x.com/v1` → `/v1`.
-fn path_part(url: &str) -> &str {
+pub fn path_part(url: &str) -> &str {
     let Some((_, rest)) = url.split_once("://") else { return url };
     match rest.find('/') {
         Some(slash) => &rest[slash..],
