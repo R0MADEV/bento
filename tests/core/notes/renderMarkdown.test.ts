@@ -64,4 +64,50 @@ describe('renderMarkdown', () => {
     const html = renderMarkdown(md)
     expect(html).toContain('<pre><code>SELECT 1;</code></pre>')
   })
+  it('hides HTML comments, as GitHub does, but keeps them inside code blocks', () => {
+    const html = renderMarkdown('hola\n<!-- argocd-notifications preview-ready -->\n<!--\nvarias\nlíneas\n-->\nadiós\n```\n<!-- en código -->\n```')
+    expect(html).not.toContain('argocd-notifications')
+    expect(html).not.toContain('varias')
+    expect(html).toContain('<p>hola</p>')
+    expect(html).toContain('<p>adiós</p>')
+    expect(html).toContain('&lt;!-- en código --&gt;')
+  })
+
+  it('turns GitHub emoji shortcodes into emoji and leaves unknown ones as they are', () => {
+    const html = renderMarkdown(':white_check_mark: listo :link: :no_existe: 10:30:00')
+    expect(html).toContain('✅ listo 🔗 :no_existe: 10:30:00')
+  })
+
+  it('does not turn shortcodes inside inline code into emoji', () => {
+    expect(renderMarkdown('`:link:`')).toContain('<code>:link:</code>')
+  })
+
+  it('renders a link whose label is inline code', () => {
+    const html = renderMarkdown('[`8a4e630`](https://github.com/o/r/commit/8a4e630)')
+    expect(html).toContain('<a href="https://github.com/o/r/commit/8a4e630"><code>8a4e630</code></a>')
+  })
+
+  it('keeps bold around a link', () => {
+    expect(renderMarkdown('**[bento](https://x.com)**')).toContain('<strong><a href="https://x.com">bento</a></strong>')
+  })
+
+  it('makes bare URLs clickable without swallowing the punctuation after them', () => {
+    const html = renderMarkdown(':link: https://pr-174.aps.irontec.dev y (https://x.com/a).')
+    expect(html).toContain('<a href="https://pr-174.aps.irontec.dev">https://pr-174.aps.irontec.dev</a>')
+    expect(html).toContain('(<a href="https://x.com/a">https://x.com/a</a>).')
+  })
+
+  it('makes URLs in angle brackets clickable', () => {
+    expect(renderMarkdown('<https://x.com>')).toContain('&lt;<a href="https://x.com">https://x.com</a>&gt;')
+  })
+
+  it('does not link URLs inside inline code', () => {
+    expect(renderMarkdown('`https://x.com`')).toContain('<code>https://x.com</code>')
+  })
+
+  it('never lets a quote in a link break out of its href', () => {
+    const html = renderMarkdown('[x](https://a"onmouseover="alert(1))')
+    expect(html).not.toContain('" onmouseover')
+    expect(html).not.toContain('"onmouseover="')
+  })
 })

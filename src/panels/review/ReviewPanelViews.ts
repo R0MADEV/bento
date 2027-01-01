@@ -1,5 +1,7 @@
 import { reviewT } from './i18n'
 import { t as i18nT } from '../../i18n'
+import { open as openUrl } from '@tauri-apps/plugin-shell'
+import { buildPrPanelHeader, openLinksOutside } from './reviewPrPanel'
 
 // The three pieces of the panel that are pure structure: the PR comments
 // bar, the drawer where the AI review appears, and the empty state. Each
@@ -35,7 +37,11 @@ export function buildCommentBar(): {
   const requestChangesBtn = Object.assign(document.createElement('button'), { className: 'review-request-changes-btn', textContent: reviewT('requestChanges') })
   const commentStatus = Object.assign(document.createElement('span'), { className: 'review-comment-status' })
   commentActionsRow.append(commentBtn, approveBtn, requestChangesBtn, commentStatus)
-  commentBar.append(prMetaEl, prBodyEl, discussionEl, commentInput, commentActionsRow)
+  const header = buildPrPanelHeader(commentBar, prMetaEl)
+  const openOutside = (url: string): void => { openUrl(url).catch(() => {}) }
+  openLinksOutside(prBodyEl, openOutside)
+  openLinksOutside(discussionEl, openOutside)
+  commentBar.append(header, prBodyEl, discussionEl, commentInput, commentActionsRow)
 
   return { commentBar, prMetaEl, prBodyEl, discussionEl, commentInput, commentBtn, approveBtn, requestChangesBtn, commentStatus }
 }

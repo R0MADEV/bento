@@ -17,6 +17,9 @@ export interface ReviewWorktreesDeps {
   projects: () => string[]
   openPage: (worktree: WorktreeInfo, label: string) => void
   openEnvironment: (worktree: WorktreeInfo, label: string) => void
+  // Chooses the worktree's project and branch for review, as typing the
+  // branch into the picker does, so ★ can review it.
+  pick: (project: string, branch: string) => void
 }
 
 export interface ReviewWorktrees {
@@ -72,6 +75,8 @@ export function buildReviewWorktrees(deps: ReviewWorktreesDeps): ReviewWorktrees
       Object.assign(document.createElement('span'), { className: 'review-worktree-folder', textContent: folderName(worktree.path) }),
     )
     item.title = worktree.path
+    const branch = worktree.branch
+    if (branch) text.addEventListener('click', () => deps.pick(listed.project, branch))
     item.append(
       text,
       rowAction('docker', reviewT('openEnvironment'), () => deps.openEnvironment(worktree, label)),

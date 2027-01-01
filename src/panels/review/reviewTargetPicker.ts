@@ -42,6 +42,8 @@ export interface ReviewTargetPicker {
   refreshSuggestions: () => void
   loadPrList: () => Promise<void>
   renderBaseDropdown: () => void
+  /** Chooses a branch as picking it from the suggestions does. */
+  pickBranch: (branch: string) => void
 }
 
 // An empty query lets every branch through; otherwise a case-insensitive substring match.
@@ -158,5 +160,5 @@ export function buildReviewTargetPicker(refs: ReviewTargetRefs, state: ReviewTar
     if (state.selectedBranch()) state.loadDiff()
   })
 
-  return { refreshSuggestions, loadPrList, renderBaseDropdown }
+  return { refreshSuggestions, loadPrList, renderBaseDropdown, pickBranch }
 }

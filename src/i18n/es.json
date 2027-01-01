@@ -96,6 +96,8 @@
     "requestChanges": "Pedir cambios",
     "expandAll": "Expandir todo",
     "collapseAll": "Colapsar todo",
+    "hidePrPanel": "Ocultar el PR",
+    "showPrPanel": "Mostrar el PR",
     "viewed": "Revisado",
     "reviewSubmitted": "Review enviado",
     "reviewedCount": "{done}/{total} revisados",

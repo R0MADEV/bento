@@ -32,3 +32,14 @@ export function wireBranchViews(deps: BranchViewsDeps): BranchViews {
   })
   return { page, environment }
 }
+
+const NOTICE = 'review-branch-notice'
+
+/// Says at the top of the diff why the page or the environment could not
+/// open, in place of what it said before.
+export function noticeIn(view: HTMLElement): (text: string) => void {
+  return text => {
+    view.querySelector(`:scope > .${NOTICE}`)?.remove()
+    view.prepend(Object.assign(document.createElement('div'), { className: `review-error ${NOTICE}`, textContent: text }))
+  }
+}

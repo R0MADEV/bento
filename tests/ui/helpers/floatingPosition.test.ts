@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampToViewport } from '../../../src/ui/helpers/floatingPosition'
+import { clampToViewport, snapToSide } from '../../../src/ui/helpers/floatingPosition'
 
 const viewport = { width: 1000, height: 800 }
 
@@ -27,5 +27,19 @@ describe('clampToViewport', () => {
     // would go off-screen.
     const pos = clampToViewport({ x: 0, y: 0 }, { width: 460, height: 900 }, viewport)
     expect(pos.y).toBeLessThanOrEqual(16)
+  })
+})
+
+describe('snapToSide', () => {
+  const button = { width: 44, height: 44 }
+
+  it('sends a button dropped on the left half back to the left edge', () => {
+    expect(snapToSide({ x: 300, y: 50 }, button, viewport)).toEqual({ x: 0, y: 50 })
+  })
+
+  it('sends a button dropped on the right half to the right edge, with the same margin', () => {
+    // x is measured from the 16px the widget starts at, so the right edge
+    // leaves 16px too: 1000 - 44 - 16 - 16.
+    expect(snapToSide({ x: 700, y: 50 }, button, viewport)).toEqual({ x: 924, y: 50 })
   })
 })

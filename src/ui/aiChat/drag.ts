@@ -1,4 +1,4 @@
-import { clampToViewport } from '../helpers/floatingPosition'
+import { clampToViewport, snapToSide } from '../helpers/floatingPosition'
 
 // Drag the chat's floating window and keep it inside the screen.
 // The position state lives here; the chat only says where it started and when
@@ -38,6 +38,13 @@ export function buildAiChatDrag(deps: DragDeps, initial: { x: number; y: number 
   }
   window.addEventListener('resize', clampPosition)
 
+  const snapButton = (): void => {
+    const size = { width: toggle.offsetWidth || 44, height: toggle.offsetHeight || 44 }
+    const snapped = snapToSide({ x: dragX, y: dragY }, size, { width: window.innerWidth, height: window.innerHeight })
+    dragX = snapped.x
+    clampPosition()
+  }
+
   const savePosition = (): void => {
     localStorage.setItem(deps.storageKey, JSON.stringify({ x: dragX, y: dragY }))
   }
@@ -63,6 +70,8 @@ export function buildAiChatDrag(deps: DragDeps, initial: { x: number; y: number 
       const onUp = (): void => {
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
+        // The closed chat is just its button: it rests on the nearer side.
+        if (moved && modal.classList.contains('hidden')) snapButton()
         if (moved) savePosition()
         root.dataset.dragged = moved ? 'true' : 'false'
       }
@@ -70,9 +79,6 @@ export function buildAiChatDrag(deps: DragDeps, initial: { x: number; y: number 
       window.addEventListener('pointerup', onUp, { once: true })
     })
   }
-  draggable(toggle)
-
-
   draggable(toggle)
   draggable(header)
 

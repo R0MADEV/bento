@@ -4237,6 +4237,14 @@ button.tasks-rebase-drag { border: 0; background: transparent; font: inherit; }
 .review-request-changes-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 /* ── Review: PR meta (CI + review decision) ───────────────────────────────── */
 .review-pr-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; }
+.review-pr-header { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.review-pr-header .review-pr-meta { flex: 1; min-width: 0; }
+.review-pr-toggle { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; background: none; border: none; border-radius: 4px; color: var(--text-dim); cursor: pointer; }
+.review-pr-toggle:hover { background: var(--surface-hover, rgba(255, 255, 255, 0.06)); color: var(--text); }
+.review-pr-toggle svg { width: 14px; height: 14px; transition: transform 0.15s ease; }
+.review-comment-bar.collapsed .review-pr-toggle svg { transform: rotate(-90deg); }
+/* Folded: only the title line stays, the diff gets the room back. */
+.review-comment-bar.collapsed > :not(.review-pr-header) { display: none; }
 .review-ci { padding: 1px 6px; border-radius: 10px; font-size: 10px; font-weight: 600; }
 .review-ci--success { background: color-mix(in srgb, #73daca 15%, transparent); color: #73daca; }
 .review-ci--failure { background: color-mix(in srgb, #f7768e 15%, transparent); color: #f7768e; }
@@ -4400,7 +4408,8 @@ button.tasks-rebase-drag { border: 0; background: transparent; font: inherit; }
 .review-worktrees-list { display: flex; flex-direction: column; gap: 2px; max-height: 30vh; overflow-y: auto; }
 .review-worktree { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 6px; }
 .review-worktree:hover { background: var(--bg-hover); }
-.review-worktree-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.review-worktree-text { display: flex; flex-direction: column; min-width: 0; flex: 1; cursor: pointer; }
+.review-worktree-text:hover .review-worktree-branch { color: var(--accent, #7aa2f7); }
 .review-worktree-branch, .review-worktree-folder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-worktree-folder { font-size: 11px; color: var(--text-muted); }
 /* Why a task's container stopped, under its row */

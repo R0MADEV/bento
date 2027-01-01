@@ -1,4 +1,4 @@
-import { wireBranchViews } from './reviewBranchViews'
+import { noticeIn, wireBranchViews } from './reviewBranchViews'
 import { buildReviewWorktrees, reviewProjects } from './reviewWorktrees'
 import { invoke } from '@tauri-apps/api/core'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
@@ -151,6 +151,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     projects: () => reviewProjects(repoPath),
     openPage: (worktree, label) => { reviewEnvironment.close(); void reviewPage.openWorktree(worktree, label) },
     openEnvironment: (worktree, label) => { reviewPage.close(); void reviewEnvironment.open(worktree, label) },
+    pick: (project, branch) => { void (project === repoPath ? Promise.resolve() : openRepo(project)).then(() => pickBranch(branch)) },
   })
   cs.list.append(settings.panel, runsController.element, reviewWorktrees.element)
   void reviewWorktrees.refresh()
@@ -256,7 +257,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   }
   const buildCommentBubble = (c: GhComment): HTMLElement => buildReviewCommentBubble(c, commentActions)
 
-  const { refreshSuggestions, loadPrList } = buildReviewTargetPicker(
+  const { refreshSuggestions, loadPrList, pickBranch } = buildReviewTargetPicker(
     { targetInput: foot.targetInput, suggestions: foot.suggestions, branchInput, branchDropdown },
     {
       repoPath: () => repoPath,
@@ -406,8 +407,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   autoBtn.addEventListener('click', () => setAutoRefresh(!autoRefresh))
   const { page: reviewPage, environment: reviewEnvironment } = wireBranchViews({
     selection: {
-      getRepoPath: () => repoPath, getSelectedBranch: () => selectedBranch,
-      tell: message => { diffView.prepend(Object.assign(document.createElement('div'), { className: 'review-error', textContent: message })) },
+      getRepoPath: () => repoPath, getSelectedBranch: () => selectedBranch, tell: noticeIn(diffView),
     },
     detail, openPageBtn, prepareEnvBtn, onWorktree: () => { void reviewWorktrees.refresh() },
   })
