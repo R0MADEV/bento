@@ -41,6 +41,8 @@ pub mod pr_list;
 pub mod project_settings;
 pub mod devcontainer_env;
 pub mod web_routes;
+pub mod http_envs;
+pub mod openapi;
 pub mod question;
 pub mod plan;
 pub mod prompt;

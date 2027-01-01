@@ -114,14 +114,36 @@ pub fn task_containers(path: &str, containers: &[Container]) -> Vec<Container> {
     }
     let project = bento_core::worktree_names::compose_project(path);
     let prefix = format!("{stack}-");
+    let own_helper = format!("{stack}{BENTO_HELPER}");
     let mut found = Vec::new();
     for container in containers {
-        let is_its = container.project == project || container.name.starts_with(&prefix);
-        if is_its {
+        if belongs(container, &project, &prefix, &own_helper) {
             found.push(container.clone());
         }
     }
     found
+}
+
+/// What Bento names the containers it runs beside a stack (its gateway).
+const BENTO_HELPER: &str = "-bento-";
+
+/// Whether `container` is the stack's: in its compose project, or named
+/// after it. Never another stack's named after this one, as a worktree's
+/// are after main's (`aps-feat-login` after `aps`): its own compose project,
+/// or a helper Bento runs for it.
+fn belongs(container: &Container, project: &str, prefix: &str, own_helper: &str) -> bool {
+    if container.project == project {
+        return true;
+    }
+    if !container.name.starts_with(prefix) {
+        return false;
+    }
+    if container.project.starts_with(prefix) {
+        return false;
+    }
+    let is_helper = container.name.contains(BENTO_HELPER);
+    let is_another_stack_s_helper = container.project.is_empty() && is_helper && !container.name.starts_with(own_helper);
+    !is_another_stack_s_helper
 }
 
 #[cfg(test)]
@@ -148,6 +170,35 @@ mod running_tests {
         assert!(!task_is_running("/r/otra", &containers));
         assert!(task_is_running("/r/deitu", &containers), "the app's prefix quirk, kept");
         assert_eq!(task_containers("/r/deitu-996/", &containers), [container("deitu-996-app-1", "exited")], "stopped ones too");
+    }
+
+    #[test]
+    fn main_s_containers_leave_out_those_of_its_worktrees() {
+        let in_project = |name: &str, project: &str| Container { name: name.into(), project: project.into(), state: "running".into(), ..Container::default() };
+        let containers = [
+            in_project("aps-client-1", "aps"),
+            in_project("aps-fpm-1", "aps"),
+            // A worktree's stack is its own compose project, named after main's.
+            in_project("aps-feat-login-client-1", "aps-feat-login"),
+            // A worktree's gateway, a loose container: another stack's helper.
+            container("aps-feat-login-bento-gateway", "running"),
+            // Main's own gateway stays its own.
+            container("aps-bento-gateway", "running"),
+        ];
+        let names = |found: Vec<Container>| found.into_iter().map(|c| c.name).collect::<Vec<_>>();
+        assert_eq!(names(task_containers("/r/aps", &containers)), ["aps-client-1", "aps-fpm-1", "aps-bento-gateway"]);
+        assert_eq!(
+            names(task_containers("/r/aps.worktrees/feat-login", &containers)),
+            ["aps-feat-login-client-1", "aps-feat-login-bento-gateway"],
+        );
+    }
+
+    #[test]
+    fn a_worktree_leaves_out_one_whose_name_starts_like_its_own() {
+        let in_project = |name: &str, project: &str| Container { name: name.into(), project: project.into(), state: "running".into(), ..Container::default() };
+        let containers = [in_project("aps-feat-web-1", "aps-feat"), in_project("aps-feat-x-web-1", "aps-feat-x")];
+        let names = |found: Vec<Container>| found.into_iter().map(|c| c.name).collect::<Vec<_>>();
+        assert_eq!(names(task_containers("/r/aps.worktrees/feat", &containers)), ["aps-feat-web-1"]);
     }
 }
 

@@ -2,6 +2,7 @@ pub(crate) mod activity;
 mod conn;
 pub use conn::serve;
 mod docker;
+mod http;
 mod review;
 mod review_runs;
 mod rules;
@@ -398,6 +399,8 @@ fn dispatch(req: Request, manager: &PtyManager, remote: &RemoteControl, out: &mp
         cmd if cmd.starts_with("tasks.") => tasks::dispatch(cmd, &req, manager, &send),
 
         cmd if cmd.starts_with("docker.") => docker::dispatch(cmd, &req, &send),
+
+        cmd if cmd.starts_with("http.") => http::dispatch(cmd, &req, manager, &send),
 
         cmd if cmd.starts_with("rules.") => rules::dispatch(cmd, &req, &send),
 

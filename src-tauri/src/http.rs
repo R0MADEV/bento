@@ -86,3 +86,32 @@ pub async fn http_fetch_base64(
     let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
     Ok(format!("data:{};base64,{}", mime, b64))
 }
+
+/// The project's environments as every client asks the daemon for them
+/// (`http.environments`): main and each worktree, with what each serves now.
+#[tauri::command]
+pub async fn http_environments(repo: String, daemon: tauri::State<'_, std::sync::Arc<crate::pty::PtyManager>>) -> Result<serde_json::Value, String> {
+    let request = serde_json::json!({ "cmd": "http.environments", "cwd": repo });
+    daemon.request_within(request, ENVIRONMENTS_WAIT).await
+}
+
+// Each environment's pages are looked up in Docker and its terminals' ports.
+const ENVIRONMENTS_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The spec the service at `url` serves, looked for where frameworks put it
+/// (`http.discover`); null when it serves none.
+#[tauri::command]
+pub async fn http_discover(url: String, daemon: tauri::State<'_, std::sync::Arc<crate::pty::PtyManager>>) -> Result<serde_json::Value, String> {
+    let request = serde_json::json!({ "cmd": "http.discover", "data": url });
+    daemon.request_within(request, DISCOVER_WAIT).await
+}
+
+/// The spec at `url` (`http.import`).
+#[tauri::command]
+pub async fn http_import(url: String, daemon: tauri::State<'_, std::sync::Arc<crate::pty::PtyManager>>) -> Result<serde_json::Value, String> {
+    let request = serde_json::json!({ "cmd": "http.import", "data": url });
+    daemon.request_within(request, DISCOVER_WAIT).await
+}
+
+// Every address a framework may serve its spec at, tried in turn.
+const DISCOVER_WAIT: std::time::Duration = std::time::Duration::from_secs(90);

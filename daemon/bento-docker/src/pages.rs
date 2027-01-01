@@ -126,10 +126,20 @@ pub fn task_pages_at_their_paths(path: &str, containers: &[Container], user: &[R
         let mut pages = task_pages(path, containers);
         // Services that publish nothing (reached through a shared proxy) get
         // their pages through the worktree's gateway.
-        let gateway = crate::gateway_docker::open_gateway(path, containers, user);
+        let gateway = if opens_gateway(path) {
+            crate::gateway_docker::open_gateway(path, containers, user)
+        } else {
+            crate::gateway_docker::OpenedGateway::default()
+        };
         pages.extend(gateway.pages);
         (TaskPages { pages: at_their_paths(pages), routes: gateway.routes }, gateway.starting)
     })
+}
+
+/// Whether Bento runs a gateway beside the stack at `path`: only a
+/// worktree's. Main's stack is main's, and nothing is run on its network.
+pub(crate) fn opens_gateway(path: &str) -> bool {
+    crate::isolate::is_linked_worktree(path)
 }
 
 /// The pages a worktree run without Docker serves: each port its terminals'
@@ -196,6 +206,19 @@ fn http_port(url: &str) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_worktree_gets_a_gateway_never_main() {
+        // Main's stack is main's: asking its pages never runs a container on its network.
+        let base = std::env::temp_dir().join(format!("bento-gateway-main-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let worktree = base.join("wt");
+        crate::test_support::init_linked_worktree(&worktree);
+        let main = base.join("wt-main");
+        assert!(super::opens_gateway(worktree.to_str().unwrap()));
+        assert!(!super::opens_gateway(main.to_str().unwrap()));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn a_page_s_url_names_its_port() {
         assert_eq!(url_port("http://localhost:20110/aps/"), Some(20110));
