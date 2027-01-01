@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeLocalStorage } from '../../helpers/localStorage'
 import { markPanelZoomRegion, markZoomRegion, trackZoomRegions, ZOOM_CHANGE } from '../../../src/ui/helpers/zoomRegions'
 import { zoomOf } from '../../../src/ui/helpers/zoom'
+import { markSidebarColumns } from '../../../src/ui/helpers/sidebarZoomRegions'
 
 const press = (key: string, target: EventTarget = document): KeyboardEvent => {
   const e = new KeyboardEvent('keydown', { key, metaKey: true, cancelable: true, bubbles: true })
@@ -123,6 +124,27 @@ describe('each region of a view zooms on its own', () => {
     const panel = document.createElement('div')
     markPanelZoomRegion(panel, 'agents')
     expect(zoomOf(panel)).toBeCloseTo(1.3)
+  })
+
+  it('drops the whole panel\'s zoom once a panel loaded later shows its columns', async () => {
+    // The agents hub loads lazily: marked while still an empty box, it took
+    // the whole panel's zoom, and its columns zoomed again inside it. Its
+    // terminal undid only its column's, so xterm placed clicks in other cells.
+    localStorage.setItem('bento.zoom.region.agents', '1.3')
+    const panel = document.createElement('div')
+    document.body.appendChild(panel)
+    markPanelZoomRegion(panel, 'agents')
+    expect(zoomOf(panel)).toBeCloseTo(1.3)
+    const row = panel.appendChild(document.createElement('div'))
+    const sidebar = row.appendChild(Object.assign(document.createElement('div'), { className: 'cs-sidebar' }))
+    const content = row.appendChild(document.createElement('div'))
+    markSidebarColumns(sidebar, 'bento.agents.sidebar')
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    expect(zoomOf(panel)).toBe(1)
+    expect(panel.hasAttribute('data-zoomed')).toBe(false)
+    expect(content.dataset.zoomRegion).toBe('agents.content')
+    // What it kept stays, in case the panel is ever column-less again.
+    expect(localStorage.getItem('bento.zoom.region.agents')).toBe('1.3')
   })
 
   it('ignores keys outside any region and without Cmd', () => {

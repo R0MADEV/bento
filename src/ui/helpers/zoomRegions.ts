@@ -29,9 +29,25 @@ export function markZoomRegion(element: HTMLElement, key: string): void {
  */
 export function markPanelZoomRegion(element: HTMLElement, key: string): void {
   element.dataset.zoomRegion = key
+  element.dataset.zoomPanel = ''
   const hasColumns = element.querySelector(`${ZOOM_REGION}, .cs-sidebar`) !== null
   if (hasColumns) return
   applyZoom(element, savedRegionZoom(key))
+}
+
+/**
+ * A whole panel that turned out to have columns (one loaded later, marked
+ * while still an empty box) stops zooming as a whole: its columns zoom, and
+ * a terminal undoes only its column's zoom. What it kept is left saved.
+ */
+export function dropPanelZoom(inside: HTMLElement): void {
+  const panel = inside.closest<HTMLElement>('[data-zoom-panel]')
+  if (!panel?.style.getPropertyValue('--region-zoom')) return
+  panel.style.removeProperty('--region-zoom')
+  panel.style.removeProperty('--region-unzoom')
+  panel.removeAttribute('data-zoomed')
+  // Its terminals measure their cells again.
+  document.dispatchEvent(new CustomEvent(ZOOM_CHANGE))
 }
 
 function regionOf(target: EventTarget | null): HTMLElement | null {

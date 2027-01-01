@@ -1,5 +1,5 @@
 import { ZOOM_REGION } from './zoom'
-import { markZoomRegion } from './zoomRegions'
+import { dropPanelZoom, markZoomRegion } from './zoomRegions'
 
 // Every panel built on the shared collapsible sidebar zooms column by column,
 // as Tasks and Review do: its sidebar is one region and what sits beside it
@@ -31,6 +31,7 @@ function markColumns(sidebar: HTMLElement, storageKey: string): void {
   const row = sidebar.parentElement
   if (!row) return
   const base = baseKey(sidebar, storageKey)
+  dropPanelZoom(row)
   if (!sidebar.dataset.zoomRegion) markZoomRegion(sidebar, `${base}.sidebar`)
   let count = 0
   for (const column of Array.from(row.children)) {
