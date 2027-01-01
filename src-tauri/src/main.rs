@@ -322,6 +322,7 @@ fn main() {
             git::worktree::git_worktree_list,
             git::worktree::git_task_worktrees,
             git::worktree::git_review_worktrees,
+            git::worktree::review_worktree,
             git::status::git_status,
             git::status::git_rewrite_preflight,
             git::branches::git_default_branch,

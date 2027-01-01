@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::rules::Kind;
 use crate::worktree::git_output;
 
 /// The folder in the task the brief and the reports go in. Kept out of git
@@ -53,7 +54,7 @@ pub fn ensure_task(repo: &str, branch: Option<&str>) -> Result<String, String> {
     }
     let root = Path::new(repo);
     if has_ref(root, &format!("refs/heads/{branch}")) {
-        git_output(root, &["worktree", "add", &path, branch])?;
+        crate::worktree_add::add_worktree(repo, &path, &[&path, branch], Kind::Review)?;
         return made_by_review(path);
     }
     // A colleague's branch, only on the remote: a local one that follows it,
@@ -62,7 +63,7 @@ pub fn ensure_task(repo: &str, branch: Option<&str>) -> Result<String, String> {
     if !has_ref(root, &format!("refs/remotes/{remote}")) {
         return Err(format!("la rama {branch} no existe ni en local ni en origin"));
     }
-    git_output(root, &["worktree", "add", "--track", "-b", branch, &path, &remote])?;
+    crate::worktree_add::add_worktree(repo, &path, &["--track", "-b", branch, &path, &remote], Kind::Review)?;
     made_by_review(path)
 }
 
@@ -70,7 +71,6 @@ pub fn ensure_task(repo: &str, branch: Option<&str>) -> Result<String, String> {
 /// Tasks (`crate::worktree_origin`).
 fn made_by_review(path: String) -> Result<String, String> {
     crate::worktree_origin::mark_review(&path)?;
-    bento_core::local_files::bring(&path);
     Ok(path)
 }
 

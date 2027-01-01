@@ -1,6 +1,5 @@
-import { buildReviewPage } from './reviewOpenPage'
+import { wireBranchViews } from './reviewBranchViews'
 import { buildReviewWorktrees, reviewProjects } from './reviewWorktrees'
-import { buildReviewEnvironment } from './reviewEnvironment'
 import { invoke } from '@tauri-apps/api/core'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
 import { icon } from '../../ui/helpers/icons'
@@ -84,6 +83,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
 
   const refreshBtn = mkIconBtn('review-refresh-btn', reviewT('refresh'), 'refresh')
   const openPageBtn = mkIconBtn('', reviewT('openPage'), 'globe')
+  const prepareEnvBtn = mkIconBtn('', reviewT('prepareEnvironment'), 'docker')
   const autoBtn = mkIconBtn('', reviewT('autoRefresh'), 'eye')
   const expandAllBtn = mkIconBtn('', reviewT('expandAll'), 'chevron-down')
   const collapseAllBtn = mkIconBtn('', reviewT('collapseAll'), 'chevron-up')
@@ -135,7 +135,7 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   const tools = Object.assign(document.createElement('div'), { className: 'review-settings-tools' })
   tools.append(autoBtn, reviewLastBtn, reviewAgentBadge)
   const settings = buildReviewSettings([baseRow, reviewAgentSelect, reviewCompareAgentsLabel, reviewAgentHint, reviewSecondaryRow, reviewTertiaryRow, tools])
-  cs.actions.append(settings.button, openPageBtn, refreshBtn)
+  cs.actions.append(settings.button, openPageBtn, prepareEnvBtn, refreshBtn)
 
   // Every project's reviews, as Tasks lists the tasks: several at once, each
   // shown (its project opened, its report, its terminal) when picked.
@@ -404,12 +404,13 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   emptyOpenBtn.addEventListener('click', pickRepo)
   refreshBtn.addEventListener('click', () => { loadBranches(); void reviewWorktrees.refresh(); if (selectedBranch) loadDiff() })
   autoBtn.addEventListener('click', () => setAutoRefresh(!autoRefresh))
-  const reviewPage = buildReviewPage({
-    getRepoPath: () => repoPath, getSelectedBranch: () => selectedBranch, detail,
-    tell: message => { diffView.prepend(Object.assign(document.createElement('div'), { className: 'review-error', textContent: message })) },
+  const { page: reviewPage, environment: reviewEnvironment } = wireBranchViews({
+    selection: {
+      getRepoPath: () => repoPath, getSelectedBranch: () => selectedBranch,
+      tell: message => { diffView.prepend(Object.assign(document.createElement('div'), { className: 'review-error', textContent: message })) },
+    },
+    detail, openPageBtn, prepareEnvBtn, onWorktree: () => { void reviewWorktrees.refresh() },
   })
-  openPageBtn.addEventListener('click', () => { reviewEnvironment.close(); void reviewPage.open() })
-  const reviewEnvironment = buildReviewEnvironment(detail)
 
   const aiRun = buildReviewAiRun(
     { aiReviewBtn, reviewCompareAgentsToggle, reviewDrawer, reviewDrawerMeta, reviewDrawerBody, diffView },

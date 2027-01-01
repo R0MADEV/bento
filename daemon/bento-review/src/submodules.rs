@@ -120,6 +120,25 @@ mod tests {
         assert!(!task.exists());
     }
 
+    /// Tech Review made its worktrees with its own `git worktree add`: one of
+    /// ZetesisPortal's came with its submodule empty, as tasks did before.
+    #[test]
+    fn a_review_worktree_has_its_submodules_from_the_main_checkout_too() {
+        let upstream = repo("submodule-review-up");
+        commit_file(&upstream.0, "inside\n", "sub");
+        let main = repo("submodule-review-main");
+        commit_file(&main.0, "base\n", "base");
+        run(&main.0, &["-c", "protocol.file.allow=always", "submodule", "add", "-q", upstream.0.to_str().unwrap(), "agents"]);
+        run(&main.0, &["commit", "-qm", "agents"]);
+        run(&main.0, &["branch", "feat/review-me"]);
+        let root = main.0.to_str().unwrap();
+
+        let task = crate::review_task::ensure_task(root, Some("feat/review-me")).unwrap();
+
+        assert_eq!(std::fs::read_to_string(std::path::Path::new(&task).join("agents/file.txt")).unwrap(), "inside\n");
+        let _ = std::fs::remove_dir_all(&task);
+    }
+
     #[test]
     fn a_project_without_submodules_has_none_listed() {
         let plain = repo("submodule-none");

@@ -66,6 +66,7 @@ pub mod vcs;
 pub mod threads;
 pub mod viewed;
 pub mod worktree;
+pub mod worktree_add;
 pub mod worktrees;
 
 pub use prompt::{build_review_prompt, build_synthesis_prompt, ReviewPromptFile, ReviewPromptInput};

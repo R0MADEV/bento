@@ -17,6 +17,17 @@ pub(crate) fn dispatch(
     review_tasks: &mut Vec<tokio::task::JoinHandle<()>>,
 ) {
     match cmd {
+        // The worktree Tech Review looks at branch `data` in, made when it has
+        // none (`review_task::ensure_task`): its page and environment open
+        // there without launching a review.
+        "review.worktree" => match (&req.cwd, &req.data) {
+            (Some(repo), Some(branch)) => match review_worktree(repo, branch) {
+                Ok(worktree) => send(ok(&req.id, json!(worktree))),
+                Err(e) => send(fail(&req.id, e)),
+            },
+            _ => send(fail(&req.id, "cwd (repo) and data (branch) required".into())),
+        },
+
         "review.branches" => match &req.cwd {
             Some(cwd) => match crate::remote::review::list_branches(cwd) {
                 Ok(branches) => send(ok(&req.id, json!(branches))),
@@ -323,6 +334,15 @@ pub(crate) fn dispatch(
     }
 }
 
+/// The worktree of `branch`, made as a review's when it has none, as git
+/// lists it (its origin included).
+fn review_worktree(repo: &str, branch: &str) -> Result<bento_review::worktrees::WorktreeInfo, String> {
+    let path = bento_review::review_task::ensure_task(repo, Some(branch))?;
+    let made = bento_review::worktrees::worktree_of_branch(repo, branch);
+    let Some(worktree) = made else { return Err(format!("{path}: git does not list it")) };
+    Ok(worktree)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,10 +391,35 @@ mod tests {
             "review.viewed_set",
             "review.checkpoints",
             "review.pr_submit",
+            "review.worktree",
         ] {
             let error = error_of(json!({ "id": "1", "cmd": cmd }));
             assert!(error.contains("required"), "{cmd} contesta «{error}»");
         }
+    }
+
+    /// Tech Review had no way to make a branch's worktree but launching a
+    /// review: every client asks the daemon for it now, and gets the one the
+    /// branch already has when it has one.
+    #[test]
+    fn a_branch_gets_its_review_worktree_and_keeps_it() {
+        let repo = std::env::temp_dir().join(format!("bento-review-wt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(&repo).unwrap();
+        // As git lists it (macOS's temp folder is behind a link).
+        let repo = repo.canonicalize().unwrap();
+        let git = |args: &[&str]| std::process::Command::new("git").args(args).current_dir(&repo).output().unwrap();
+        git(&["init", "-q"]);
+        git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&["branch", "feat/look"]);
+        let ask = || dispatched(json!({ "id": "1", "cmd": "review.worktree", "cwd": repo, "data": "feat/look" }));
+        let first = ask();
+        assert_eq!(first[0]["ok"], json!(true), "{first:?}");
+        let path = first[0]["data"]["path"].as_str().unwrap().to_string();
+        assert!(std::path::Path::new(&path).join(".git").exists());
+        assert_eq!(ask()[0]["data"]["path"], json!(path), "the same worktree again");
+        let _ = std::fs::remove_dir_all(&path);
+        let _ = std::fs::remove_dir_all(&repo);
     }
 
     #[test]

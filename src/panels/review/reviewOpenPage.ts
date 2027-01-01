@@ -1,12 +1,10 @@
-import { invoke } from '@tauri-apps/api/core'
-import type { WorktreeInfo } from '../../generated/bindings/WorktreeInfo'
 import { createKeyedInstances } from '../../core/web/keyedInstances'
 import { onWorktreeRemoved } from '../../core/web/worktreeRemoved'
 import type { WorktreeRef } from '../../core/web/worktreeTab'
 import { createEmbeddedWeb, type EmbeddedWeb } from '../web/embeddedWeb'
 import { taskPageRequests } from '../tasks/taskWeb'
-import { reviewT } from './i18n'
 import { reviewPageHead } from './reviewPageHead'
+import { selectedBranchWorktree } from './reviewBranchWorktree'
 
 // "Open its page": the environment of the branch under review, right where
 // its diff is, in Bento's browser. One browser per worktree, in that
@@ -16,11 +14,13 @@ import { reviewPageHead } from './reviewPageHead'
 
 export interface ReviewPageDeps {
   getRepoPath: () => string
-  getSelectedBranch: () => string
+  getSelectedBranch: () => string | null
   // The review's detail: the diff, its search and its bars.
   detail: HTMLElement
   // Shows a message where the diff is.
   tell: (message: string) => void
+  // The branch's worktree is ready (made just now, maybe).
+  onWorktree?: () => void
 }
 
 export interface ReviewPage {
@@ -69,14 +69,12 @@ export function buildReviewPage(deps: ReviewPageDeps): ReviewPage {
   }
   const stopFollowing = onWorktreeRemoved(forget)
 
+  // The branch's worktree, made as a review's when it has none.
   const open = async (): Promise<void> => {
-    const repo = deps.getRepoPath()
-    const branch = deps.getSelectedBranch()
-    if (!repo) { deps.tell(reviewT('openRepoFirst')); return }
-    if (!branch) { deps.tell(reviewT('selectBranchFirst')); return }
-    const worktree = await invoke<WorktreeInfo | null>('git_worktree_of_branch', { repo, branch }).catch(() => null)
-    if (!worktree) { deps.tell(reviewT('noWorktreeForPage', { branch })); return }
-    await openWorktree({ path: worktree.path, branch: worktree.branch }, branch)
+    const worktree = await selectedBranchWorktree(deps)
+    if (!worktree) return
+    deps.onWorktree?.()
+    await openWorktree(worktree, worktree.branch ?? '')
   }
 
   const openWorktree = async (worktree: WorktreeRef, label: string): Promise<void> => {

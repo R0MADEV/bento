@@ -178,7 +178,7 @@
     "openRepoFirst": "Abre un repositorio primero",
     "selectBranchFirst": "Elige una rama primero",
     "openPage": "Abrir la página de esta rama en Bento",
-    "noWorktreeForPage": "La rama {branch} no tiene worktree: crea una tarea para ella y podrás abrir su página.",
+    "prepareEnvironment": "Preparar el entorno de esta rama (su worktree y su stack) sin lanzar una revisión",
     "backToDiff": "Volver al diff",
     "reviewWorktrees": "Worktrees de revisión",
     "openEnvironment": "Ver el entorno de este worktree (contenedores, arrancar, logs)",

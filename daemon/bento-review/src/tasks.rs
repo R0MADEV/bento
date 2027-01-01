@@ -182,15 +182,7 @@ pub fn create_at(repo: &str, path: &str, branch: &str, base: &str) -> Result<(),
     if git_cmd(repo, &["rev-parse", "--verify", "--quiet", &base_commit]).is_err() {
         return Err(format!("{NO_BASE}: {base}"));
     }
-    git_cmd(repo, &["worktree", "add", path, "-b", branch, base])?;
-    crate::submodules::bring(repo, path);
-    // What git does not carry: the main checkout's local configs and
-    // installed dependencies (`bento_core::local_files`).
-    bento_core::local_files::bring(path);
-    // The project's rules for its agents (`crate::rules`): a task is made
-    // even when they cannot be written.
-    let _ = crate::rules::apply(repo, std::path::Path::new(path), crate::rules::Kind::Task);
-    Ok(())
+    crate::worktree_add::add_worktree(repo, path, &[path, "-b", branch, base], crate::rules::Kind::Task)
 }
 
 /// Removes a task. Without `force` git refuses if there's unsaved work, which
