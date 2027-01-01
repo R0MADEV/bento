@@ -14,6 +14,7 @@ import { load } from './tasksLifecycle'
 import { createTerminalDock, releaseWorktreeHubs } from './tasksTerminalDock'
 import { followTaskAgents } from './taskAgents'
 import { disposeTaskPages } from './taskPage'
+import { listenForReturnedTasks } from './tasksHandoff'
 import { markZoomRegion } from '../../ui/helpers/zoomRegions'
 
 // A task's mini-sidebar dot: an agent running in it wins over pending changes.
@@ -223,11 +224,14 @@ export function createTasksPanel(panelId = 'default'): { element: HTMLElement; d
   // Projects added or removed in the CLI (or another panel) show up here too.
   const stopFollowingRepos = followTaskRepos(() => { void load(ctx) })
   const stopFollowingAgents = followTaskAgents(ctx.listWrap)
+  // A branch sent back from Tech Review: its task selected, same worktree.
+  const stopReturns = listenForReturnedTasks(ctx.listWrap, text => showDetail(ctx, note(text, 'db-detail-hint')))
   // Let go of the worktree hubs when the panel/tab closes: the last panel
   // holding one disposes it (persisting it), so one another panel shows stays.
   const dispose = (): void => {
     stopFollowingRepos()
     stopFollowingAgents()
+    stopReturns()
     stopDiffRefresh(ctx)
     disposeDetail(ctx)
     disposeTaskPages(ctx)

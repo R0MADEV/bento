@@ -15,6 +15,7 @@ import { taskGit } from './taskGitClient'
 import { showTaskPage } from './taskPage'
 import { taskRowActions } from './TaskRowActions'
 import type { TasksPanelCtx } from './tasksPanelContext'
+import { requestReview } from '../../core/review/openRequests'
 import {
   baseFor, isCurrentSelection, prepareTaskDevcontainer, recordOperation,
   repositoryFor, selectRow, selectWorktree, taskStateOf, } from './tasksPanelContext'
@@ -321,6 +322,7 @@ export function buildRow(ctx: TasksPanelCtx, wt: Worktree, isMain: boolean, chan
     runSync, copyBranch, openJira: openInJira, openWeb: () => { selectWorktree(ctx, row, wt); void showTaskPage(ctx, wt) },
     changeJiraStatus, push: pushBranch, createPr: createPR, restoreBackup, rename: renameTask,
     deleteTask: () => void deleteWorktree(ctx, wt), setBase: branch => { ctx.baseBranch = branch; ctx.panelStore.setBase(branch) }, reload: () => void load(ctx),
+    sendToReview: () => requestReview({ project: repositoryFor(ctx, wt), branch: wt.branch ?? '' }),
   })
 
   const menuBtn = iconBtn('more', taskT('actions'), () => {

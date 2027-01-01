@@ -6,6 +6,7 @@ import { loadTaskRepos, taskRepos } from '../../core/git/taskRepos'
 import { announceWorktreeRemoved } from '../../core/web/worktreeRemoved'
 import type { WorktreeInfo } from '../../generated/bindings/WorktreeInfo'
 import { reviewT } from './i18n'
+import { onReviewRequest } from '../../core/review/openRequests'
 
 // "Review worktrees": the ones Tech Review's reviews made for the branches
 // they review, every project's. Which worktrees are a review's is the core's
@@ -25,6 +26,7 @@ export interface ReviewWorktreesDeps {
 export interface ReviewWorktrees {
   element: HTMLElement
   refresh: () => Promise<void>
+  dispose: () => void
 }
 
 interface Listed { project: string, worktree: WorktreeInfo }
@@ -102,6 +104,9 @@ export function buildReviewWorktrees(deps: ReviewWorktreesDeps): ReviewWorktrees
     list.replaceChildren(...rows)
   }
 
+  // A task handed over from Tasks: its branch picked, in its own worktree.
+  const stopListening = onReviewRequest(({ project, branch }) => deps.pick(project, branch))
+
   element.hidden = true
-  return { element, refresh }
+  return { element, refresh, dispose: stopListening }
 }

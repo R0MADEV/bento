@@ -1,4 +1,6 @@
 import { noticeIn, wireBranchViews } from './reviewBranchViews'
+import { wireAutoRefresh } from './reviewAutoRefresh'
+import { buildBackToTasks } from './reviewHandoff'
 import { buildReviewWorktrees, reviewProjects } from './reviewWorktrees'
 import { invoke } from '@tauri-apps/api/core'
 import { open as openUrl } from '@tauri-apps/plugin-shell'
@@ -48,9 +50,6 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   let activeLocalBranch = ''
   let allBranches: string[] = []
   let currentPrNumber: number | null = null
-  let intervalId: ReturnType<typeof setInterval> | null = null
-  let autoRefresh = false
-  let panelVisible = true
   let existingComments: GhComment[] = []
   let loadingBranch = ''
   let openPrs: GhPr[] = []
@@ -135,7 +134,8 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   const tools = Object.assign(document.createElement('div'), { className: 'review-settings-tools' })
   tools.append(autoBtn, reviewLastBtn, reviewAgentBadge)
   const settings = buildReviewSettings([baseRow, reviewAgentSelect, reviewCompareAgentsLabel, reviewAgentHint, reviewSecondaryRow, reviewTertiaryRow, tools])
-  cs.actions.append(settings.button, openPageBtn, prepareEnvBtn, refreshBtn)
+  const backToTasksBtn = buildBackToTasks({ getRepoPath: () => repoPath, getSelectedBranch: () => selectedBranch, tell: text => noticeIn(diffView)(text) })
+  cs.actions.append(settings.button, openPageBtn, prepareEnvBtn, backToTasksBtn, refreshBtn)
 
   // Every project's reviews, as Tasks lists the tasks: several at once, each
   // shown (its project opened, its report, its terminal) when picked.
@@ -394,17 +394,10 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
     }).catch(() => {})
   })
 
-  const setAutoRefresh = (on: boolean): void => {
-    autoRefresh = on
-    autoBtn.classList.toggle('review-icon-btn--active', on)
-    if (intervalId) { clearInterval(intervalId); intervalId = null }
-    // Quietly: redrawn only when the diff changed (`refreshDiff`).
-    if (on && panelVisible) intervalId = setInterval(() => { if (selectedBranch) void refreshDiff() }, 5000)
-  }
+  const autoRefresh = wireAutoRefresh(autoBtn, () => { if (selectedBranch) void refreshDiff() })
 
   emptyOpenBtn.addEventListener('click', pickRepo)
   refreshBtn.addEventListener('click', () => { loadBranches(); void reviewWorktrees.refresh(); if (selectedBranch) loadDiff() })
-  autoBtn.addEventListener('click', () => setAutoRefresh(!autoRefresh))
   const { page: reviewPage, environment: reviewEnvironment } = wireBranchViews({
     selection: {
       getRepoPath: () => repoPath, getSelectedBranch: () => selectedBranch, tell: noticeIn(diffView),
@@ -446,20 +439,19 @@ export function createReviewPanel(sessionPath?: string): { element: HTMLElement;
   return {
     element: root,
     dispose: () => {
-      if (intervalId) clearInterval(intervalId)
+      autoRefresh.dispose()
       // Leaving the panel leaves the reviews running in the daemon.
       aiRun.dispose()
       runsController.dispose()
       projectSelect.dispose()
       terminalDock.dispose()
       reviewPage.dispose()
+      reviewWorktrees.dispose()
       reviewEnvironment.close()
       document.removeEventListener('keydown', onKeydown)
     },
     onVisibilityChange: (visible: boolean) => {
-      panelVisible = visible
-      if (!visible && intervalId) { clearInterval(intervalId); intervalId = null }
-      else if (visible && autoRefresh && !intervalId) intervalId = setInterval(() => { if (selectedBranch) void refreshDiff() }, 5000)
+      autoRefresh.setVisible(visible)
     },
   }
 }

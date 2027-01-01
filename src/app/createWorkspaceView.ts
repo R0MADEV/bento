@@ -9,6 +9,8 @@ import { currentPanelIndex } from '../core/workspace/currentPanel'
 import { appT } from '../core/i18n'
 import { markPanelZoomRegion } from '../ui/helpers/zoomRegions'
 import { OPEN_WEB_EVENT } from '../core/web/openRequests'
+import { OPEN_REVIEW_EVENT } from '../core/review/openRequests'
+import { OPEN_TASK_EVENT } from '../core/tasks/openRequests'
 
 export interface WorkspaceView {
   element: HTMLElement
@@ -264,6 +266,12 @@ export function createWorkspaceView(panels: PanelRegistry, options: WorkspaceOpt
   // creating it if there is none; the panel picks the request up itself.
   const onOpenWeb = (): void => focusOrAddPanel('web')
   window.addEventListener(OPEN_WEB_EVENT, onOpenWeb)
+  // A task handed to Tech Review: the same, with the review panel.
+  const onOpenReview = (): void => focusOrAddPanel('review')
+  window.addEventListener(OPEN_REVIEW_EVENT, onOpenReview)
+  // And a branch sent back from Tech Review, with the tasks panel.
+  const onOpenTask = (): void => focusOrAddPanel('tasks')
+  window.addEventListener(OPEN_TASK_EVENT, onOpenTask)
 
   const onCyclePanelKeydown = (e: KeyboardEvent) => {
     const isCycleShortcut = e.ctrlKey && e.key === 'Tab' && isFocused()
@@ -328,6 +336,8 @@ export function createWorkspaceView(panels: PanelRegistry, options: WorkspaceOpt
       window.removeEventListener('keydown', onCyclePanelKeydown)
       window.removeEventListener('bento:cycle-panel', onCyclePanel)
       window.removeEventListener(OPEN_WEB_EVENT, onOpenWeb)
+      window.removeEventListener(OPEN_REVIEW_EVENT, onOpenReview)
+      window.removeEventListener(OPEN_TASK_EVENT, onOpenTask)
       api.dispose()
     },
   }

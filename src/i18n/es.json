@@ -64,6 +64,7 @@
     "newRules": "Nuevo panel Reglas"
   },
   "review": {
+    "backToTasks": "No pasa la review: volver a su tarea en Tareas, en el mismo worktree",
     "title": "Tech Review",
     "openRepo": "Abrir repo…",
     "noRepo": "No hay repositorio seleccionado",
@@ -206,6 +207,7 @@
     "runActions": "Acciones de la review"
   },
   "tasks": {
+    "noTaskForBranch": "La rama {branch} no tiene tarea en este panel",
     "tasks": "Tareas",
     "selectRepo": "Seleccionar repositorio",
     "selectRepoShort": "Seleccionar repo…",
@@ -570,6 +572,7 @@
     "openInBento": "Abrir en Bento, en la pestaña de esta rama",
     "openInBrowser": "Abrir en el navegador del sistema",
     "openWeb": "Abrir en el navegador",
+    "sendToReview": "Pasar a Tech Review",
     "browserRoutes": "Rutas del navegador",
     "stoppedWhy": "Por qué se paró",
     "stoppedWhyCode": "Por qué se paró (código {code})",

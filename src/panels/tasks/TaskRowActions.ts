@@ -41,6 +41,8 @@ export function taskRowActions(options: {
   deleteTask: () => void
   setBase: (branch: string) => void
   reload: () => void
+  // Its branch reviewed in Tech Review, in this same worktree.
+  sendToReview: () => void
 }): MenuItem[] {
   const { worktree: wt, row, isMain, baseBranch, ahead, hasPr, issue, pr, backup, rebase } = options
   const select = options.selectRow
@@ -53,6 +55,7 @@ export function taskRowActions(options: {
     { label: taskT('openEditor'), onClick: () => { invoke('open_in_editor', { path: wt.path }).catch(console.error) } },
     { label: taskT('terminal'), onClick: () => { select(row); options.showTerminal(wt) } },
     { label: taskT('openWeb'), onClick: options.openWeb },
+    ...(!isMain && wt.branch ? [{ label: taskT('sendToReview'), onClick: options.sendToReview }] : []),
     { label: taskT('copyBranch'), onClick: options.copyBranch },
   ]
   if (issue) items.push({ label: taskT('openJira'), onClick: options.openJira }, { label: taskT('changeStatus'), onClick: options.changeJiraStatus })

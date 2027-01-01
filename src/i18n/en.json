@@ -64,6 +64,7 @@
     "newRules": "New Rules panel"
   },
   "review": {
+    "backToTasks": "Didn't pass review: back to its task in Tasks, in the same worktree",
     "title": "Tech Review",
     "openRepo": "Open repo…",
     "noRepo": "No repository selected",
@@ -206,6 +207,7 @@
     "runActions": "Review actions"
   },
   "tasks": {
+    "noTaskForBranch": "Branch {branch} has no task in this panel",
     "tasks": "Tasks",
     "selectRepo": "Select repository",
     "selectRepoShort": "Select repo…",
@@ -570,6 +572,7 @@
     "openInBento": "Open in Bento, in this branch's tab",
     "openInBrowser": "Open in the system browser",
     "openWeb": "Open in the browser",
+    "sendToReview": "Send to Tech Review",
     "browserRoutes": "Browser routes",
     "stoppedWhy": "Why it stopped",
     "stoppedWhyCode": "Why it stopped (code {code})",
